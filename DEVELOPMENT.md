@@ -45,11 +45,13 @@ against it.
 ### Working with Jiary
 
 - **One contract: Jiary's command line.** Neither app opens the other's
-  database. Jiary's side is its backlog item L; its `docs/dev/cli.md` is
-  the reference once written. Commands Jlanner uses:
-  - `jiary start --activity A --project P --task T --ref jlanner:<id>`:
-    ends the running session and starts this one, with or without a
-    running Jiary (it writes the db only).
+  database. Jiary's side is its backlog item L, done on Jiary's `main` for
+  1.2.0 (not yet released); `~/dev/jiary/docs/dev/cli.md` is the
+  reference, stable within Jiary 1.x from 1.2.0. Commands Jlanner uses:
+  - `jiary start --activity A --project P --task T --ref jlanner:<id>
+    --json`: ends the running session and starts this one, with or
+    without a running Jiary (it writes the db only), or leaves an
+    identical one running; prints `{"started": bool, "session": {…}}`.
   - `jiary status --json`: what's running.
   - `jiary log --ref jlanner:<id> --json`: the sessions for a task.
 - **`j` on a task:** if no Jiary runs (its lock, `jiary.lock` in Jiary's
@@ -150,7 +152,8 @@ Each item should be startable from its scope note alone.
       one), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`.
 - [ ] **4. Views.** Today, Upcoming and Projects, with the palette and
       help; then the Week calendar (tasks only until item 7).
-- [ ] **5. Jiary handoff.** Needs Jiary's L released. `j` as above; the
+- [ ] **5. Jiary handoff.** Needs Jiary 1.2.0 (L is done on Jiary's
+      `main`; until it's released, test against a `cargo build` of it). `j` as above; the
       fake `jiary` in tests.
 - [ ] **6. Time spent.** Actual against estimate per task, from `jiary log`.
 - [ ] **7. ICS calendars.** URLs in a config file (the maintainer's:
