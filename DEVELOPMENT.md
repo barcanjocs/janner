@@ -1,0 +1,144 @@
+# Development notes
+
+Handoff document for work sessions (human or agent). The repo is the source of
+truth for state — this file plus `git log` is all that is needed to resume.
+
+## Session protocol
+
+**Starting a session** (when asked to read this file and continue):
+
+1. Read this file in full, then run `git log --oneline -15`.
+2. Check *Now* below for state and next step; confirm the worktree is clean
+   (`git status`).
+3. Run `./check` (once it exists) to confirm the tree is green before
+   changing anything.
+4. State briefly what you found and what you will do, then proceed.
+
+**Finishing a session** (when told the session is ending):
+
+1. Update *Now* below (state, next step, blockers).
+2. Run `./check` — must be green.
+3. Commit everything, including this file's update.
+
+## Now
+
+- State (2026-11-01): designed, no code yet. The design below came out of a
+  discussion while finishing Jiary 1.1.0.
+- Next, in order: backlog 1 (scaffold), 2 (tasks), 3 (quick add), 4 (views),
+  then 5 (Jiary handoff, once Jiary's backlog L is released).
+- Open questions (ask the maintainer before the item that needs them):
+  - Which calendar the maintainer uses (decides whether ICS subscriptions,
+    item 7, are enough at first).
+  - How deep tasks go: subtasks, repeating tasks ("every Monday: plan the
+    week"), tags. Left out of item 2 until asked for.
+
+## Design
+
+### What it is
+
+A ratatui TUI for tasks and a calendar, the counterpart of
+[Jiary](../jiary) (`~/dev/jiary`): Jlanner holds what you mean to do,
+Jiary records what happened. Each works alone; together, `j` on a task
+starts a Jiary session on it, and Jlanner shows the time Jiary logged
+against it.
+
+### Working with Jiary
+
+- **One contract: Jiary's command line.** Neither app opens the other's
+  database. Jiary's side is its backlog item L; its `docs/dev/cli.md` is
+  the reference once written. Commands Jlanner uses:
+  - `jiary start --activity A --project P --task T --ref jlanner:<id>`:
+    ends the running session and starts this one, with or without a
+    running Jiary (it writes the db only).
+  - `jiary status --json`: what's running.
+  - `jiary log --ref jlanner:<id> --json`: the sessions for a task.
+- **`j` on a task:** if no Jiary runs (its lock, `jiary.lock` in Jiary's
+  data dir, isn't held), run `jiary start …`, then suspend Jlanner's TUI
+  and run `jiary` in the same terminal, resuming when it quits (like `git
+  commit` opening an editor). If one runs, `jiary start …` alone; the
+  running Jiary reloads when its db changes. Without `jiary` on the PATH,
+  `j` is hidden.
+- **The link is the ref**, `jlanner:<task id>`, stored on Jiary's session.
+  Project and task names are passed too, for Jiary's own views, but
+  Jlanner never matches on them: Jiary's `/rename` can change them.
+- **Time spent:** `jiary log --ref …` per task gives actual time against
+  the estimate. Cached in memory, refreshed when a task's view opens.
+- **Versioning:** Jlanner checks `jiary --version` and needs the version
+  that shipped L; an older Jiary means no `j`, with a hint why.
+
+### Tasks
+
+- Fields: title, project (free text, like Jiary's), notes, status (todo,
+  doing, done, dropped), due date, scheduled day (when you mean to do it,
+  separate from when it's due), estimate (minutes), created and done
+  times. No priorities at first: the scheduled day does most of their job.
+- Quick add, in the style of Jiary's `/rewind` search, so the two read
+  alike: `write release notes p:jiary due:fri on:mon est:1h`. Words with a
+  prefix set fields; the rest is the title.
+
+### Views
+
+- **Today:** scheduled for today, overdue, and today's calendar events.
+- **Upcoming:** by day, the next weeks.
+- **Week:** a calendar of events and scheduled tasks.
+- **Projects:** tasks by project.
+- Shared with Jiary in look and keys: the theme, the `/` palette, modals,
+  status-line hints, `?` help. Copied from Jiary at first; a shared crate
+  only once both apps change the same pieces the same way (then a git
+  dependency at a pinned version).
+
+### Calendars
+
+1. ICS subscription URLs, read-only: Google's "secret address in iCal
+   format", Outlook's published calendar, iCloud public calendars. One
+   HTTP request and parsing; repeating events expanded with the `rrule`
+   crate. Fetched on start and every few minutes, cached on disk.
+2. CalDAV, read and write (Fastmail, iCloud with an app-specific password,
+   Nextcloud), for tasks that appear in your calendar.
+3. Google Calendar or Microsoft Graph APIs (OAuth), only if 1 and 2 fall
+   short.
+
+Jlanner touches the network only for calendars, and only when one is
+configured. Jiary stays offline.
+
+### Repos
+
+Separate from Jiary: own version, tags, release workflow and install line,
+so neither release can break the other. Same layout as Jiary: `src/`,
+`docs/user/`, `docs/dev/`, `./check`, `install.sh`,
+`.github/workflows/release.yml`. Testing the handoff: a fake `jiary`
+script in tests records the commands it gets; a manual run against the
+real `jiary` before each release.
+
+## Backlog
+
+Each item should be startable from its scope note alone.
+
+- [ ] **1. Scaffold.** `cargo init` (edition 2024), ratatui + crossterm +
+      rusqlite (bundled) + chrono, a main loop like Jiary's (`main.rs`:
+      init/restore, panic hook, 100 ms poll), `./check` (fmt, clippy -D
+      warnings, build, test) and the single-instance lock, copied from
+      Jiary. A data dir of its own (`dirs::data_dir()/jlanner`).
+- [ ] **2. Tasks in the db.** `tasks(id, title, project, notes, status,
+      due, scheduled, estimate_minutes, created_at, done_at)`, schema run
+      on every open like Jiary's. Add, edit, change status, delete, with
+      undo for the last change.
+- [ ] **3. Quick add.** The prefixes above, parsed in a pure module with
+      unit tests; dates as `today`, `tomorrow`, weekday names (the next
+      one), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`.
+- [ ] **4. Views.** Today, Upcoming and Projects, with the palette and
+      help; then the Week calendar (tasks only until item 7).
+- [ ] **5. Jiary handoff.** Needs Jiary's L released. `j` as above; the
+      fake `jiary` in tests.
+- [ ] **6. Time spent.** Actual against estimate per task, from `jiary log`.
+- [ ] **7. ICS calendars.** URLs in a config file, fetched and cached;
+      events in Today and Week.
+- [ ] **8. Releases.** README with pictures, user manual, release workflow
+      and `install.sh`, modeled on Jiary's.
+
+## Conventions
+
+Jiary's, unless a reason comes up: errors through one place and shown on
+the status line; draw never queries the db; small commits, one concern
+each; user-facing behavior documented in `docs/user/`; `./check` green
+before every commit. Tags are pushed by the maintainer.
