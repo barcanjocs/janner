@@ -26,11 +26,11 @@ truth for state — this file plus `git log` is all that is needed to resume.
   discussion while finishing Jiary 1.1.0.
 - Next, in order: backlog 1 (scaffold), 2 (tasks), 3 (quick add), 4 (views),
   then 5 (Jiary handoff, once Jiary's backlog L is released).
-- Open questions (ask the maintainer before the item that needs them):
-  - Which calendar the maintainer uses (decides whether ICS subscriptions,
-    item 7, are enough at first).
-  - How deep tasks go: subtasks, repeating tasks ("every Monday: plan the
-    week"), tags. Left out of item 2 until asked for.
+- The maintainer uses Outlook and Google Calendar (2026-11-01): both
+  publish read-only ICS links, so item 7 covers reading them.
+- Still open: subtasks, repeating tasks ("every Monday: plan the week") and
+  tags. Left out at first; the schema is built so each is an addition (see
+  *Growing the schema*).
 
 ## Design
 
@@ -89,17 +89,38 @@ against it.
 
 ### Calendars
 
-1. ICS subscription URLs, read-only: Google's "secret address in iCal
-   format", Outlook's published calendar, iCloud public calendars. One
-   HTTP request and parsing; repeating events expanded with the `rrule`
-   crate. Fetched on start and every few minutes, cached on disk.
-2. CalDAV, read and write (Fastmail, iCloud with an app-specific password,
-   Nextcloud), for tasks that appear in your calendar.
-3. Google Calendar or Microsoft Graph APIs (OAuth), only if 1 and 2 fall
-   short.
+The maintainer's calendars are Google and Outlook.
+
+1. ICS subscription URLs, read-only. Google: Settings → the calendar →
+   *Integrate calendar* → "Secret address in iCal format". Outlook:
+   Settings → Calendar → *Shared calendars* → *Publish a calendar* → the
+   ICS link (a work or school Microsoft 365 admin can turn publishing off;
+   then only the Graph API reaches it). One HTTP request and parsing;
+   repeating events expanded with the `rrule` crate. Fetched on start and
+   every few minutes, cached on disk.
+2. Writing (tasks shown as events, events created from Jlanner): the
+   Google Calendar API and Microsoft Graph, with OAuth (device-code
+   sign-in, tokens kept on disk). Neither offers plain CalDAV, so there's
+   no simpler middle step for these two. Only if reading falls short.
 
 Jlanner touches the network only for calendars, and only when one is
 configured. Jiary stays offline.
+
+### Growing the schema
+
+Subtasks, repeating tasks and tags aren't in the first version, but each
+must be addable without disturbing what's there:
+
+- Migrations from day one: numbered steps, each run once, the database's
+  `PRAGMA user_version` recording how far it got. A new feature is a new
+  step; an old database runs the steps it hasn't had.
+- Each later feature is an addition: subtasks a nullable `parent_id`;
+  tags a `task_tags(task_id, tag)` table; repeating tasks a `repeat` rule
+  column, with completing one creating the next.
+- Task ids are permanent (never reused or renumbered): Jiary's sessions
+  point at them as `jlanner:<id>`.
+- Quick add grows by new prefixes (`#tag`, `every:mon`) without changing
+  the existing ones.
 
 ### Repos
 
@@ -120,9 +141,10 @@ Each item should be startable from its scope note alone.
       warnings, build, test) and the single-instance lock, copied from
       Jiary. A data dir of its own (`dirs::data_dir()/jlanner`).
 - [ ] **2. Tasks in the db.** `tasks(id, title, project, notes, status,
-      due, scheduled, estimate_minutes, created_at, done_at)`, schema run
-      on every open like Jiary's. Add, edit, change status, delete, with
-      undo for the last change.
+      due, scheduled, estimate_minutes, created_at, done_at)` as migration
+      step 1 (see *Growing the schema*; `id INTEGER PRIMARY KEY
+      AUTOINCREMENT`, so ids are never reused). Add, edit, change status,
+      delete, with undo for the last change.
 - [ ] **3. Quick add.** The prefixes above, parsed in a pure module with
       unit tests; dates as `today`, `tomorrow`, weekday names (the next
       one), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`.
@@ -131,8 +153,9 @@ Each item should be startable from its scope note alone.
 - [ ] **5. Jiary handoff.** Needs Jiary's L released. `j` as above; the
       fake `jiary` in tests.
 - [ ] **6. Time spent.** Actual against estimate per task, from `jiary log`.
-- [ ] **7. ICS calendars.** URLs in a config file, fetched and cached;
-      events in Today and Week.
+- [ ] **7. ICS calendars.** URLs in a config file (the maintainer's:
+      Google and Outlook), fetched and cached; events in Today and Week;
+      a clear message when a URL fails (say, publishing turned off).
 - [ ] **8. Releases.** README with pictures, user manual, release workflow
       and `install.sh`, modeled on Jiary's.
 
