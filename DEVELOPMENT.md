@@ -37,9 +37,9 @@ truth for state — this file plus `git log` is all that is needed to resume.
 ### What it is
 
 A ratatui TUI for tasks and a calendar, the counterpart of
-[Jiary](../jiary) (`~/dev/jiary`): Jlanner holds what you mean to do,
+[Jiary](../jiary) (`~/dev/jiary`): Janner holds what you mean to do,
 Jiary records what happened. Each works alone; together, `j` on a task
-starts a Jiary session on it, and Jlanner shows the time Jiary logged
+starts a Jiary session on it, and Janner shows the time Jiary logged
 against it.
 
 ### Working with Jiary
@@ -47,25 +47,25 @@ against it.
 - **One contract: Jiary's command line.** Neither app opens the other's
   database. Jiary's side is its backlog item L, done on Jiary's `main` for
   1.2.0 (not yet released); `~/dev/jiary/docs/dev/cli.md` is the
-  reference, stable within Jiary 1.x from 1.2.0. Commands Jlanner uses:
-  - `jiary start --activity A --project P --task T --ref jlanner:<id>
+  reference, stable within Jiary 1.x from 1.2.0. Commands Janner uses:
+  - `jiary start --activity A --project P --task T --ref janner:<id>
     --json`: ends the running session and starts this one, with or
     without a running Jiary (it writes the db only), or leaves an
     identical one running; prints `{"started": bool, "session": {…}}`.
   - `jiary status --json`: what's running.
-  - `jiary log --ref jlanner:<id> --json`: the sessions for a task.
+  - `jiary log --ref janner:<id> --json`: the sessions for a task.
 - **`j` on a task:** if no Jiary runs (its lock, `jiary.lock` in Jiary's
-  data dir, isn't held), run `jiary start …`, then suspend Jlanner's TUI
+  data dir, isn't held), run `jiary start …`, then suspend Janner's TUI
   and run `jiary` in the same terminal, resuming when it quits (like `git
   commit` opening an editor). If one runs, `jiary start …` alone; the
   running Jiary reloads when its db changes. Without `jiary` on the PATH,
   `j` is hidden.
-- **The link is the ref**, `jlanner:<task id>`, stored on Jiary's session.
+- **The link is the ref**, `janner:<task id>`, stored on Jiary's session.
   Project and task names are passed too, for Jiary's own views, but
-  Jlanner never matches on them: Jiary's `/rename` can change them.
+  Janner never matches on them: Jiary's `/rename` can change them.
 - **Time spent:** `jiary log --ref …` per task gives actual time against
   the estimate. Cached in memory, refreshed when a task's view opens.
-- **Versioning:** Jlanner checks `jiary --version` and needs the version
+- **Versioning:** Janner checks `jiary --version` and needs the version
   that shipped L; an older Jiary means no `j`, with a hint why.
 
 ### Tasks
@@ -100,12 +100,12 @@ The maintainer's calendars are Google and Outlook.
    then only the Graph API reaches it). One HTTP request and parsing;
    repeating events expanded with the `rrule` crate. Fetched on start and
    every few minutes, cached on disk.
-2. Writing (tasks shown as events, events created from Jlanner): the
+2. Writing (tasks shown as events, events created from Janner): the
    Google Calendar API and Microsoft Graph, with OAuth (device-code
    sign-in, tokens kept on disk). Neither offers plain CalDAV, so there's
    no simpler middle step for these two. Only if reading falls short.
 
-Jlanner touches the network only for calendars, and only when one is
+Janner touches the network only for calendars, and only when one is
 configured. Jiary stays offline.
 
 ### Growing the schema
@@ -120,7 +120,7 @@ must be addable without disturbing what's there:
   tags a `task_tags(task_id, tag)` table; repeating tasks a `repeat` rule
   column, with completing one creating the next.
 - Task ids are permanent (never reused or renumbered): Jiary's sessions
-  point at them as `jlanner:<id>`.
+  point at them as `janner:<id>`.
 - Quick add grows by new prefixes (`#tag`, `every:mon`) without changing
   the existing ones.
 
@@ -141,7 +141,7 @@ Each item should be startable from its scope note alone.
       rusqlite (bundled) + chrono, a main loop like Jiary's (`main.rs`:
       init/restore, panic hook, 100 ms poll), `./check` (fmt, clippy -D
       warnings, build, test) and the single-instance lock, copied from
-      Jiary. A data dir of its own (`dirs::data_dir()/jlanner`).
+      Jiary. A data dir of its own (`dirs::data_dir()/janner`).
 - [ ] **2. Tasks in the db.** `tasks(id, title, project, notes, status,
       due, scheduled, estimate_minutes, created_at, done_at)` as migration
       step 1 (see *Growing the schema*; `id INTEGER PRIMARY KEY
