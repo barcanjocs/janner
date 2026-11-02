@@ -108,6 +108,28 @@ The maintainer's calendars are Google and Outlook.
 Janner touches the network only for calendars, and only when one is
 configured. Jiary stays offline.
 
+### Syncing between machines
+
+The maintainer moves between two machines with `jsync` (`~/dev/jsync`),
+a personal script outside both apps: quit, `jsync offload`, then on the
+other machine `jsync pull`. It dumps Jiary's and Janner's databases as
+SQL into one git commit, since Jiary's sessions point at Janner's tasks
+and the two must move together. Janner has no sync of its own, but keeps
+its data dir easy to sync:
+
+- **Secrets in a file of their own**, `secrets.conf` in the data dir: ICS
+  "secret address" URLs and, later, OAuth tokens. Never in the settings
+  file or the db, which are synced; `jsync` skips it, so each machine is
+  set up once.
+- **The calendar cache in its own folder** (`cache/`), which isn't
+  synced: each machine fetches its own.
+- **The db stays one plain file** while Janner is closed: SQLite's default
+  rollback journal, not WAL (or WAL checkpointed and removed on exit).
+- **Migrations by `PRAGMA user_version`** (see *Growing the schema*).
+  `.dump` doesn't carry `user_version`, so `jsync` records it beside the
+  dump and sets it on restore; keep the version the only schema state
+  outside the tables.
+
 ### Growing the schema
 
 Subtasks, repeating tasks and tags aren't in the first version, but each
@@ -141,7 +163,8 @@ Each item should be startable from its scope note alone.
       rusqlite (bundled) + chrono, a main loop like Jiary's (`main.rs`:
       init/restore, panic hook, 100 ms poll), `./check` (fmt, clippy -D
       warnings, build, test) and the single-instance lock, copied from
-      Jiary. A data dir of its own (`dirs::data_dir()/janner`).
+      Jiary. A data dir of its own (`dirs::data_dir()/janner`), laid out
+      for `jsync` (see *Syncing between machines*).
 - [ ] **2. Tasks in the db.** `tasks(id, title, project, notes, status,
       due, scheduled, estimate_minutes, created_at, done_at)` as migration
       step 1 (see *Growing the schema*; `id INTEGER PRIMARY KEY
@@ -156,8 +179,9 @@ Each item should be startable from its scope note alone.
       `main`; until it's released, test against a `cargo build` of it). `j` as above; the
       fake `jiary` in tests.
 - [ ] **6. Time spent.** Actual against estimate per task, from `jiary log`.
-- [ ] **7. ICS calendars.** URLs in a config file (the maintainer's:
-      Google and Outlook), fetched and cached; events in Today and Week;
+- [ ] **7. ICS calendars.** URLs in `secrets.conf` (the maintainer's:
+      Google and Outlook), fetched and cached in `cache/`; events in Today
+      and Week;
       a clear message when a URL fails (say, publishing turned off).
 - [ ] **8. Releases.** README with pictures, user manual, release workflow
       and `install.sh`, modeled on Jiary's.
