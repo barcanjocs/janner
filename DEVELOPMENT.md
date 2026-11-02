@@ -123,6 +123,9 @@ its data dir easy to sync:
   set up once.
 - **The calendar cache in its own folder** (`cache/`), which isn't
   synced: each machine fetches its own.
+- **What's synced is a fixed list:** `janner.db` (as a dump),
+  `settings.conf` and `last_seen` if Janner keeps one, the names Jiary
+  uses. Anything else in the data dir stays on its machine.
 - **The db stays one plain file** while Janner is closed: SQLite's default
   rollback journal, not WAL (or WAL checkpointed and removed on exit).
 - **Migrations by `PRAGMA user_version`** (see *Growing the schema*).
