@@ -104,7 +104,8 @@ as it needs, and shows on each day it's booked, and on its due day.
   less the work and bookings so far, at most 2h; else 30m). `j` `k`
   move it by 15 minutes, `J` `K` make it longer or shorter, `h` `l`
   change the day, `g` and `n` jump to the day's first and the next free
-  time it fits, `Enter` books. It turns red where it overlaps another
+  time it fits, and typing a time jumps there (`9`, `14`, `930`, `1415`
+  or `14:15`), `Enter` books. It turns red where it overlaps another
   booking (you can still book it). With the mouse, click a row to move
   it there and drag to set its end.
 - `O` books it at the soonest free time today, as long as `o` would, in

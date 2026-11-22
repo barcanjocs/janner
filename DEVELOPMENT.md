@@ -196,7 +196,9 @@ to work on it, as a task may take several sittings before it's done.
   picker on the day's timeline, the slot at the next free time, as long
   as the task still needs (capped at 2h); `O` books that at once, today;
   dragging across a timeline (Today's, the week's) books the selected
-  task there. Overlaps are allowed, shown red.
+  task there. Overlaps are allowed, shown red. In the picker, typed
+  digits jump to a time (`booker::typed_time`; kept while they can still
+  become one, so `93` waits for `930`).
 - Next, asked for: a view of how the day is actually going (sessions
   against bookings, as it happens).
 

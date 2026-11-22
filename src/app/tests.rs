@@ -1716,3 +1716,23 @@ fn each_step_moves_the_slot_a_row_in_the_picker() {
     t.keys("kk");
     assert_eq!(top(&t), at);
 }
+
+#[test]
+fn typing_a_time_in_the_picker_jumps_there() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a").keys("o");
+    t.keys("14");
+    assert_eq!(slot(&t).1, 14 * 60);
+    // On the way to 9:30, 93 doesn't jump to 3:00.
+    t.key(KeyCode::Esc).keys("o").keys("93");
+    assert_eq!(slot(&t).1, 9 * 60);
+    t.keys("0");
+    assert_eq!(slot(&t).1, 9 * 60 + 30);
+    assert!(t.screen_at(120, 40).contains("typed 930"));
+    // Another key clears it: then 1 starts afresh.
+    t.keys("j").keys("1");
+    assert_eq!(slot(&t).1, 60);
+    t.keys("6:45").key(KeyCode::Enter);
+    let start = t.app.bookings[0].start.unwrap();
+    assert_eq!(start.format("%H:%M").to_string(), "16:45");
+}

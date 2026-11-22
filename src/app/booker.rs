@@ -3,7 +3,7 @@
 //! day's timeline in a box, the new slot on it: `j` `k` move it in
 //! 15-minute steps, `J` `K` make it longer or shorter, `h` `l` change the
 //! day, `n` jumps to the next free time it fits (`g` to the day's first),
-//! `Enter` books.
+//! typing a time (`14`, `930`, `14:15`) jumps there, `Enter` books.
 
 use std::cell::Cell;
 
@@ -32,6 +32,8 @@ pub(super) struct Booker {
     /// The first row on screen: it scrolls only when the slot reaches
     /// an edge, so moving the slot moves it, not the rows under it.
     pub(super) scroll: Cell<usize>,
+    /// The time being typed, digits (and a colon) so far.
+    pub(super) typed: String,
 }
 
 /// The longest a slot starts out (the estimate may want more).
@@ -41,6 +43,23 @@ const DAY_MINUTES: i64 = 24 * 60;
 /// `minutes` (0 or more) rounded up to a multiple of `step`.
 fn round_up(minutes: i64, step: i64) -> i64 {
     (minutes + step - 1).div_euclid(step) * step
+}
+
+/// A time being typed, as minutes from midnight: `9` and `14` are hours,
+/// `930` and `1415` (or `14:15`) hours and minutes, the minutes rounded
+/// down to the step. `None` when it can't be a time.
+fn typed_time(typed: &str) -> Option<i64> {
+    let digits = typed.replace(':', "");
+    if digits.is_empty() || digits.len() > 4 || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (hour, minute) = match (typed.split_once(':'), digits.len()) {
+        (Some((h, m)), _) => (h.parse().ok()?, m.parse().unwrap_or(0)),
+        (None, 1 | 2) => (digits.parse().ok()?, 0),
+        (None, n) => (digits[..n - 2].parse().ok()?, digits[n - 2..].parse().ok()?),
+    };
+    let (hour, minute): (i64, i64) = (hour, minute);
+    (hour < 24 && minute < 60).then(|| hour * 60 + minute / BOOKING_STEP * BOOKING_STEP)
 }
 
 /// `minutes` in quick add's way, as a clock: `09:30`.
@@ -140,6 +159,7 @@ impl App {
             start: start.min(DAY_MINUTES - minutes),
             minutes,
             scroll: Cell::new(usize::MAX),
+            typed: String::new(),
         }));
     }
 
@@ -189,6 +209,34 @@ impl App {
         };
         let (task, day, start, minutes) = (booker.task, booker.day, booker.start, booker.minutes);
         let (mut day, mut start, mut minutes) = (day, start, minutes);
+        // Typing a time: each digit goes on what's typed while that can
+        // still become a time (`93` on the way to `930`), else starts a new
+        // one; the slot jumps whenever it reads as one. Any other key
+        // clears it.
+        if let KeyCode::Char(c @ ('0'..='9' | ':')) = code {
+            let mut typed = booker.typed.clone();
+            typed.push(c);
+            let could_be = |t: &str| {
+                [t.to_string(), format!("{t}0"), format!("{t}00")]
+                    .iter()
+                    .any(|t| typed_time(t).is_some())
+            };
+            if !could_be(&typed) {
+                typed = c.to_string();
+            }
+            if let Some(at) = typed_time(&typed) {
+                start = at;
+            }
+            let minutes = minutes.clamp(BOOKING_STEP, DAY_MINUTES);
+            if let Some(Overlay::Book(booker)) = &mut self.overlay {
+                booker.typed = typed;
+                booker.start = start.clamp(0, DAY_MINUTES - minutes);
+            }
+            return;
+        }
+        if let Some(Overlay::Book(booker)) = &mut self.overlay {
+            booker.typed.clear();
+        }
         match code {
             KeyCode::Esc => {
                 self.overlay = None;
@@ -292,6 +340,13 @@ impl App {
                 theme::DETAIL,
             ),
             Span::styled(
+                match booker.typed.is_empty() {
+                    true => String::new(),
+                    false => format!("  typed {}", booker.typed),
+                },
+                theme::VALUE,
+            ),
+            Span::styled(
                 if clash {
                     "  overlaps another booking"
                 } else {
@@ -361,7 +416,7 @@ impl App {
         ));
         lines.push(Line::default());
         lines.push(Line::from(Span::styled(
-            "j k move · J K length · h l day · g n free · Enter books",
+            "j k move · type 930 to go · J K length · h l day · g n free",
             theme::HINT,
         )));
         frame.render_widget(Paragraph::new(lines), inner);
@@ -383,6 +438,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_times() {
+        let at = |h: i64, m: i64| Some(h * 60 + m);
+        assert_eq!(typed_time("9"), at(9, 0));
+        assert_eq!(typed_time("14"), at(14, 0));
+        assert_eq!(typed_time("930"), at(9, 30));
+        assert_eq!(typed_time("1415"), at(14, 15));
+        assert_eq!(typed_time("14:15"), at(14, 15));
+        assert_eq!(typed_time("9:"), at(9, 0));
+        // Down to the step.
+        assert_eq!(typed_time("1410"), at(14, 0));
+        // On the way to 930, 93 isn't a time yet.
+        assert_eq!(typed_time("93"), None);
+        for bad in ["25", "960", "12345", ":", ""] {
+            assert_eq!(typed_time(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn clocks_read_as_times() {
