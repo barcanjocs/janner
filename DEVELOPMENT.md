@@ -72,6 +72,26 @@ against it.
   Janner never matches on them: Jiary's `/rename` can change them.
 - **Time spent:** `jiary log --ref …` per task gives actual time against
   the estimate. Cached in memory, refreshed when a task's view opens.
+- **Projects are Janner's table, Jiary's text** (2026-11-22). Janner
+  passes a project's current name as `--project`, and its task's title as
+  `--task`; for a subtask, the subtask's title, its ref its own id.
+  Nothing on Janner's side reads those names back, so:
+  - A project's time is the sum over its tasks' refs, from one `jiary
+    log --json` grouped by ref, not `log --project`, which a rename or a
+    name typed differently in Jiary would split. A task's time includes
+    its subtasks'.
+  - Renaming a project or a task in Janner leaves Jiary's past sessions
+    under the old name, so Jiary's own views show two names. Fine for
+    Janner; for Jiary, a proposed `jiary rename --project OLD NEW` (an
+    addition, allowed within 1.x) that Janner runs after a rename when
+    the Jiary it finds has it. Until then, Jiary's `/rename` by hand.
+  - Sessions started in Jiary itself have no ref, so Janner doesn't count
+    them. Deliberate: matching on names is the fragile link the ref
+    avoids.
+  - Each repeat occurrence is its own task and ref, so time adds up per
+    occurrence. A series total needs a link between occurrences, such
+    as a `series_id` column. Cheapest in migration step 1, before any
+    release.
 - **Versioning:** Janner checks `jiary --version` and needs the version
   that shipped L; an older Jiary means no `j`, with a hint why.
 
