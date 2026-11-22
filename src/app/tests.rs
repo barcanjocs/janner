@@ -1117,3 +1117,24 @@ fn a_subtask_moves_with_its_task() {
         t.status()
     );
 }
+
+#[test]
+fn the_focus_view_shows_every_rating_choice() {
+    let mut t = TestApp::new();
+    t.add("write the release notes")
+        .select("[ ] write")
+        .keys("w")
+        .keys("f")
+        .keys("s");
+    for (width, height) in [(130, 30), (80, 24), (60, 20)] {
+        let screen = t.screen_at(width, height);
+        // Below the strip, in the panel.
+        let panel = screen.lines().skip(1).collect::<Vec<_>>().join("\n");
+        for choice in ["1 bad", "2 poor", "3 ok", "4 good", "5 great"] {
+            assert!(
+                panel.contains(choice),
+                "{width}x{height}: {choice}\n{screen}"
+            );
+        }
+    }
+}

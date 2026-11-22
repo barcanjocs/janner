@@ -198,21 +198,13 @@ impl App {
     /// programming`; just after work ends, the focus question with a bar
     /// that drains; with nothing running, how to start.
     pub(super) fn strip_line(&self) -> Line<'_> {
-        if let Some(rating) = &self.rating
-            && let Some(left) = rating.until.checked_duration_since(Instant::now())
-        {
-            let name = self
-                .sessions
-                .iter()
-                .find(|s| s.id == rating.session)
-                .map_or("it".to_string(), |s| self.session_name(s));
-            let cells = (left.as_millis() as usize).div_ceil(500).min(10);
-            return Line::from(vec![
+        if let Some((name, bar)) = self.rating_question() {
+            let mut spans = vec![
                 Span::styled(format!(" How focused was {name}?  "), theme::TITLE),
                 Span::styled(format!("{}  ", focus_choices()), theme::VALUE),
-                Span::styled("▰".repeat(cells), theme::NOTICE),
-                Span::styled("▱".repeat(10 - cells), theme::DETAIL),
-            ]);
+            ];
+            spans.extend(bar.spans);
+            return Line::from(spans);
         }
         let Some(running) = self.running() else {
             return Line::from(Span::styled(
@@ -243,6 +235,24 @@ impl App {
             spans.push(Span::styled(format!(" · {detail}"), theme::DETAIL));
         }
         Line::from(spans)
+    }
+
+    /// While the rating window is open: what it asks about, and the bar
+    /// that drains with the time left.
+    pub(super) fn rating_question(&self) -> Option<(String, Line<'static>)> {
+        let rating = self.rating.as_ref()?;
+        let left = rating.until.checked_duration_since(Instant::now())?;
+        let name = self
+            .sessions
+            .iter()
+            .find(|s| s.id == rating.session)
+            .map_or("it".to_string(), |s| self.session_name(s));
+        let cells = (left.as_millis() as usize).div_ceil(500).min(10);
+        let bar = Line::from(vec![
+            Span::styled("▰".repeat(cells), theme::NOTICE),
+            Span::styled("▱".repeat(10 - cells), theme::DETAIL),
+        ]);
+        Some((name, bar))
     }
 
     /// A view's name: the sidebar's, and the list's title.
@@ -1015,7 +1025,7 @@ impl App {
 }
 
 /// `1 bad · 2 poor · 3 ok · 4 good · 5 great`.
-fn focus_choices() -> String {
+pub(super) fn focus_choices() -> String {
     FOCUS
         .iter()
         .enumerate()

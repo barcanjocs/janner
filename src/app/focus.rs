@@ -13,11 +13,12 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::db::SHIFT_MINUTES;
 use crate::quick_add;
-use crate::session::{Detour, fmt_clock};
+use crate::session::{Detour, FOCUS, fmt_clock};
 use crate::task::Status;
 use crate::theme;
 
 use super::App;
+use super::draw::focus_choices;
 use super::text::wrap_text;
 
 /// The digits and colon of the large clock, five rows each.
@@ -55,8 +56,10 @@ pub(super) fn big(text: &str) -> [String; 5] {
 /// How many notes the view shows, newest first.
 const NOTES_SHOWN: usize = 3;
 
-/// The panel's widest, on a wide screen.
-const MAX_WIDTH: u16 = 64;
+/// The panel's share of the screen, in tenths: most of it, so nothing
+/// in it gets cut off.
+const WIDTH_TENTHS: u16 = 7;
+const HEIGHT_TENTHS: u16 = 9;
 
 impl App {
     /// Keys in the focus view: the session's. Returns true to quit.
@@ -99,11 +102,15 @@ impl App {
                 buffer[(x, y)].set_style(dim);
             }
         }
-        let width = MAX_WIDTH.min(area.width.saturating_sub(4)).max(20);
+        let width = (area.width * WIDTH_TENTHS / 10).max(20).min(area.width);
+        let height = (area.height * HEIGHT_TENTHS / 10).max(10).min(area.height);
         // Border and padding.
         let inner_width = usize::from(width.saturating_sub(6));
-        let lines = self.focus_lines(inner_width);
-        let height = (lines.len() as u16 + 4).min(area.height);
+        let inner_height = usize::from(height.saturating_sub(4));
+        let mut lines = self.focus_lines(inner_width);
+        // In the middle, top to bottom too.
+        let above = inner_height.saturating_sub(lines.len()) / 2;
+        lines.splice(0..0, std::iter::repeat_n(Line::default(), above));
         let panel = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -129,8 +136,25 @@ impl App {
     /// latest notes; else that nothing does.
     pub(super) fn focus_lines(&self, width: usize) -> Vec<Line<'_>> {
         let mut lines = Vec::new();
-        if self.rating_open().is_some() {
-            lines.push(self.strip_line().alignment(Alignment::Center));
+        // The question, the choices (a line each when they don't fit on
+        // one), and the bar draining under them.
+        if let Some((name, bar)) = self.rating_question() {
+            for row in wrap_text(&format!("How focused was {name}?"), width) {
+                lines.push(Line::from(Span::styled(
+                    row.trim_end().to_string(),
+                    theme::TITLE,
+                )));
+            }
+            lines.push(Line::default());
+            let choices = focus_choices();
+            match choices.chars().count() <= width {
+                true => lines.push(Line::from(Span::styled(choices, theme::VALUE))),
+                false => lines.extend(FOCUS.iter().enumerate().map(|(i, word)| {
+                    Line::from(Span::styled(format!("{} {word}", i + 1), theme::VALUE))
+                })),
+            }
+            lines.push(Line::default());
+            lines.push(bar);
             return lines;
         }
         let Some(running) = self.running() else {
