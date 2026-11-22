@@ -960,8 +960,10 @@ fn ctrl_d_and_ctrl_u_scroll_the_details() {
     ctrl(&mut t, 'u');
     ctrl(&mut t, 'u');
     assert!(t.screen_at(120, 24).contains("activity"));
-    // Focused, G goes to the last note and scrolls to it.
+    // Newest first; focused, G goes to the oldest and scrolls to it.
+    let newest = top.find("note 29");
+    assert!(newest.is_some_and(|at| top.find("note 28").is_none_or(|next| at < next)));
     t.key(KeyCode::Tab).keys("G");
     let last = t.screen_at(120, 24);
-    assert!(last.contains("note 29"), "{last}");
+    assert!(last.contains("note 0"), "{last}");
 }

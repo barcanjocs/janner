@@ -98,7 +98,7 @@ and its notes come last.
 ## Notes
 
 A task's notes are a log: `n` writes a new one, kept with when you wrote
-it, from the list or the details. The details show them last, oldest
+it, from the list or the details. The details show them last, newest
 first, under a heading for each day, each beside its time. Write them as
 you work: what you tried, what's left, what someone said.
 

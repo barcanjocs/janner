@@ -76,7 +76,7 @@ pub(super) fn fields(task: &Task) -> Vec<Field> {
 
 impl App {
     /// `task`'s items in the pane's order: its fields, then its notes,
-    /// oldest first.
+    /// newest first.
     pub(super) fn items(&self, task: &Task) -> Vec<Item> {
         let notes = self.task_notes(task.id).map(|n| Item::Note(n.id));
         fields(task)
@@ -86,9 +86,9 @@ impl App {
             .collect()
     }
 
-    /// The task's notes, oldest first.
+    /// The task's notes, newest first.
     pub(super) fn task_notes(&self, id: i64) -> impl Iterator<Item = &Note> {
-        self.notes.iter().filter(move |n| n.task_id == id)
+        self.notes.iter().rev().filter(move |n| n.task_id == id)
     }
 
     /// The item the pane is on, when it shows a task.

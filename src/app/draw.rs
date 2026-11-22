@@ -340,7 +340,7 @@ impl App {
     /// The selected task, all of it, a line each, with the item each line
     /// shows, if any: title, status, its fields (`—` for those it hasn't
     /// set), the time on it, its subtasks, its sessions and its notes, the
-    /// last two by day.
+    /// last two by day, newest first.
     pub(super) fn task_details<'a>(
         &'a self,
         task: &'a Task,
@@ -453,6 +453,7 @@ impl App {
         let sessions = self
             .sessions
             .iter()
+            .rev()
             .filter(|s| s.task_id == Some(task.id))
             .collect::<Vec<_>>();
         if !sessions.is_empty() {

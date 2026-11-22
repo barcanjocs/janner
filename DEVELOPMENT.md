@@ -116,7 +116,7 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   on the task or any time; in the details `e` rewrites one (keeping its
   date), empty deletes it. They stay last in the details, which scroll
   (`Ctrl+D` `Ctrl+U`); a task's sessions show above them, all of them,
-  by day.
+  by day. Both newest first (the maintainer's choice, 2026-11-22).
 - **Undo** is the one `u`, for task and session changes alike.
 - **Shown:** a strip above the panes with the running session
   (`● 0:42  write the release notes · janner · Programming`), then the

@@ -79,7 +79,7 @@ minute). After a gap, the start stops at the end of the session before.
 
 ## What the details show
 
-The details pane lists all of a task's sessions under a heading for each
-day (when, how long, and its focus as `F1` to `F5`), its time spent with its subtasks', and, for a repeating
+The details pane lists all of a task's sessions, newest first, under a
+heading for each day (when, how long, and its focus as `F1` to `F5`), its time spent with its subtasks', and, for a repeating
 task, the time across all its occurrences. With Today selected in the
 sidebar, the day's work time and interruptions.
