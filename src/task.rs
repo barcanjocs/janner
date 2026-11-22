@@ -28,6 +28,17 @@ impl Status {
             .find(|s| s.as_str() == text)
     }
 
+    /// As the app shows it: doing is "in progress" (started, not
+    /// finished), so it doesn't read as running now.
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Todo => "to do",
+            Status::Doing => "in progress",
+            Status::Done => "done",
+            Status::Dropped => "dropped",
+        }
+    }
+
     /// Done or dropped: nothing left to do.
     pub fn is_closed(self) -> bool {
         matches!(self, Status::Done | Status::Dropped)

@@ -13,8 +13,8 @@ and for how long:
  ● 0:42:07  write the release notes · janner · writing
 ```
 
-The task shows `[●]` in the list and is marked doing (`[>]` once you
-stop). Its time spent shows beside its estimate, like `1h10/2h`.
+The task shows `[●]` in the list while it runs, and is marked in
+progress (`[~]` once you stop: started, not finished). Its time spent shows beside its estimate, like `1h10/2h`.
 
 - `w` on another task switches to it: the first one ends there and then.
 - `w` on the task that's running stops it, and so does `s`, from

@@ -14,7 +14,7 @@ use chrono::{Datelike, Local, Timelike, Utc};
 
 use crate::quick_add;
 use crate::session::{FOCUS, Session, fmt_clock};
-use crate::task::{Slot, Status, Task};
+use crate::task::{Booking, Slot, Status, Task};
 use crate::theme;
 
 use super::details::{self, Field, Item};
@@ -79,6 +79,10 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
 
 /// How tall the input box's text gets before it scrolls.
 const INPUT_MAX_ROWS: u16 = 6;
+
+/// Today's timeline beside its tasks from this list width, and how wide.
+const TIMELINE_BESIDE: u16 = 70;
+const TIMELINE_WIDTH: u16 = 26;
 
 /// Narrower than this, the details give their room to the list.
 pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
@@ -407,9 +411,28 @@ impl App {
         // A line a row, so the mouse finds them; only the hint below them
         // wraps.
         self.hits.borrow_mut().list_rows = (first..self.rows.len()).map(Some).collect();
-        // Today: the day's booked time under its tasks.
+        // Today: the day's booked time as a timeline, beside the tasks
+        // when there's room, else under them.
         if self.view == View::Today && !self.tasks.is_empty() {
-            lines.extend(self.booked_lines(self.today, usize::from(area.width)));
+            if area.width >= TIMELINE_BESIDE {
+                let [tasks, _, side] = Layout::horizontal([
+                    Constraint::Fill(1),
+                    Constraint::Length(2),
+                    Constraint::Length(TIMELINE_WIDTH),
+                ])
+                .areas(area);
+                let timeline = self.timeline(
+                    self.today,
+                    usize::from(side.width),
+                    usize::from(side.height),
+                );
+                frame.render_widget(Paragraph::new(timeline), side);
+                self.hits.borrow_mut().list = tasks;
+                return frame.render_widget(Paragraph::new(lines), tasks);
+            }
+            lines.push(Line::default());
+            let below = usize::from(area.height).saturating_sub(lines.len());
+            lines.extend(self.timeline(self.today, usize::from(area.width), below));
         }
         if self.tasks.is_empty() {
             lines.push(Line::from(Span::styled(
@@ -501,8 +524,8 @@ impl App {
             })
             .collect::<Vec<_>>();
         let status = match task.parent_id.and_then(|id| self.task(id)) {
-            Some(parent) => format!("subtask of {} · {}", parent.title, task.status.as_str()),
-            None => task.status.as_str().to_string(),
+            Some(parent) => format!("subtask of {} · {}", parent.title, task.status.label()),
+            None => task.status.label().to_string(),
         };
         lines.push((Line::from(Span::styled(status, theme::DETAIL)), None));
         lines.push((Line::default(), None));
@@ -774,7 +797,7 @@ impl App {
         }
     }
 
-    /// A task's mark in a month's box: `○ ` to do, `▸ ` doing, `✓ ` done,
+    /// A task's mark in a month's box: `○ ` to do, `~ ` in progress, `✓ ` done,
     /// `– ` dropped, `● ` in the accent while it's worked on.
     fn compact_mark(&self, task: &Task, style: Style) -> Span<'static> {
         if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
@@ -782,7 +805,7 @@ impl App {
         }
         let mark = match task.status {
             Status::Todo => "○ ",
-            Status::Doing => "▸ ",
+            Status::Doing => "~ ",
             Status::Done => "✓ ",
             Status::Dropped => "– ",
         };
@@ -904,7 +927,7 @@ impl App {
                 }
                 Line::from(spans)
             }
-            Heading::Doing => Line::from(Span::styled("Doing", theme::HEADING)),
+            Heading::Doing => Line::from(Span::styled("In progress", theme::HEADING)),
             Heading::Overdue => Line::from(Span::styled("Overdue", theme::OVERDUE)),
             Heading::Missed => Line::from(vec![
                 Span::styled(
@@ -1050,34 +1073,16 @@ impl App {
         for (day, (column, area)) in self.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
             let width = usize::from(area.width.saturating_sub(1));
-            // The day's booked time under its tasks: the working day as a
-            // bar, and the total.
-            let [area, foot] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(*area);
-            let area = &area;
+            // The day's booked time under its tasks, as a timeline (free
+            // days too, so the week reads across): half the column at most.
             let date = monday + chrono::Days::new(day as u64);
-            let total: i64 = self
-                .bookings
-                .iter()
-                .filter(|b| b.day == date)
-                .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
-                .map(|b| b.minutes)
-                .sum();
-            if total > 0 {
-                // The bar without its hour labels, to fit the column.
-                let bar = self.day_bar(date, width);
-                let cells = bar.spans.get(1).cloned().unwrap_or_default();
-                let total = quick_add::format_estimate(total);
-                let label = match total.len() + " booked".len() <= width {
-                    true => format!("{total} booked"),
-                    false => total,
-                };
-                let booked = Span::styled(label, theme::DETAIL);
-                frame.render_widget(
-                    Paragraph::new(vec![Line::from(cells), Line::from(booked)]),
-                    foot,
-                );
-            }
+            let hours = (self.settings.day_end - self.settings.day_start) as u16;
+            let foot = (hours + 2).min(area.height / 2);
+            let [area, foot] =
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(foot)]).areas(*area);
+            let area = &area;
+            let lines = self.timeline(date, width, usize::from(foot.height));
+            frame.render_widget(Paragraph::new(lines), foot);
             let height = usize::from(area.height).max(1);
             let selected = (day == self.week_day).then_some(self.selected);
             let first = selected.map_or(0, |s| s.saturating_sub(height - 1));
@@ -1188,98 +1193,110 @@ impl App {
         }
     }
 
-    /// The time booked on `day`, for Today: a heading with the total and
-    /// the hours it fills, then each timed booking in order.
-    fn booked_lines(&self, day: chrono::NaiveDate, width: usize) -> Vec<Line<'_>> {
-        let bookings = self
-            .bookings
+    /// The bookings on `day` of tasks the views show.
+    fn day_bookings(&self, day: chrono::NaiveDate) -> Vec<&Booking> {
+        self.bookings
             .iter()
             .filter(|b| b.day == day)
             .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
-            .collect::<Vec<_>>();
+            .collect()
+    }
+
+    /// `day`'s booked time as a column, top to bottom: a heading with the
+    /// total, then the working day (the settings' hours) a row per half
+    /// hour (per hour when `height` is short), the hour on its rows,
+    /// filled where it's booked, the task's name where a booking starts;
+    /// on today, now marked on its row (`▶`). Untimed bookings last, as a
+    /// total. At most `height` lines, `width` wide.
+    pub(super) fn timeline(
+        &self,
+        day: chrono::NaiveDate,
+        width: usize,
+        height: usize,
+    ) -> Vec<Line<'_>> {
+        let bookings = self.day_bookings(day);
         let total: i64 = bookings.iter().map(|b| b.minutes).sum();
-        let mut lines = vec![
-            Line::default(),
-            Line::from(vec![
-                Span::styled("Booked", theme::HEADING),
-                Span::styled(
-                    match total {
-                        0 => "  nothing yet".to_string(),
-                        n => format!("  {}", quick_add::format_estimate(n)),
-                    },
-                    theme::DETAIL,
-                ),
-            ]),
-        ];
-        if total > 0 {
-            let bar = width.saturating_sub(10).min(48);
-            lines.push(self.day_bar(day, bar));
-        }
-        for booking in bookings.iter().filter(|b| b.start.is_some()) {
-            let title = self.task(booking.task_id).map_or("", |t| t.title.as_str());
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!("  {}  ", fmt_booking(booking.slot())),
-                    theme::NOTICE,
-                ),
-                Span::styled(truncate(title, width.saturating_sub(17)), theme::DETAIL),
-            ]));
-        }
         let untimed: i64 = bookings
             .iter()
             .filter(|b| b.start.is_none())
             .map(|b| b.minutes)
             .sum();
-        if untimed > 0 && untimed < total {
+        // "Booked  3h30", or only the total where that doesn't fit.
+        let amount = match total {
+            0 => "nothing yet".to_string(),
+            n => quick_add::format_estimate(n),
+        };
+        let heading = match width >= "Booked  ".len() + amount.len() {
+            true => vec![
+                Span::styled("Booked", theme::HEADING),
+                Span::styled(format!("  {amount}"), theme::DETAIL),
+            ],
+            false => vec![Span::styled(
+                match total {
+                    0 => "free".to_string(),
+                    _ => amount,
+                },
+                theme::DETAIL,
+            )],
+        };
+        let mut lines = vec![Line::from(heading)];
+        let start = i64::from(self.settings.day_start) * 60;
+        let end = i64::from(self.settings.day_end) * 60;
+        // The heading and the untimed line take a row each.
+        let room = height.saturating_sub(1 + usize::from(untimed > 0)) as i64;
+        let step = match room >= (end - start) / 30 {
+            true => 30,
+            false => 60,
+        };
+        let minutes = |t: chrono::NaiveTime| i64::from(t.hour() * 60 + t.minute());
+        let spans = bookings
+            .iter()
+            .filter_map(|b| {
+                let (from, _) = b.slot().span()?;
+                let title = self.task(b.task_id).map_or("", |t| t.title.as_str());
+                Some((minutes(from), minutes(from) + b.minutes, title))
+            })
+            .collect::<Vec<_>>();
+        let now = Local::now();
+        let now = (day == now.date_naive()).then(|| minutes(now.time()));
+        let mut row = start;
+        while row < end && (lines.len() as i64) <= room {
+            let next = row + step;
+            let label = match row % 60 {
+                0 => format!("{:02}", row / 60),
+                _ => "  ".to_string(),
+            };
+            let here = now.is_some_and(|n| (row..next).contains(&n));
+            let mut spans_out = vec![
+                Span::styled(label, if here { theme::TITLE } else { theme::DETAIL }),
+                Span::styled(if here { "▶" } else { " " }, theme::TITLE),
+            ];
+            let taken = spans.iter().find(|&&(a, b, _)| a < next && b > row);
+            match taken {
+                Some(&(a, _, title)) => {
+                    spans_out.push(Span::styled("█", theme::NOTICE));
+                    // The name on the row it starts in (or the first one
+                    // shown, when it starts before the day does).
+                    if (row..next).contains(&a) || (a < start && row == start) {
+                        let room = width.saturating_sub(5);
+                        spans_out.push(Span::styled(
+                            format!(" {}", truncate(title, room)),
+                            theme::VALUE,
+                        ));
+                    }
+                }
+                None => spans_out.push(Span::styled("·", theme::BORDER)),
+            }
+            lines.push(Line::from(spans_out));
+            row = next;
+        }
+        if untimed > 0 {
             lines.push(Line::from(Span::styled(
-                format!(
-                    "  and {} at no set time",
-                    quick_add::format_estimate(untimed)
-                ),
+                format!("+{} untimed", quick_add::format_estimate(untimed)),
                 theme::DETAIL,
             )));
         }
         lines
-    }
-
-    /// The working day (the settings' hours) as `cells` characters, each
-    /// filled as much as its time is booked on `day`: `·` free, `▄`
-    /// partly, `█` mostly. Untimed bookings take no place in it.
-    pub(super) fn day_bar(&self, day: chrono::NaiveDate, cells: usize) -> Line<'static> {
-        let start = i64::from(self.settings.day_start) * 60;
-        let end = i64::from(self.settings.day_end) * 60;
-        let cells = cells.max(1) as i64;
-        let spans = self
-            .bookings
-            .iter()
-            .filter(|b| b.day == day)
-            .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
-            .filter_map(|b| b.slot().span())
-            .map(|(from, to)| {
-                let minutes = |t: chrono::NaiveTime| i64::from(t.hour() * 60 + t.minute());
-                (minutes(from), minutes(to).max(minutes(from)))
-            })
-            .collect::<Vec<_>>();
-        let text = (0..cells)
-            .map(|i| {
-                let from = start + (end - start) * i / cells;
-                let to = start + (end - start) * (i + 1) / cells;
-                let taken: i64 = spans
-                    .iter()
-                    .map(|&(a, b)| (b.min(to) - a.max(from)).max(0))
-                    .sum();
-                match taken * 2 {
-                    0 => '·',
-                    t if t < to - from => '▄',
-                    _ => '█',
-                }
-            })
-            .collect::<String>();
-        Line::from(vec![
-            Span::styled(format!("{:>2} ", self.settings.day_start), theme::DETAIL),
-            Span::styled(text, theme::NOTICE),
-            Span::styled(format!(" {}", self.settings.day_end), theme::DETAIL),
-        ])
     }
 
     /// A week column's line: the day (today's in the accent), or a task
@@ -1462,11 +1479,11 @@ fn fmt_booking(slot: Slot) -> String {
     }
 }
 
-/// A task's status as `[ ] `, `[>] `, `[x] ` or `[-] `.
+/// A task's status as `[ ] `, `[~] ` (in progress), `[x] ` or `[-] `.
 fn mark(task: &Task) -> &'static str {
     match task.status {
         Status::Todo => "[ ] ",
-        Status::Doing => "[>] ",
+        Status::Doing => "[~] ",
         Status::Done => "[x] ",
         Status::Dropped => "[-] ",
     }

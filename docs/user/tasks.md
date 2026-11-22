@@ -4,7 +4,8 @@
 
 - a **title** (required);
 - a **project** (optional), shared by the tasks that belong together;
-- a **status**: to do `[ ]`, doing `[>]`, done `[x]` or dropped `[-]`
+- a **status**: to do `[ ]`, in progress `[~]` (started, not finished),
+  done `[x]` or dropped `[-]`
   (`[●]` while you're working on it);
 - a **due date**, the latest it must be done by, maybe with a time
   (optional);

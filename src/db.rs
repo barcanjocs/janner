@@ -706,7 +706,7 @@ impl Db {
             return invalid(format!(
                 "{} is {}; x reopens it.",
                 on.title,
-                on.status.as_str()
+                on.status.label()
             ));
         }
         let parent = on.parent_id.map(|p| task(&tx, p)).transpose()?;

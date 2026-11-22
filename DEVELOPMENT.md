@@ -107,7 +107,8 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   used before, most recent first.
   Looking back shows sessions without one as "no activity".
 - **Keys:**
-  - `w` on a task starts work on it and marks it doing. Pressed while
+  - `w` on a task starts work on it and marks it doing (shown as *in
+    progress*, `[~]`, so it doesn't read as running). Pressed while
     something else runs, it ends that and starts this (chaining, with
     the focus window for the one ended); on the task that's running,
     it stops.
@@ -186,8 +187,10 @@ to work on it, as a task may take several sittings before it's done.
   (`z`, `dismissed`). *Needs booking* lists open tasks with a due date
   and less booked from today than their estimate still lacks (or
   nothing booked, with no estimate).
-- Seen at a glance: Today's *Booked* section (a bar of the working day
-  and each timed slot), and a bar and total under each day of the Week.
+- Seen at a glance: a vertical timeline of the working day (a row per
+  half hour, an hour when short of room; booked rows filled, the task's
+  name where it starts, now marked), beside Today's tasks and under
+  each day of the Week (`draw::timeline`).
   The working day is `day_start`–`day_end` in `settings.conf` (8–20).
 - Next, asked for: a view of how the day is actually going (sessions
   against bookings, as it happens).

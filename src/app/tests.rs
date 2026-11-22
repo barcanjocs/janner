@@ -238,7 +238,7 @@ fn working_marks_doing_and_dropping_toggles_back() {
     assert_eq!(t.rows()[1], "  [●] a  0m");
     // Stopped, it's still being done.
     t.keys("s");
-    assert_eq!(t.rows()[1], "  [>] a");
+    assert_eq!(t.rows()[1], "  [~] a");
     t.keys(".-");
     assert_eq!(t.rows()[1], "  [-] a");
     t.keys("-");
@@ -360,8 +360,8 @@ fn today_has_what_is_doing_overdue_and_on_today() {
     assert_eq!(
         t.rows(),
         [
-            "Doing",
-            "  [>] someday",
+            "In progress",
+            "  [~] someday",
             "Overdue",
             "  [ ] pay rent  home · due yesterday",
             &format!("Today  {}", t.app.today.format("%a %-d %b")),
@@ -1478,8 +1478,11 @@ fn the_days_booked_time_shows_under_its_tasks() {
         .add("tidy on:today");
     let screen = t.screen_at(140, 30);
     assert!(screen.contains("Booked  3h30"), "{screen}");
-    assert!(screen.contains("09:00–10:00  review"), "{screen}");
-    assert!(screen.contains("and 30m at no set time"), "{screen}");
+    // A row a half hour, top to bottom: the hours on theirs, filled
+    // where booked, the task's name where a booking starts.
+    assert!(screen.contains("09 █ review"), "{screen}");
+    assert!(screen.contains("14 █ write"), "{screen}");
+    assert!(screen.contains("+30m untimed"), "{screen}");
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
     // The week: a bar of the working day under each day's tasks.

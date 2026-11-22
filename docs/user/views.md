@@ -58,7 +58,7 @@ others.
 
 What's on now, in up to five groups:
 
-- **Doing**: tasks you've worked on (`w`) and not finished, with no day
+- **In progress**: tasks you've worked on (`w`) and not finished, with no day
   ahead.
 - **Overdue**: open tasks whose due date (and time) has passed, the
   longest overdue first.
@@ -69,8 +69,10 @@ What's on now, in up to five groups:
 - **Needs booking**: tasks with a due date and less booked than they
   still need (`2h to book`).
 
-Under them, **Booked**: the day's booked time, a bar of the working day
-filled where it's taken, and each timed booking in order.
+Beside them (under them on a narrow screen), **Booked**: the day as a
+timeline, top to bottom, a row per half hour of the working day, filled
+where it's booked with the task's name where each booking starts, and
+now marked `▶`; then the time booked at no set time.
 
 Each task shows its project after its title. `a` adds a task for today.
 See [Bookings](tasks.md#bookings).
@@ -91,16 +93,16 @@ accent. It opens on this week, on the selected task's day (or today's).
 - `a` adds a task for the selected day.
 
 Unlike Today, a task stays on its days in the week after they pass; past
-its due date, its mark turns red. Under each day, its booked time: a bar
-of the working day (08:00 to 20:00 unless `settings.conf` says) filled
-where it's taken, and the total.
+its due date, its mark turns red. Under each day, the same timeline as
+Today's, an hour a row: the working day (08:00 to 20:00 unless
+`settings.conf` says) filled where it's booked, with its total.
 
 ## Month
 
 A calendar month, a box a day, a row a week, Monday first: from the
 Monday of its first week to the Sunday of its last, the days of the
 months around it dimmed. Each box is titled with its day (today's in the
-accent) and lists its tasks with a short mark (`○` to do, `▸` doing, `✓`
+accent) and lists its tasks with a short mark (`○` to do, `~` in progress, `✓`
 done, `–` dropped, `●` being worked on), and `+N more` when they don't
 fit. It opens on this month, on the selected task's day (or today's).
 
