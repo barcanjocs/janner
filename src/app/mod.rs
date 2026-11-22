@@ -25,7 +25,7 @@ use crate::task::{Note, Project, Status, Task};
 use details::{Field, Item};
 use palette::PaletteForm;
 use text::fmt_day;
-use views::{Entry, Heading, Row, View, week_start};
+use views::{Entry, Heading, Row, View, month_grid, week_start};
 
 mod details;
 mod draw;
@@ -90,6 +90,9 @@ pub struct App {
     week_day: usize,
     /// Weeks from this one that the week view shows.
     week_offset: i64,
+    /// Months from this one that the month view shows; its days are
+    /// `columns` too, `week_day` the selected one.
+    month_offset: i64,
     selected: usize,
     /// The task last selected when the view changed, selected again in
     /// the next view that lists it (Tab through views that don't, and
@@ -233,6 +236,7 @@ impl App {
             columns: Vec::new(),
             week_day: 0,
             week_offset: 0,
+            month_offset: 0,
             selected: 0,
             view_task: None,
             show_closed: false,
@@ -350,13 +354,15 @@ impl App {
     /// true when the app should quit.
     fn list_key(&mut self, code: KeyCode) -> bool {
         let week = self.view == View::Week;
+        let month = self.view == View::Month;
+        let grid = self.view.is_grid();
         let sidebar = self.focus == Pane::Sidebar;
         let details = self.focus == Pane::Details;
         match code {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='5') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='6') => self.show_view(View::FIXED[c as usize - '1' as usize]),
             // Sidebar → list → details (when shown), and round.
             KeyCode::Tab => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
@@ -380,18 +386,22 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') if details => self.move_item(isize::MIN),
             KeyCode::End | KeyCode::Char('G') if details => self.move_item(isize::MAX),
             KeyCode::Enter | KeyCode::Char('e') if details => self.open_item(),
+            KeyCode::Down | KeyCode::Char('j') if month => self.move_in_month(1),
+            KeyCode::Up | KeyCode::Char('k') if month => self.move_in_month(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.selected = self.row_count().saturating_sub(1),
-            KeyCode::Left | KeyCode::Char('h') if week && self.focus == Pane::List => {
+            KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
                 self.move_day(-1);
             }
-            KeyCode::Right | KeyCode::Char('l') if week && self.focus == Pane::List => {
+            KeyCode::Right | KeyCode::Char('l') if grid && self.focus == Pane::List => {
                 self.move_day(1);
             }
             KeyCode::Char('[') if week => self.move_week(-1),
             KeyCode::Char(']') if week => self.move_week(1),
+            KeyCode::Char('[') if month => self.move_month(-1),
+            KeyCode::Char(']') if month => self.move_month(1),
             KeyCode::Char('a') => self.open_add(),
             KeyCode::Char('e') => self.open_edit(),
             KeyCode::Char('d') => self.delete(),
@@ -455,22 +465,57 @@ impl App {
         if let Some(Row::Task(id)) = self.selected_row() {
             self.view_task = Some(id);
         }
-        if view == View::Week {
-            self.week_offset = 0;
-            self.week_day = (self.today - week_start(self.today, 0)).num_days() as usize;
+        match view {
+            View::Week => {
+                self.week_offset = 0;
+                self.week_day = (self.today - week_start(self.today, 0)).num_days() as usize;
+            }
+            View::Month => {
+                self.month_offset = 0;
+                let (_, start, _) = month_grid(self.today, 0);
+                self.week_day = (self.today - start).num_days() as usize;
+            }
+            _ => {}
         }
         self.view = view;
         self.selected = 0;
         self.rows = self.build_rows(view);
-        self.columns = self.build_columns(self.week_offset);
+        self.columns = self.build_grid();
         if let Some(id) = self.view_task {
             self.select(Row::Task(id), false);
         }
     }
 
     fn move_day(&mut self, delta: isize) {
-        self.week_day = self.week_day.saturating_add_signed(delta).min(6);
+        let last = self.columns.len().saturating_sub(1);
+        self.week_day = self.week_day.saturating_add_signed(delta).min(last);
         self.move_by(0);
+    }
+
+    /// `j` `k` in the month: through the day's tasks, and past either end
+    /// to the same day in the week below or above.
+    fn move_in_month(&mut self, delta: isize) {
+        let last = self.row_count().saturating_sub(1);
+        match (delta > 0, self.selected) {
+            (true, at) if at >= last && self.week_day + 7 < self.columns.len() => {
+                self.week_day += 7;
+                self.selected = 0;
+            }
+            (false, 0) if self.week_day >= 7 => {
+                self.week_day -= 7;
+                self.selected = self.row_count().saturating_sub(1);
+            }
+            _ => self.move_by(delta),
+        }
+    }
+
+    /// `[` `]` in the month: the month before or after, on its first day.
+    fn move_month(&mut self, delta: i64) {
+        self.month_offset += delta;
+        let (first, start, _) = month_grid(self.today, self.month_offset);
+        self.week_day = (first - start).num_days() as usize;
+        self.selected = 0;
+        self.columns = self.build_grid();
     }
 
     fn move_week(&mut self, delta: i64) {
@@ -483,7 +528,7 @@ impl App {
     /// selected column.
     fn current_rows(&self) -> &[Row] {
         match self.view {
-            View::Week => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
+            View::Week | View::Month => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
             _ => &self.rows,
         }
     }
@@ -493,7 +538,7 @@ impl App {
     fn current_view_has(&self, id: i64) -> bool {
         let row = Row::Task(id);
         match self.view {
-            View::Week => self.columns.iter().any(|column| column.contains(&row)),
+            View::Week | View::Month => self.columns.iter().any(|column| column.contains(&row)),
             _ => self.rows.contains(&row),
         }
     }
@@ -1194,7 +1239,7 @@ impl App {
             was = None;
         }
         self.rows = self.build_rows(self.view);
-        self.columns = self.build_columns(self.week_offset);
+        self.columns = self.build_grid();
         match was {
             Some(row) => self.select(row, keep_index),
             None => self.move_by(0),
@@ -1205,10 +1250,12 @@ impl App {
     /// column); otherwise see `rebuild`.
     fn select(&mut self, row: Row, keep_index: bool) {
         let found = match self.view {
-            View::Week => self.columns.iter().enumerate().find_map(|(day, column)| {
-                let index = column.iter().position(|r| *r == row)?;
-                Some((day, index))
-            }),
+            View::Week | View::Month => {
+                self.columns.iter().enumerate().find_map(|(day, column)| {
+                    let index = column.iter().position(|r| *r == row)?;
+                    Some((day, index))
+                })
+            }
             _ => self
                 .rows
                 .iter()

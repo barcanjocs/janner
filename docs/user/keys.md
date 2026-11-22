@@ -47,11 +47,11 @@ the other task keys need the list.
 | `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
 | `Enter` | Sidebar: go to its tasks |
 | `Backspace` | Back to the sidebar |
-| `1` … `5` | Inbox, Today, Upcoming, Week, Projects |
+| `1` … `6` | Inbox, Today, Upcoming, Week, Month, Projects |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |
 | `h` `l` or `←` `→` | Previous / next day (Week) |
-| `[` / `]` | Previous / next week (Week) |
+| `[` / `]` | Previous / next week (Week) or month (Month) |
 | `.` | Show or hide done and dropped tasks and archived projects |
 | `<` / `>` | Move the focused pane's border left / right (remembered) |
 | `/` | Command palette |

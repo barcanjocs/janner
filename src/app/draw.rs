@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use std::time::Instant;
 
-use chrono::{Local, Utc};
+use chrono::{Datelike, Local, Utc};
 
 use crate::quick_add;
 use crate::session::{FOCUS, Session, fmt_clock};
@@ -23,7 +23,7 @@ use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layo
 use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
-use super::views::{Heading, Place, Row, View, place, week_start};
+use super::views::{Heading, Place, Row, View, month_grid, place, week_start};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
 use crate::settings::Settings;
 
@@ -149,6 +149,7 @@ impl App {
         self.hits.borrow_mut().list = inner;
         match self.view {
             View::Week => self.draw_week(frame, inner),
+            View::Month => self.draw_month(frame, inner),
             _ => self.draw_list(frame, inner),
         }
         match details {
@@ -275,6 +276,7 @@ impl App {
             View::Today => "Today",
             View::Upcoming => "Upcoming",
             View::Week => "Week",
+            View::Month => "Month",
             View::Projects => "Projects",
             View::Project(id) => self.project(id).map_or("Inbox", |p| p.name.as_str()),
         }
@@ -297,6 +299,20 @@ impl App {
                 " · {} – {} · {relative}",
                 monday.format("%-d %b"),
                 sunday.format("%-d %b %Y")
+            )));
+        }
+        if self.view == View::Month {
+            let (first, _, _) = month_grid(self.today, self.month_offset);
+            let relative = match self.month_offset {
+                0 => "this month".to_string(),
+                1 => "next month".to_string(),
+                -1 => "last month".to_string(),
+                n if n > 1 => format!("in {n} months"),
+                n => format!("{} months ago", -n),
+            };
+            spans.push(Span::raw(format!(
+                " · {} · {relative}",
+                first.format("%B %Y")
             )));
         }
         if let View::Project(id) = self.view
@@ -685,6 +701,21 @@ impl App {
         }
     }
 
+    /// A task's mark in a month's box: `○ ` to do, `▸ ` doing, `✓ ` done,
+    /// `– ` dropped, `● ` in the accent while it's worked on.
+    fn compact_mark(&self, task: &Task, style: Style) -> Span<'static> {
+        if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+            return Span::styled("● ", theme::TITLE);
+        }
+        let mark = match task.status {
+            Status::Todo => "○ ",
+            Status::Doing => "▸ ",
+            Status::Done => "✓ ",
+            Status::Dropped => "– ",
+        };
+        Span::styled(mark, style)
+    }
+
     /// A task's mark; `[●] ` in the accent while it's worked on.
     fn mark_span(&self, task: &Task, style: Style) -> Span<'static> {
         match self.running().is_some_and(|s| s.task_id == Some(task.id)) {
@@ -698,7 +729,7 @@ impl App {
     /// interruptions.
     fn view_summary(&self) -> Vec<Line<'_>> {
         let rows = match self.view {
-            View::Week => self.columns.concat(),
+            View::Week | View::Month => self.columns.concat(),
             _ => self.rows.clone(),
         };
         let open = rows
@@ -908,10 +939,104 @@ impl App {
         }
     }
 
+    /// The month: the weekdays' names across the top, then a box a day,
+    /// a row a week. Each box is titled with its day (today's in the
+    /// accent, other months' dimmed) and lists its tasks, `+N more` when
+    /// they don't fit; the selected day's box is drawn heavy and scrolls
+    /// to its selected task.
+    fn draw_month(&self, frame: &mut Frame, area: Rect) {
+        let (first, start, weeks) = month_grid(self.today, self.month_offset);
+        let [names, grid] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+        let columns = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(names);
+        for (column, name) in columns
+            .iter()
+            .zip(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+        {
+            let line = Line::from(Span::styled(name, theme::DETAIL)).centered();
+            frame.render_widget(Paragraph::new(line), *column);
+        }
+        let rows = Layout::vertical(vec![Constraint::Ratio(1, weeks as u32); weeks]).split(grid);
+        let focused = self.focus == Pane::List;
+        for (week, row) in rows.iter().enumerate() {
+            let cells = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(*row);
+            for (weekday, cell) in cells.iter().enumerate() {
+                let index = week * 7 + weekday;
+                let day = start + chrono::Days::new(index as u64);
+                let column = self.columns.get(index).map_or(&[][..], Vec::as_slice);
+                let selected = index == self.week_day;
+                let title_style = match day {
+                    _ if day == self.today => theme::TITLE,
+                    _ if day.month() != first.month() => theme::BORDER,
+                    _ => theme::HEADING,
+                };
+                let title = Line::from(Span::styled(format!(" {} ", day.day()), title_style));
+                let block = match (selected, focused) {
+                    (true, true) => Block::bordered()
+                        .border_type(BorderType::Thick)
+                        .border_style(theme::FOCUS),
+                    (true, false) => Block::bordered()
+                        .border_type(BorderType::Rounded)
+                        .border_style(theme::VALUE),
+                    (false, _) => Block::bordered()
+                        .border_type(BorderType::Rounded)
+                        .border_style(theme::BORDER),
+                }
+                .title(title);
+                let inner = block.inner(*cell);
+                frame.render_widget(block, *cell);
+                // The tasks, the heading being the box's title.
+                let tasks = column.len().saturating_sub(1);
+                let height = usize::from(inner.height);
+                let room = match tasks > height {
+                    true => height.saturating_sub(1),
+                    false => height,
+                };
+                let first_task = match selected {
+                    true => self
+                        .selected
+                        .saturating_sub(1)
+                        .saturating_sub(room.saturating_sub(1)),
+                    false => 0,
+                };
+                let width = usize::from(inner.width);
+                let style = selected_style(focused);
+                let mut lines = Vec::new();
+                let mut hit_rows = Vec::new();
+                for (i, row) in column.iter().enumerate().skip(1 + first_task).take(room) {
+                    let line = self.day_task_line(*row, width, true);
+                    lines.push(match selected && i == self.selected {
+                        true => line.style(style),
+                        false => line,
+                    });
+                    hit_rows.push(Some(i));
+                }
+                let hidden = tasks.saturating_sub(first_task + room);
+                if hidden > 0 {
+                    lines.push(Line::from(Span::styled(
+                        format!("+{hidden} more"),
+                        theme::DETAIL,
+                    )));
+                }
+                // The title row, then the lines, for the mouse.
+                let mut rows = vec![None];
+                rows.extend(hit_rows);
+                self.hits.borrow_mut().week.push((*cell, rows));
+                frame.render_widget(Paragraph::new(lines), inner);
+            }
+        }
+    }
+
     /// A week column's line: the day (today's in the accent), or a task
     /// as `[ ] title`, cut to fit; a subtask indented, an overdue task's
     /// mark in red.
     fn week_line(&self, row: Row, width: usize) -> Line<'_> {
+        self.day_task_line(row, width, false)
+    }
+
+    /// A day's line in the week or (`compact`, with a one-character mark
+    /// for its narrow boxes) the month.
+    fn day_task_line(&self, row: Row, width: usize, compact: bool) -> Line<'_> {
         match row {
             Row::Heading(Heading::Day(day)) => {
                 let style = match day == self.today {
@@ -934,7 +1059,10 @@ impl App {
                     true => Style::new().fg(theme::BAD),
                     false => theme::DETAIL,
                 };
-                let mark = self.mark_span(task, mark_style);
+                let mark = match compact {
+                    true => self.compact_mark(task, mark_style),
+                    false => self.mark_span(task, mark_style),
+                };
                 let title_style = match task.status {
                     _ if task.status.is_closed() => theme::CLOSED,
                     Status::Doing => theme::VALUE,
@@ -1011,6 +1139,7 @@ impl App {
                 let week = match (self.view, &self.input, &self.overlay, self.focus) {
                     _ if self.focus_shown() => "",
                     (View::Week, None, None, Pane::List) => "h l day · [ ] week · ",
+                    (View::Month, None, None, Pane::List) => "h l day · j k move · [ ] month · ",
                     _ => "",
                 };
                 Line::from(Span::styled(format!("{week}{hints}"), theme::HINT))

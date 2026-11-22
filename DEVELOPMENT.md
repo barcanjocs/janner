@@ -210,6 +210,10 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   calendar events with item 7.
 - **Upcoming:** by day, the next seven always, then later days with tasks.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
+- **Month** (asked for 2026-11-22): a box a day, 4–6 weeks of them
+  (`views::month_grid`), `[` `]` for other months. Its days are
+  `columns` like the week's, so selection, `a`, the mouse and the
+  details work the same; `j` `k` go on to the next or previous week.
 - **Inbox** (asked for 2026-11-22): the tasks with no project yet,
   `View::INBOX` (`Project(None)`), first in the sidebar and `1`. New
   tasks land there unless they say `p:`. Janner opens on it. Sorting

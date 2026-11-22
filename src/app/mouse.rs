@@ -131,8 +131,9 @@ impl App {
                 .enumerate()
                 .find(|(_, (area, _))| area.contains(at));
             match day {
+                // Anywhere else in a day, the day.
                 Some((day, (area, rows))) => {
-                    line_of(*area, rows, at.y).map(|row| Target::Day(day, row))
+                    Some(Target::Day(day, line_of(*area, rows, at.y).unwrap_or(0)))
                 }
                 None => line_of(hits.list, &hits.list_rows, at.y).map(Target::Row),
             }

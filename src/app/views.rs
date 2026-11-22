@@ -1,13 +1,14 @@
 //! The views and what each lists, built from `App::projects` and
 //! `App::tasks` after every change (never while drawing): `sidebar` for
-//! the sidebar, `rows` for the list views, `columns` for the week.
+//! the sidebar, `rows` for the list views, `columns` for the calendars
+//! (the week's seven days, the month's weeks of them).
 //!
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
 
 use std::collections::BTreeSet;
 
-use chrono::{Datelike, Days, NaiveDate, TimeDelta};
+use chrono::{Datelike, Days, Months, NaiveDate, TimeDelta};
 
 use crate::task::{Status, Task};
 
@@ -19,6 +20,8 @@ pub(super) enum View {
     Today,
     Upcoming,
     Week,
+    /// A box a day, a row a week.
+    Month,
     /// Every task, by project.
     Projects,
     /// One project's tasks, or (`None`) the Inbox: the tasks without one,
@@ -31,18 +34,27 @@ impl View {
     /// they say.
     pub(super) const INBOX: View = View::Project(None);
 
-    /// The sidebar's first entries, always there; `1`–`5` pick them.
-    pub(super) const FIXED: [View; 5] = [
+    /// The sidebar's first entries, always there; `1`–`6` pick them.
+    pub(super) const FIXED: [View; 6] = [
         View::INBOX,
         View::Today,
         View::Upcoming,
         View::Week,
+        View::Month,
         View::Projects,
     ];
 
     /// Ordered by day rather than by project.
     pub(super) fn by_day(self) -> bool {
-        matches!(self, View::Today | View::Upcoming | View::Week)
+        matches!(
+            self,
+            View::Today | View::Upcoming | View::Week | View::Month
+        )
+    }
+
+    /// A calendar of days, in `columns` rather than `rows`.
+    pub(super) fn is_grid(self) -> bool {
+        matches!(self, View::Week | View::Month)
     }
 }
 
@@ -101,6 +113,22 @@ pub(super) fn first_day(task: &Task) -> Option<NaiveDate> {
 /// How many days after today Upcoming always shows, empty or not, so
 /// there's a heading to add to; later days show when they have tasks.
 const UPCOMING_DAYS: u64 = 7;
+
+/// The month `offset` months from `today`'s: its first day, the Monday
+/// its grid starts on, and how many weeks the grid has (4 to 6).
+pub(super) fn month_grid(today: NaiveDate, offset: i64) -> (NaiveDate, NaiveDate, usize) {
+    let this = today.with_day(1).unwrap_or(today);
+    let months = Months::new(offset.unsigned_abs() as u32);
+    let first = match offset >= 0 {
+        true => this.checked_add_months(months),
+        false => this.checked_sub_months(months),
+    }
+    .unwrap_or(this);
+    let next = first.checked_add_months(Months::new(1)).unwrap_or(first);
+    let start = week_start(first, 0);
+    let days = (next - start).num_days() as usize;
+    (first, start, days.div_ceil(7))
+}
 
 /// The Monday of the week `offset` weeks from `today`'s.
 pub(super) fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
@@ -188,6 +216,16 @@ impl App {
     fn open_count(&self, view: View) -> usize {
         let rows = match view {
             View::Week => self.build_columns(0).concat(),
+            View::Month => {
+                let (first, start, _) = month_grid(self.today, 0);
+                let month = |day: &NaiveDate| day.month() == first.month();
+                let (_, days) = self.build_month(0);
+                days.into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| month(&(start + Days::new(*i as u64))))
+                    .flat_map(|(_, rows)| rows)
+                    .collect::<Vec<_>>()
+            }
             _ => self.build_rows(view),
         };
         rows.iter()
@@ -249,7 +287,7 @@ impl App {
                     self.push_group(&mut rows, Heading::Day(day), on(day));
                 }
             }
-            View::Week => {}
+            View::Week | View::Month => {}
             View::Projects => {
                 let groups = std::iter::once(None).chain(
                     self.projects
@@ -284,11 +322,33 @@ impl App {
     /// first, each a day heading and the tasks on that day. Unlike Today,
     /// a task stays on its day once it's overdue: the week is a calendar.
     pub(super) fn build_columns(&self, offset: i64) -> Vec<Vec<Row>> {
+        self.build_days(week_start(self.today, offset), 7)
+    }
+
+    /// The month `offset` months from this one, a cell a day from the
+    /// Monday its first week starts on to the Sunday its last ends on;
+    /// with the number of weeks.
+    pub(super) fn build_month(&self, offset: i64) -> (usize, Vec<Vec<Row>>) {
+        let (_, start, weeks) = month_grid(self.today, offset);
+        (weeks, self.build_days(start, weeks as u64 * 7))
+    }
+
+    /// What the current view's calendar shows: the week's or the month's
+    /// days; none for a list.
+    pub(super) fn build_grid(&self) -> Vec<Vec<Row>> {
+        match self.view {
+            View::Week => self.build_columns(self.week_offset),
+            View::Month => self.build_month(self.month_offset).1,
+            _ => Vec::new(),
+        }
+    }
+
+    /// `count` days from `start`, each a day heading and its tasks.
+    fn build_days(&self, start: NaiveDate, count: u64) -> Vec<Vec<Row>> {
         let top = self.top_tasks();
-        let monday = week_start(self.today, offset);
-        (0..7)
+        (0..count)
             .map(|n| {
-                let day = monday + Days::new(n);
+                let day = start + Days::new(n);
                 let mut column = Vec::new();
                 let tasks = top.iter().copied().filter(|t| first_day(t) == Some(day));
                 self.push_group(&mut column, Heading::Day(day), tasks);

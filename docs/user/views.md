@@ -24,8 +24,8 @@ Janner opens on the **Inbox**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `5` jump to the Inbox, Today, Upcoming, Week and Projects from
-  anywhere.
+- `1` to `6` jump to the Inbox, Today, Upcoming, Week, Month and
+  Projects from anywhere.
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -82,6 +82,24 @@ accent. It opens on this week, on the selected task's day (or today's).
 
 Unlike Today, a task stays on its day in the week after the day passes;
 its mark turns red.
+
+## Month
+
+A calendar month, a box a day, a row a week, Monday first: from the
+Monday of its first week to the Sunday of its last, the days of the
+months around it dimmed. Each box is titled with its day (today's in the
+accent) and lists its tasks with a short mark (`○` to do, `▸` doing, `✓`
+done, `–` dropped, `●` being worked on), and `+N more` when they don't
+fit. It opens on this month, on the selected task's day (or today's).
+
+- `h` `l` or `←` `→` move between days.
+- `j` `k` move through a day's tasks, and past the last or first to the
+  same day in the week below or above.
+- `]` and `[` go to the next and previous month, on its first day.
+- `a` adds a task for the selected day. A click picks a day or a task.
+
+The boxes are narrow with the details beside them: `>` (from the list)
+gives the month more room.
 
 ## Inbox
 

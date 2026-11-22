@@ -487,6 +487,7 @@ fn the_sidebar_picks_what_the_list_shows() {
             "Today 1",
             "Upcoming 0",
             "Week 1",
+            "Month 1",
             "Projects 4",
             "home 1",
             "jiary 1",
@@ -496,7 +497,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     // goes.
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
-    t.keys("jjj");
+    t.keys("jjjj");
     assert_eq!(t.app.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
@@ -535,7 +536,7 @@ fn the_sidebar_picks_what_the_list_shows() {
 fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
-    t.key(KeyCode::BackTab).keys("2jjjjj");
+    t.key(KeyCode::BackTab).keys("2jjjjjj");
     assert_eq!(t.app.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
@@ -570,7 +571,7 @@ fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
     t.add("water plants on:today");
     t.select("water");
-    t.keys("5");
+    t.keys("6");
     assert_eq!(t.app.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     // Through a view that doesn't list it, and back.
@@ -643,7 +644,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("30 commands"),
+        t.screen_at(80, 24).contains("31 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1109,7 +1110,7 @@ fn p_moves_a_task_to_a_project() {
     // Out of the Inbox, which is now empty.
     assert!(t.rows().is_empty());
     // A name no project has makes one.
-    t.keys("5")
+    t.keys("6")
         .select("an idea")
         .keys("p")
         .keys("garden")
@@ -1334,4 +1335,45 @@ fn dragging_a_border_resizes_and_is_remembered() {
     next.app.use_settings(path);
     assert_eq!(next.app.settings.sidebar_percent, 30);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_month_is_a_box_a_day() {
+    let mut t = TestApp::on_today();
+    let today = t.app.today;
+    t.add("water plants on:today").add("plan on:today");
+    t.keys("5");
+    assert_eq!(t.app.view, View::Month);
+    // A whole number of weeks, Monday first, with today's month in it.
+    let (first, start, weeks) = super::views::month_grid(today, 0);
+    assert_eq!(t.app.columns.len(), weeks * 7);
+    assert_eq!(start, week_start(first, 0));
+    // On today's box: its tasks, and a adds there.
+    assert_eq!(t.app.columns[t.app.week_day].len(), 3);
+    // It opened on the task last selected; g goes to the day itself.
+    assert_eq!(t.app.selected_task().unwrap().title, "plan");
+    t.keys("gj");
+    assert_eq!(t.app.selected_task().unwrap().title, "water plants");
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
+    t.key(KeyCode::Esc);
+    // j past a day's last task: the same day the week below; k back.
+    let day = t.app.week_day;
+    t.keys("j").keys("j");
+    if day + 7 < t.app.columns.len() {
+        assert_eq!((t.app.week_day, t.app.selected), (day + 7, 0));
+        t.keys("k");
+        assert_eq!(t.app.week_day, day);
+        assert_eq!(t.app.selected_task().unwrap().title, "plan");
+    }
+    // ] and [: the months after and before, on their first day.
+    t.keys("]");
+    let (next, start, _) = super::views::month_grid(today, 1);
+    assert_eq!(start + chrono::Days::new(t.app.week_day as u64), next);
+    assert!(t.screen_at(120, 30).contains("next month"));
+    t.keys("[[");
+    assert!(t.screen_at(120, 30).contains("last month"));
+    // Every box drawn, its day in its title.
+    let screen = t.screen_at(140, 40);
+    assert!(screen.contains("Mon") && screen.contains("Sun"), "{screen}");
 }
