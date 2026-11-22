@@ -28,9 +28,9 @@ truth for state — this file plus `git log` is all that is needed to resume.
   then 5 (Jiary handoff, once Jiary's backlog L is released).
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
-- Still open: subtasks, repeating tasks ("every Monday: plan the week") and
-  tags. Left out at first; the schema is built so each is an addition (see
-  *Growing the schema*).
+- Decided 2026-11-22: projects are a table, and subtasks and repeating
+  tasks are in the first version (see *Tasks*). Tags stay a later
+  addition (see *Growing the schema*).
 
 ## Design
 
@@ -70,13 +70,44 @@ against it.
 
 ### Tasks
 
-- Fields: title, project (free text, like Jiary's), notes, status (todo,
+- Fields: title, project, parent (for subtasks), notes, status (todo,
   doing, done, dropped), due date, scheduled day (when you mean to do it,
-  separate from when it's due), estimate (minutes), created and done
-  times. No priorities at first: the scheduled day does most of their job.
+  separate from when it's due), estimate (minutes), repeat rule, created
+  and done times. No priorities at first: the scheduled day does most of
+  their job.
+- **Projects are a table** (decided 2026-11-22): `projects(id, name,
+  notes, created_at, archived_at)`, names unique ignoring case. A rename
+  is one row, so every task follows it; archiving hides a project and its
+  tasks from the views without deleting anything. Deleting a project
+  keeps its tasks, without a project. Quick add's `p:name` picks the
+  project by name and creates it when there's none (unarchiving an
+  archived one). Jiary still gets the name as text.
+- **Subtasks, one level** (decided 2026-11-22): a subtask has a
+  `parent_id` and no subtasks of its own. It's always in its parent's
+  project (moving the parent moves them) and can't repeat. Deleting a
+  task deletes its subtasks; undo brings both back.
+- **Repeating tasks** (decided 2026-11-22): a `repeat` rule, written in
+  quick add as `every:` with `day`, `weekday` (Mon–Fri), `week`, `month`,
+  `year`, weekdays (`mon,thu`), or a count (`2d`, `3w`, `6m`). A repeating
+  task needs a day: without `on:` or `due:` it's scheduled for the rule's
+  first day from today. Marking it done or dropped (dropping skips an
+  occurrence) creates the next one in the same transaction: the same
+  title, project, notes, estimate and rule, with its subtasks reset to
+  todo; scheduled moves to the rule's next day after the old one that is
+  also after today (so a late finish doesn't pile up past occurrences);
+  due keeps its distance from scheduled. The finished one keeps its id
+  and loses its rule, so reopening it doesn't fork the series. Each
+  occurrence is its own task (and Jiary ref). Monthly on the 31st falls
+  back to the month's last day and stays there.
+- **Undo** reverts the last change, like Jiary's `u`: the db layer
+  returns what each change touched, and undo writes it back (task ids
+  included, so refs stay valid).
 - Quick add, in the style of Jiary's `/rewind` search, so the two read
-  alike: `write release notes p:jiary due:fri on:mon est:1h`. Words with a
-  prefix set fields; the rest is the title.
+  alike: `write release notes p:jiary due:fri on:mon est:1h every:week`.
+  Words with a prefix set fields; the rest is the title. Quotes make a
+  phrase (`p:"side project"`), and a quoted word is title text even when
+  it looks like a prefix. Editing a task opens the same line, filled in
+  from the task, so clearing a field is deleting its word.
 
 ### Views
 
@@ -135,19 +166,19 @@ its data dir easy to sync:
 
 ### Growing the schema
 
-Subtasks, repeating tasks and tags aren't in the first version, but each
-must be addable without disturbing what's there:
+Tags aren't in the first version, and later features like them must be
+addable without disturbing what's there:
 
 - Migrations from day one: numbered steps, each run once, the database's
   `PRAGMA user_version` recording how far it got. A new feature is a new
   step; an old database runs the steps it hasn't had.
-- Each later feature is an addition: subtasks a nullable `parent_id`;
-  tags a `task_tags(task_id, tag)` table; repeating tasks a `repeat` rule
-  column, with completing one creating the next.
+- Each later feature is an addition: tags a `task_tags(task_id, tag)`
+  table, say. (Subtasks, `parent_id`, and repeating tasks, `repeat`, were
+  pulled into step 1 before any release.)
 - Task ids are permanent (never reused or renumbered): Jiary's sessions
   point at them as `janner:<id>`.
-- Quick add grows by new prefixes (`#tag`, `every:mon`) without changing
-  the existing ones.
+- Quick add grows by new prefixes (`#tag`) without changing the existing
+  ones.
 
 ### Repos
 
@@ -168,14 +199,18 @@ Each item should be startable from its scope note alone.
       warnings, build, test) and the single-instance lock, copied from
       Jiary. A data dir of its own (`dirs::data_dir()/janner`), laid out
       for `jsync` (see *Syncing between machines*).
-- [ ] **2. Tasks in the db.** `tasks(id, title, project, notes, status,
-      due, scheduled, estimate_minutes, created_at, done_at)` as migration
-      step 1 (see *Growing the schema*; `id INTEGER PRIMARY KEY
-      AUTOINCREMENT`, so ids are never reused). Add, edit, change status,
-      delete, with undo for the last change.
+- [ ] **2. Tasks and projects in the db.** `projects(id, name, notes,
+      created_at, archived_at)` and `tasks(id, title, project_id,
+      parent_id, notes, status, due, scheduled, estimate_minutes, repeat,
+      created_at, done_at)` as migration step 1 (see *Growing the schema*;
+      `id INTEGER PRIMARY KEY AUTOINCREMENT`, so ids are never reused).
+      Add, edit, change status (with repeats rolling forward), delete;
+      projects renamed, archived, deleted; undo for the last change. A
+      plain task list in the TUI to try it on.
 - [ ] **3. Quick add.** The prefixes above, parsed in a pure module with
       unit tests; dates as `today`, `tomorrow`, weekday names (the next
-      one), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`.
+      one, never today), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`;
+      repeats as in *Tasks*.
 - [ ] **4. Views.** Today, Upcoming and Projects, with the palette and
       help; then the Week calendar (tasks only until item 7).
 - [ ] **5. Jiary handoff.** Needs Jiary 1.2.0 (L is done on Jiary's
