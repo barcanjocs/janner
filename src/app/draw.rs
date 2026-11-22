@@ -101,6 +101,13 @@ impl App {
             Some(area) => self.draw_details(frame, area),
             None => self.details_shown.set(false),
         }
+        if self.focus_view {
+            let behind = Rect {
+                height: strip.height + body.height,
+                ..strip
+            };
+            self.draw_focus(frame, behind);
+        }
         if let Some(line) = &self.input {
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
@@ -884,7 +891,14 @@ impl App {
                         _ => "W work on something new · a add · u undo · / commands · ? help",
                     },
                 };
+                let hints = match (&self.input, &self.overlay, self.focus_view) {
+                    (None, None, true) => {
+                        "n note · i b m step away · r back · s stop · x done · { } start · Esc leave"
+                    }
+                    _ => hints,
+                };
                 let week = match (self.view, &self.input, &self.overlay, self.focus) {
+                    _ if self.focus_view => "",
                     (View::Week, None, None, Pane::List) => "h l day · [ ] week · ",
                     _ => "",
                 };

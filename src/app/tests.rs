@@ -639,7 +639,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("25 commands"),
+        t.screen_at(80, 24).contains("26 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -966,4 +966,47 @@ fn ctrl_d_and_ctrl_u_scroll_the_details() {
     t.key(KeyCode::Tab).keys("G");
     let last = t.screen_at(120, 24);
     assert!(last.contains("note 0"), "{last}");
+}
+
+#[test]
+fn the_focus_view_shows_the_session_alone() {
+    let mut t = TestApp::new();
+    t.keys("f");
+    assert!(t.screen_at(120, 30).contains("Not working."));
+    t.key(KeyCode::Esc);
+    t.add("write the release notes p:janner est:2h @writing")
+        .add("other")
+        .select("[ ] write")
+        .keys("w");
+    t.keys("n").keys("asked about the date").key(KeyCode::Enter);
+    t.select("other").keys("f");
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("Focus"), "{screen}");
+    assert!(screen.contains("janner · writing"), "{screen}");
+    assert!(screen.contains("███"), "{screen}");
+    assert!(screen.contains("0m of 2h"), "{screen}");
+    assert!(screen.contains("asked about the date"), "{screen}");
+    // Janner behind it is dimmed.
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    terminal.draw(|frame| t.app.draw(frame)).unwrap();
+    let corner = &terminal.backend().buffer()[(0, 2)];
+    assert_eq!(corner.fg, ratatui::style::Color::DarkGray);
+
+    // Its keys are the session's, on the task being worked on (not the
+    // one selected): n notes it, x finishes it.
+    t.keys("n").keys("second").key(KeyCode::Enter);
+    let write = t.app.tasks[0].id;
+    assert!(t.app.notes.iter().all(|n| n.task_id == write));
+    // List keys do nothing here.
+    t.keys("jd");
+    assert_eq!(t.app.tasks.len(), 2);
+    t.keys("x");
+    assert!(t.app.tasks[0].status.is_closed());
+    assert!(t.app.running().is_none());
+    // The rating shows in the panel.
+    assert!(t.screen_at(120, 30).contains("How focused was"));
+    t.keys("4");
+    assert_eq!(t.app.sessions[0].focus, Some(4));
+    t.keys("f");
+    assert!(!t.app.focus_view);
 }

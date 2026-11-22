@@ -19,6 +19,7 @@ const LEFT: &[Group] = &[
             ("w", "work on it; on it, stop"),
             ("W", "work on something new"),
             ("s", "stop"),
+            ("f", "focus view: the session alone"),
             ("i  b  m", "interruption, break, meeting"),
             ("r", "back to the last task"),
             ("{  }", "started 5 min earlier / later"),

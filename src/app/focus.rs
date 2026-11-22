@@ -1,0 +1,248 @@
+//! The focus view (`f`): the session that runs, alone in the middle of the
+//! screen over a dimmed Janner, with a large clock, its time against the
+//! estimate and its latest notes. The session's keys work there; the rest
+//! of Janner waits behind it.
+
+use chrono::{Local, Utc};
+use crossterm::event::KeyCode;
+use ratatui::Frame;
+use ratatui::layout::{Alignment, Rect};
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
+
+use crate::db::SHIFT_MINUTES;
+use crate::quick_add;
+use crate::session::{Detour, fmt_clock};
+use crate::task::Status;
+use crate::theme;
+
+use super::App;
+use super::text::wrap_text;
+
+/// The digits and colon of the large clock, five rows each.
+const GLYPHS: [(char, [&str; 5]); 11] = [
+    ('0', ["███", "█ █", "█ █", "█ █", "███"]),
+    ('1', [" █ ", "██ ", " █ ", " █ ", "███"]),
+    ('2', ["███", "  █", "███", "█  ", "███"]),
+    ('3', ["███", "  █", "███", "  █", "███"]),
+    ('4', ["█ █", "█ █", "███", "  █", "  █"]),
+    ('5', ["███", "█  ", "███", "  █", "███"]),
+    ('6', ["███", "█  ", "███", "█ █", "███"]),
+    ('7', ["███", "  █", "  █", "  █", "  █"]),
+    ('8', ["███", "█ █", "███", "█ █", "███"]),
+    ('9', ["███", "█ █", "███", "  █", "███"]),
+    (':', [" ", "█", " ", "█", " "]),
+];
+
+/// `text` (digits and colons) in the large font, five rows.
+pub(super) fn big(text: &str) -> [String; 5] {
+    let mut rows: [String; 5] = Default::default();
+    for (i, c) in text.chars().enumerate() {
+        let Some((_, glyph)) = GLYPHS.iter().find(|(g, _)| *g == c) else {
+            continue;
+        };
+        for (row, part) in rows.iter_mut().zip(glyph) {
+            if i > 0 {
+                row.push(' ');
+            }
+            row.push_str(part);
+        }
+    }
+    rows
+}
+
+/// How many notes the view shows, newest first.
+const NOTES_SHOWN: usize = 3;
+
+/// The panel's widest, on a wide screen.
+const MAX_WIDTH: u16 = 64;
+
+impl App {
+    /// Keys in the focus view: the session's. Returns true to quit.
+    pub(super) fn focus_key(&mut self, code: KeyCode) -> bool {
+        let task = self.running().and_then(|s| s.task_id);
+        match code {
+            KeyCode::Esc | KeyCode::Char('f') => self.focus_view = false,
+            KeyCode::Char('q') => return true,
+            KeyCode::Char('?') => self.overlay = Some(super::Overlay::Help),
+            KeyCode::Char('s') => self.stop(),
+            KeyCode::Char('i') => self.detour(Detour::Interruption),
+            KeyCode::Char('b') => self.detour(Detour::Break),
+            KeyCode::Char('m') => self.detour(Detour::Meeting),
+            KeyCode::Char('r') => self.resume(),
+            KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
+            KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
+            KeyCode::Char('W') => self.open_work(),
+            KeyCode::Char('u') => self.undo(),
+            // On the task being worked on, whatever the list has selected.
+            KeyCode::Char('n') => match task {
+                Some(id) => self.open(super::Purpose::Note(id), String::new(), 0),
+                None => self.notice("Nothing is being worked on to note."),
+            },
+            KeyCode::Char('x') => match task.and_then(|id| self.task(id)).cloned() {
+                Some(task) => self.set_status_of(task, Status::Done),
+                None => self.notice("Nothing is being worked on to finish."),
+            },
+            _ => {}
+        }
+        false
+    }
+
+    /// Dims all of `area` (Janner behind the view), then draws the panel
+    /// in its middle.
+    pub(super) fn draw_focus(&self, frame: &mut Frame, area: Rect) {
+        let dim = Style::reset().fg(Color::DarkGray);
+        let buffer = frame.buffer_mut();
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                buffer[(x, y)].set_style(dim);
+            }
+        }
+        let width = MAX_WIDTH.min(area.width.saturating_sub(4)).max(20);
+        // Border and padding.
+        let inner_width = usize::from(width.saturating_sub(6));
+        let lines = self.focus_lines(inner_width);
+        let height = (lines.len() as u16 + 4).min(area.height);
+        let panel = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width: width.min(area.width),
+            height,
+        };
+        frame.render_widget(Clear, panel);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(theme::FOCUS)
+            .title(Line::from(" Focus ").style(theme::FOCUS))
+            .padding(Padding::new(2, 2, 1, 1));
+        frame.render_widget(
+            Paragraph::new(lines)
+                .alignment(Alignment::Center)
+                .block(block),
+            panel,
+        );
+    }
+
+    /// What the panel says: the rating question just after work ends;
+    /// else what runs, its clock, its time against the estimate and its
+    /// latest notes; else that nothing does.
+    pub(super) fn focus_lines(&self, width: usize) -> Vec<Line<'_>> {
+        let mut lines = Vec::new();
+        if self.rating_open().is_some() {
+            lines.push(self.strip_line().alignment(Alignment::Center));
+            return lines;
+        }
+        let Some(running) = self.running() else {
+            lines.push(Line::from(Span::styled("Not working.", theme::VALUE)));
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled(
+                "W works on something new · Esc goes back to pick a task",
+                theme::DETAIL,
+            )));
+            return lines;
+        };
+        let task = running.task_id.and_then(|id| self.task(id));
+        for row in wrap_text(&self.session_name(running), width) {
+            lines.push(Line::from(Span::styled(
+                row.trim_end().to_string(),
+                theme::VALUE,
+            )));
+        }
+        let mut about = Vec::new();
+        if let Some(task) = task {
+            let top = task.parent_id.and_then(|p| self.task(p)).unwrap_or(task);
+            about.extend(self.project(top.project_id).map(|p| p.name.clone()));
+        }
+        about.extend(running.activity.clone());
+        if running.detour.is_some()
+            && let Some(back) = self.last_work_task()
+        {
+            about.push(format!("r goes back to {}", back.title));
+        }
+        if !about.is_empty() {
+            lines.push(Line::from(Span::styled(about.join(" · "), theme::DETAIL)));
+        }
+        lines.push(Line::default());
+        for row in big(&fmt_clock(running.duration(Utc::now()))) {
+            lines.push(Line::from(Span::styled(row, theme::TITLE)));
+        }
+        lines.push(Line::default());
+        let started = running.started_at.with_timezone(&Local).format("%H:%M");
+        lines.push(Line::from(Span::styled(
+            format!("since {started}"),
+            theme::DETAIL,
+        )));
+
+        let Some(task) = task else {
+            return lines;
+        };
+        // Time on the task, this session's too, against its estimate.
+        let spent = self.spent(task.id, Utc::now()).num_minutes();
+        if let Some(estimate) = task.estimate_minutes {
+            let cells = 20;
+            let filled = ((spent * cells) / estimate.max(1)).clamp(0, cells) as usize;
+            let over = spent > estimate;
+            let style = match over {
+                true => Style::new().fg(theme::BAD),
+                false => theme::NOTICE,
+            };
+            let label = match over {
+                true => format!(
+                    "  {} over {}",
+                    quick_add::format_estimate(spent - estimate),
+                    quick_add::format_estimate(estimate)
+                ),
+                false => format!(
+                    "  {} of {}",
+                    quick_add::format_estimate(spent),
+                    quick_add::format_estimate(estimate)
+                ),
+            };
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled("▰".repeat(filled), style),
+                Span::styled("▱".repeat(cells as usize - filled), theme::DETAIL),
+                Span::styled(label, theme::DETAIL),
+            ]));
+        }
+        let notes = self
+            .task_notes(task.id)
+            .take(NOTES_SHOWN)
+            .collect::<Vec<_>>();
+        // Left-aligned: wrapped text reads badly centred.
+        if !notes.is_empty() {
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled("Latest notes", theme::HEADING)).left_aligned());
+            for note in notes {
+                let time = note.created_at.with_timezone(&Local).format("%H:%M  ");
+                let indent = "       ";
+                let rows = wrap_text(&note.text, width.saturating_sub(indent.len()));
+                for (i, row) in rows.into_iter().enumerate() {
+                    let lead = match i {
+                        0 => Span::styled(time.to_string(), theme::DETAIL),
+                        _ => Span::raw(indent),
+                    };
+                    let line = Line::from(vec![lead, Span::raw(row.trim_end().to_string())]);
+                    lines.push(line.left_aligned());
+                }
+            }
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_large_clock_is_five_rows_of_glyphs() {
+        let rows = big("1:07");
+        assert_eq!(rows[0], " █    ███ ███");
+        assert_eq!(rows[1], "██  █ █ █   █");
+        assert_eq!(rows[4], "███   ███   █");
+        // Every row as wide.
+        assert!(rows.iter().all(|r| r.chars().count() == 13));
+    }
+}

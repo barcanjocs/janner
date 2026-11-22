@@ -118,6 +118,11 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   (`Ctrl+D` `Ctrl+U`); a task's sessions show above them, all of them,
   by day. Both newest first (the maintainer's choice, 2026-11-22).
 - **Undo** is the one `u`, for task and session changes alike.
+- **Focus view** (asked for 2026-11-22, `app/focus.rs`): `f` puts the
+  running session in a panel in the middle over a dimmed Janner (every
+  cell redrawn dark grey, then the panel): the task, a large clock (a
+  3×5 block font), time against the estimate, the latest notes. Only
+  the session's keys work there, on the running task; `f`/`Esc` leave.
 - **Shown:** a strip above the panes with the running session
   (`● 0:42  write the release notes · janner · Programming`), then the
   focus bar; a `●` on the running task in the list; time spent beside

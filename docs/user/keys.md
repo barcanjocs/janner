@@ -9,6 +9,7 @@ Press `?` in Janner to see these keys, or `/` to find an action by name.
 | `w` | Work on the selected task; on the one running, stop |
 | `W` | Work on something new: a line like quick add's |
 | `s` | Stop |
+| `f` | The focus view: the session alone, large; `f` or `Esc` leaves |
 | `i` `b` `m` | An interruption, a break, a meeting |
 | `r` | Back to the task last worked on |
 | `{` / `}` | The running session started 5 minutes earlier / later |

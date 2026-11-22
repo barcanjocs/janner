@@ -24,6 +24,19 @@ stop). Its time spent shows beside its estimate, like `1h10/2h`.
 Quitting Janner leaves the session running; it's there when you come
 back.
 
+## The focus view
+
+`f` brings the session to the middle of the screen, over the rest of
+Janner, which dims behind it: the task, its project and activity, a
+large clock, its time spent against the estimate, and its latest notes.
+It's for diving into the work, with nothing else asking for attention.
+
+The session's keys work there, on the task being worked on whatever is
+selected in the list: `n` notes it, `x` finishes it, `i` `b` `m` step
+away and `r` comes back, `s` stops, `{` `}` fix the start, `u` undoes.
+The focus question shows in the panel when work ends. `f` or `Esc`
+goes back to Janner.
+
 ## Something new
 
 `W` opens a `Work on:` line, the same as quick add's: `fix the printer

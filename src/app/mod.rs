@@ -28,6 +28,7 @@ use views::{Entry, Heading, Row, View, week_start};
 
 mod details;
 mod draw;
+mod focus;
 mod help;
 mod modal;
 mod palette;
@@ -46,6 +47,8 @@ pub struct App {
     rating: Option<Rating>,
     /// What keys act on.
     focus: Pane,
+    /// The focus view (`f`) is up, over the rest.
+    focus_view: bool,
     /// The details pane's selected item, an index into the task's
     /// `items`.
     detail_item: usize,
@@ -182,6 +185,7 @@ impl App {
             notes: Vec::new(),
             rating: None,
             focus: Pane::List,
+            focus_view: false,
             detail_item: 0,
             detail_scroll: Cell::new(0),
             detail_seen: Cell::new(None),
@@ -254,6 +258,7 @@ impl App {
                 false
             }
             Some(Overlay::Palette(_)) => self.palette_key(key.code),
+            None if self.focus_view => self.focus_key(key.code),
             None => self.list_key(key.code),
         }
     }
@@ -314,6 +319,7 @@ impl App {
                 self.rebuild(true);
             }
             KeyCode::Char('W') => self.open_work(),
+            KeyCode::Char('f') => self.focus_view = true,
             KeyCode::Char('s') => self.stop(),
             KeyCode::Char('i') => self.detour(Detour::Interruption),
             KeyCode::Char('b') => self.detour(Detour::Break),
@@ -784,9 +790,13 @@ impl App {
 
     /// Sets `status` on the selected task, or back to todo when it has it.
     fn toggle_status(&mut self, status: Status) {
-        let Some(task) = self.selected_task().cloned() else {
-            return;
-        };
+        if let Some(task) = self.selected_task().cloned() {
+            self.set_status_of(task, status);
+        }
+    }
+
+    /// Sets `status` on `task`, or back to todo when it has it.
+    fn set_status_of(&mut self, task: Task, status: Status) {
         let status = if task.status == status {
             Status::Todo
         } else {

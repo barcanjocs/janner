@@ -51,6 +51,7 @@ pub(super) const COMMANDS: &[Command] = &[
     command("work", "work on the task, or stop", 'w'),
     command("new-work", "work on something new", 'W'),
     command("stop", "stop working", 's'),
+    command("focus", "the session alone, large", 'f'),
     command("interruption", "interrupted: step away", 'i'),
     command("break", "take a break", 'b'),
     command("meeting", "join a meeting", 'm'),
