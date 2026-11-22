@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{Draft, Project, Status, Task};
+use crate::task::{Draft, Note, Project, Status, Task};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -39,7 +39,6 @@ const MIGRATIONS: &[&str] = &[
         title TEXT NOT NULL,
         project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
         parent_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
-        notes TEXT,
         status TEXT NOT NULL DEFAULT 'todo'
             CHECK (status IN ('todo', 'doing', 'done', 'dropped')),
         due TEXT,
@@ -54,6 +53,15 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX tasks_project ON tasks(project_id);
     CREATE INDEX tasks_parent ON tasks(parent_id);
     CREATE INDEX tasks_series ON tasks(series_id);
+    -- A task's notes, each with when it was written, so they read as a
+    -- log by day.
+    CREATE TABLE notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        text TEXT NOT NULL
+    );
+    CREATE INDEX notes_task ON notes(task_id);
     -- Work on a task, or a detour: never both. RESTRICT: a task with
     -- time on it can't be deleted (Db::delete_task says so first).
     CREATE TABLE sessions (
@@ -81,8 +89,9 @@ const MIGRATIONS: &[&str] = &[
     BEGIN SELECT RAISE(ABORT, 'another session is running'); END;",
 ];
 
-const TASK_COLUMNS: &str = "id, title, project_id, parent_id, notes, status, due, scheduled, \
+const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, scheduled, \
                             estimate_minutes, repeat, created_at, done_at, series_id, activity";
+const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
@@ -137,9 +146,11 @@ pub struct Change {
     projects_before: Vec<Project>,
     tasks_before: Vec<Task>,
     sessions_before: Vec<Session>,
+    notes_before: Vec<Note>,
     created_projects: Vec<i64>,
     created_tasks: Vec<i64>,
     created_sessions: Vec<i64>,
+    created_notes: Vec<i64>,
 }
 
 impl Change {
@@ -180,6 +191,14 @@ impl Change {
                 .into_iter()
                 .filter(|s| !sessions.contains(&s.id)),
         );
+        let notes = self.notes_before.iter().map(|n| n.id).collect::<Vec<_>>();
+        self.notes_before.extend(
+            later
+                .notes_before
+                .into_iter()
+                .filter(|n| !notes.contains(&n.id)),
+        );
+        self.created_notes.extend(later.created_notes);
         self.created_projects.extend(later.created_projects);
         self.created_tasks.extend(later.created_tasks);
         self.created_sessions.extend(later.created_sessions);
@@ -235,7 +254,6 @@ impl Db {
             title: String::new(),
             project_id: None,
             parent_id: parent.as_ref().map(|p| p.id),
-            notes: None,
             status: Status::Todo,
             due: None,
             scheduled: None,
@@ -359,20 +377,58 @@ impl Db {
         Ok(change)
     }
 
-    /// Sets a task's notes; blank clears them.
-    pub fn set_notes(&mut self, id: i64, notes: &str) -> Result<Change, DbError> {
+    /// Every note, oldest first.
+    pub fn notes(&self) -> Result<Vec<Note>, DbError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {NOTE_COLUMNS} FROM notes ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map([], read_note)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Writes a note on task `id`, dated `now`.
+    pub fn add_note(
+        &mut self,
+        id: i64,
+        text: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(i64, Change), DbError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return invalid("A note needs some text.");
+        }
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
-        let mut changed = task(&tx, id)?;
-        let notes = Some(notes.trim())
-            .filter(|n| !n.is_empty())
-            .map(str::to_string);
-        if changed.notes == notes {
+        task(&tx, id)?;
+        tx.execute(
+            "INSERT INTO notes (task_id, created_at, text) VALUES (?1, ?2, ?3)",
+            params![id, stamp(now), text],
+        )?;
+        let note = tx.last_insert_rowid();
+        change.created_notes.push(note);
+        tx.commit()?;
+        Ok((note, change))
+    }
+
+    /// Rewrites note `id`, keeping its date; empty deletes it.
+    pub fn edit_note(&mut self, id: i64, text: &str) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut edited = note(&tx, id)?;
+        let text = text.trim();
+        if edited.text == text {
             return Ok(change);
         }
-        change.tasks_before.push(changed.clone());
-        changed.notes = notes;
-        upsert_task(&tx, &changed)?;
+        change.notes_before.push(edited.clone());
+        match text.is_empty() {
+            true => {
+                tx.execute("DELETE FROM notes WHERE id = ?1", [id])?;
+            }
+            false => {
+                edited.text = text.to_string();
+                upsert_note(&tx, &edited)?;
+            }
+        }
         tx.commit()?;
         Ok(change)
     }
@@ -396,6 +452,13 @@ impl Db {
         }
         change.tasks_before.push(deleted);
         change.tasks_before.extend(subtasks(&tx, id)?);
+        // Their notes go with them (a cascade), and come back with undo.
+        let mut stmt = tx.prepare(&format!(
+            "SELECT {NOTE_COLUMNS} FROM notes WHERE task_id IN
+                (SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1)"
+        ))?;
+        change.notes_before = stmt.query_map([id], read_note)?.collect::<Result<_, _>>()?;
+        drop(stmt);
         tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(change)
@@ -632,6 +695,9 @@ impl Db {
     /// go first and come back last: they point at tasks.
     pub fn undo(&mut self, change: &Change) -> Result<(), DbError> {
         let tx = self.conn.transaction()?;
+        for id in &change.created_notes {
+            tx.execute("DELETE FROM notes WHERE id = ?1", [id])?;
+        }
         for id in &change.created_sessions {
             tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
         }
@@ -661,6 +727,13 @@ impl Db {
         sessions.sort_by_key(|s| s.ended_at.is_none());
         for session in sessions {
             upsert_session(&tx, session)?;
+        }
+        for note in change
+            .notes_before
+            .iter()
+            .filter(|n| !change.created_notes.contains(&n.id))
+        {
+            upsert_note(&tx, note)?;
         }
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
@@ -801,14 +874,13 @@ fn project_named(conn: &Connection, name: &str) -> Result<Option<Project>, DbErr
 /// Inserts `task` as a new row (its `id` is ignored) and returns the id.
 fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
-        "INSERT INTO tasks (title, project_id, parent_id, notes, status, due, scheduled,
+        "INSERT INTO tasks (title, project_id, parent_id, status, due, scheduled,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             task.title,
             task.project_id,
             task.parent_id,
-            task.notes,
             task.status.as_str(),
             task.due.map(|d| d.to_string()),
             task.scheduled.map(|d| d.to_string()),
@@ -828,12 +900,12 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
 /// and would take its subtasks with it.
 fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO tasks (id, title, project_id, parent_id, notes, status, due, scheduled,
+        "INSERT INTO tasks (id, title, project_id, parent_id, status, due, scheduled,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
-            parent_id = excluded.parent_id, notes = excluded.notes,
+            parent_id = excluded.parent_id,
             status = excluded.status, due = excluded.due, scheduled = excluded.scheduled,
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
             created_at = excluded.created_at, done_at = excluded.done_at,
@@ -843,7 +915,6 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             task.title,
             task.project_id,
             task.parent_id,
-            task.notes,
             task.status.as_str(),
             task.due.map(|d| d.to_string()),
             task.scheduled.map(|d| d.to_string()),
@@ -963,22 +1034,50 @@ fn read_session(row: &Row) -> rusqlite::Result<Session> {
     })
 }
 
+fn note(conn: &Connection, id: i64) -> Result<Note, DbError> {
+    conn.query_row(
+        &format!("SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?1"),
+        [id],
+        read_note,
+    )
+    .optional()?
+    .map_or_else(|| invalid(format!("There's no note #{id}.")), Ok)
+}
+
+fn upsert_note(conn: &Connection, note: &Note) -> Result<(), DbError> {
+    conn.execute(
+        "INSERT INTO notes (id, task_id, created_at, text) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET
+            task_id = excluded.task_id, created_at = excluded.created_at, text = excluded.text",
+        params![note.id, note.task_id, stamp(note.created_at), note.text],
+    )?;
+    Ok(())
+}
+
+fn read_note(row: &Row) -> rusqlite::Result<Note> {
+    Ok(Note {
+        id: row.get(0)?,
+        task_id: row.get(1)?,
+        created_at: parsed(row, 2, parse_stamp)?,
+        text: row.get(3)?,
+    })
+}
+
 fn read_task(row: &Row) -> rusqlite::Result<Task> {
     Ok(Task {
         id: row.get(0)?,
         title: row.get(1)?,
         project_id: row.get(2)?,
         parent_id: row.get(3)?,
-        notes: row.get(4)?,
-        status: parsed(row, 5, Status::parse)?,
-        due: optional(row, 6, |s| s.parse().ok())?,
-        scheduled: optional(row, 7, |s| s.parse().ok())?,
-        estimate_minutes: row.get(8)?,
-        repeat: optional(row, 9, Repeat::parse)?,
-        created_at: parsed(row, 10, parse_stamp)?,
-        done_at: optional(row, 11, parse_stamp)?,
-        series_id: row.get(12)?,
-        activity: row.get(13)?,
+        status: parsed(row, 4, Status::parse)?,
+        due: optional(row, 5, |s| s.parse().ok())?,
+        scheduled: optional(row, 6, |s| s.parse().ok())?,
+        estimate_minutes: row.get(7)?,
+        repeat: optional(row, 8, Repeat::parse)?,
+        created_at: parsed(row, 9, parse_stamp)?,
+        done_at: optional(row, 10, parse_stamp)?,
+        series_id: row.get(11)?,
+        activity: row.get(12)?,
     })
 }
 

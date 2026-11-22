@@ -81,21 +81,29 @@ from Today), the status line says where it went.
 ## Editing in the details
 
 Focus the details (`Tab` or `Ctrl+L` from the list) and each of the
-task's fields is a row: title, project, on, due, est, every, activity
-and notes, with `—` for those it hasn't set. A subtask's project and
-repeat are its task's, so it has neither.
+task's fields is a row: title, project, on, due, est, every and
+activity, with `—` for those it hasn't set. A subtask's project and
+repeat are its task's, so it has neither. Its sessions follow, by day,
+and its notes come last.
 
-- `j` `k` pick a field, `g` `G` the first and last.
+- `j` `k` pick a field or a note, `g` `G` the first and last.
 - `e` or `Enter` opens it on its own line, filled in. Days and estimates
   are written as in quick add (`fri`, `2026-12-01`, `1h30`); `Tab`
-  completes an activity. Saving it empty clears the field.
+  completes an activity. Saving a field empty clears it.
+- `Ctrl+D` and `Ctrl+U` scroll the details half a page, from any pane.
+  Picking a field or note scrolls to it.
 - `Esc` goes back to the list. The task keys (`x`, `w`, `n`, `d` and the
   rest) work here too.
 
 ## Notes
 
-`n` writes the selected task's notes, from the list or the details.
-Saving it blank clears them.
+A task's notes are a log: `n` writes a new one, kept with when you wrote
+it, from the list or the details. The details show them last, oldest
+first, under a heading for each day, each beside its time. Write them as
+you work: what you tried, what's left, what someone said.
+
+In the details, pick a note and `e` rewrites it (it keeps its date);
+saving it empty deletes it. `u` undoes either.
 
 ## Order and closed tasks
 

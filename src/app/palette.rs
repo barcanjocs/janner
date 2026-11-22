@@ -60,7 +60,7 @@ pub(super) const COMMANDS: &[Command] = &[
     command("add", "add a task", 'a'),
     command("subtask", "add a subtask", 'A'),
     command("edit", "edit task, rename project", 'e'),
-    command("notes", "write the task's notes", 'n'),
+    command("note", "write a note on the task", 'n'),
     command("done", "mark done, or reopen", 'x'),
     command("drop", "drop, or reopen", '-'),
     command("delete", "delete task or project", 'd'),

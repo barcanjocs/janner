@@ -384,7 +384,6 @@ mod tests {
             title: "be on:call for p:x @home".to_string(),
             project_id: Some(1),
             parent_id: None,
-            notes: None,
             status: Status::Todo,
             due: Some(date("2026-12-01")),
             scheduled: Some(date("2026-11-30")),

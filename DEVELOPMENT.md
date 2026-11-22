@@ -34,8 +34,8 @@ truth for state — this file plus `git log` is all that is needed to resume.
   rewind over Janner's sessions, with interruptions per period.
 - Not yet in item 5: a Today view of the day's sessions in order (the
   details pane only shows a task's own).
-- Not yet: notes are one line (`n`), wrapped in the details; a
-  multi-line editor could come with item 5's session notes. A long input
+- Not yet: a note is one line as it's typed (wrapped in the details);
+  a multi-line editor could come later. A long input
   line doesn't scroll sideways. No mouse, and the pane widths are fixed
   (foldly's `<` `>` and dragging would carry over, with `settings.conf`).
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
@@ -111,9 +111,12 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   don't pick views (decided 2026-11-22); after it, they pick views
   again.
 - **Notes are the task's**, nothing per session (decided 2026-11-22):
-  `n` writes them, during a session on the task or any time. They are
-  one line now; a multi-line editor is worth it once they're the
-  working notes too.
+  a log, `notes(id, task_id, created_at, text)`, so the details show
+  them by day (asked for 2026-11-22). `n` writes one, during a session
+  on the task or any time; in the details `e` rewrites one (keeping its
+  date), empty deletes it. They stay last in the details, which scroll
+  (`Ctrl+D` `Ctrl+U`); a task's sessions show above them, all of them,
+  by day.
 - **Undo** is the one `u`, for task and session changes alike.
 - **Shown:** a strip above the panes with the running session
   (`● 0:42  write the release notes · janner · Programming`), then the
@@ -137,7 +140,7 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 
 ### Tasks
 
-- Fields: title, project, parent (for subtasks), notes, status (todo,
+- Fields: title, project, parent (for subtasks), status (todo,
   doing, done, dropped), due date, scheduled day (when you mean to do it,
   separate from when it's due), estimate (minutes), repeat rule, created
   and done times. No priorities at first: the scheduled day does most of
@@ -159,7 +162,8 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   task needs a day: without `on:` or `due:` it's scheduled for the rule's
   first day from today. Marking it done or dropped (dropping skips an
   occurrence) creates the next one in the same transaction: the same
-  title, project, notes, estimate and rule, with its subtasks reset to
+  title, project, estimate and rule (not its notes, which are the
+  history of the one done), with its subtasks reset to
   todo; scheduled moves to the rule's next day after the old one that is
   also after today (so a late finish doesn't pile up past occurrences);
   due keeps its distance from scheduled. The finished one keeps its id
@@ -285,7 +289,7 @@ Each item should be startable from its scope note alone.
       for `jsync` (see *Syncing between machines*).
 - [x] **2. Tasks and projects in the db.** `projects(id, name, notes,
       created_at, archived_at)` and `tasks(id, title, project_id,
-      parent_id, notes, status, due, scheduled, estimate_minutes, repeat,
+      parent_id, status, due, scheduled, estimate_minutes, repeat,
       created_at, done_at, series_id)` as migration step 1 (see *Growing the schema*;
       `id INTEGER PRIMARY KEY AUTOINCREMENT`, so ids are never reused).
       Add, edit, change status (with repeats rolling forward), delete;

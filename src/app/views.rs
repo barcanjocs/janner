@@ -309,7 +309,6 @@ mod tests {
             title: "t".to_string(),
             project_id: None,
             parent_id: None,
-            notes: None,
             status,
             due: due.map(date),
             scheduled: scheduled.map(date),

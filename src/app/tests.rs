@@ -12,6 +12,7 @@ use ratatui::text::Line;
 
 use std::time::Instant;
 
+use super::details::Item;
 use super::views::week_start;
 use super::*;
 
@@ -575,16 +576,35 @@ fn switching_views_keeps_the_task() {
 }
 
 #[test]
-fn n_writes_a_tasks_notes() {
+fn n_writes_a_note() {
     let mut t = TestApp::new();
     t.add("call the bank").select("call").keys("n");
     assert_eq!(t.app.input.as_ref().unwrap().text, "");
     t.keys("ask about the fee").key(KeyCode::Enter);
-    assert_eq!(t.status(), "Saved the notes. u undoes.");
-    assert_eq!(t.app.tasks[0].notes.as_deref(), Some("ask about the fee"));
-    // n again starts from them.
+    assert_eq!(t.status(), "Noted. u undoes.");
+    // n again writes another, starting empty.
     t.keys("n");
-    assert_eq!(t.app.input.as_ref().unwrap().text, "ask about the fee");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "");
+    t.keys("they said Monday").key(KeyCode::Enter);
+    let notes = t
+        .app
+        .notes
+        .iter()
+        .map(|n| n.text.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(notes, ["ask about the fee", "they said Monday"]);
+    // Under today, each beside its time.
+    let wide = t.screen_at(120, 24);
+    assert!(wide.contains("Notes  2"), "{wide}");
+    assert!(wide.contains("Today"), "{wide}");
+    let time = t.app.notes[0]
+        .created_at
+        .with_timezone(&Local)
+        .format("%H:%M");
+    assert!(
+        wide.contains(&format!("{time}  ask about the fee")),
+        "{wide}"
+    );
 }
 
 #[test]
@@ -599,7 +619,7 @@ fn the_details_show_the_selected_task_on_a_wide_screen() {
         .keys("n")
         .keys("mention the week")
         .key(KeyCode::Enter);
-    let wide = t.screen_at(120, 20);
+    let wide = t.screen_at(120, 24);
     assert!(wide.contains("Details"), "{wide}");
     assert!(wide.contains("project   jiary"), "{wide}");
     assert!(wide.contains("due       tomorrow"), "{wide}");
@@ -832,7 +852,7 @@ fn the_details_edit_a_tasks_fields() {
     };
     ctrl(&mut t, 'l');
     assert_eq!(t.app.focus, Pane::Details);
-    assert_eq!(t.app.selected_field(), Some(Field::Title));
+    assert_eq!(t.app.selected_item(), Some(Item::Field(Field::Title)));
 
     // j to due, e opens it alone.
     t.keys("jjje");
@@ -867,11 +887,22 @@ fn the_details_edit_a_tasks_fields() {
         .key(KeyCode::Enter);
     assert_eq!(t.app.tasks[0].activity.as_deref(), Some("deep work"));
 
-    // Notes are the last field, on their line.
-    t.keys("G").key(KeyCode::Enter);
-    assert_eq!(t.app.input.as_ref().unwrap().purpose.label(), "Notes: ");
-    t.keys("tag it").key(KeyCode::Enter);
-    assert_eq!(t.app.tasks[0].notes.as_deref(), Some("tag it"));
+    // Notes come after the fields: n writes one, and it's selected.
+    t.keys("n").keys("tag it").key(KeyCode::Enter);
+    let note = t.app.notes[0].id;
+    assert_eq!(t.app.selected_item(), Some(Item::Note(note)));
+    t.keys("g").keys("G");
+    assert_eq!(t.app.selected_item(), Some(Item::Note(note)));
+    // e rewrites it; empty deletes it.
+    t.keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "tag it");
+    t.ctrl_u().keys("tag v1").key(KeyCode::Enter);
+    assert_eq!(t.app.notes[0].text, "tag v1");
+    t.keys("e").ctrl_u().key(KeyCode::Enter);
+    assert_eq!(t.status(), "Deleted the note. u undoes.");
+    assert!(t.app.notes.is_empty());
+    t.keys("u");
+    assert_eq!(t.app.notes[0].text, "tag v1");
     // Task keys still work here.
     t.keys("x");
     assert!(t.app.tasks[0].status.is_closed());
@@ -889,7 +920,7 @@ fn a_subtask_has_no_project_or_repeat_to_edit() {
     let fields = details::fields(sub);
     assert!(!fields.contains(&Field::Project));
     assert!(!fields.contains(&Field::Repeat));
-    assert_eq!(fields.len(), 6);
+    assert_eq!(fields.len(), 5);
 }
 
 #[test]
@@ -906,4 +937,31 @@ fn hidden_details_cant_be_focused() {
     t.screen();
     t.keys("j");
     assert_eq!(t.app.focus, Pane::List);
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_scroll_the_details() {
+    let mut t = TestApp::new();
+    t.add("long").select("long");
+    for i in 0..30 {
+        t.keys("n").keys(&format!("note {i}")).key(KeyCode::Enter);
+    }
+    let ctrl = |t: &mut TestApp, c| {
+        t.app
+            .handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    };
+    // The list focused: the top shows, then half a page at a time.
+    let top = t.screen_at(120, 24);
+    assert!(top.contains("activity"), "{top}");
+    ctrl(&mut t, 'd');
+    ctrl(&mut t, 'd');
+    let down = t.screen_at(120, 24);
+    assert!(!down.contains("activity"), "{down}");
+    ctrl(&mut t, 'u');
+    ctrl(&mut t, 'u');
+    assert!(t.screen_at(120, 24).contains("activity"));
+    // Focused, G goes to the last note and scrolls to it.
+    t.key(KeyCode::Tab).keys("G");
+    let last = t.screen_at(120, 24);
+    assert!(last.contains("note 29"), "{last}");
 }

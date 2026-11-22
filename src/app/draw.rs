@@ -17,7 +17,7 @@ use crate::session::{FOCUS, Session, fmt_clock};
 use crate::task::{Status, Task};
 use crate::theme;
 
-use super::details::{self, Field};
+use super::details::{self, Field, Item};
 use super::help::draw_help;
 use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
 use super::palette::draw_palette;
@@ -305,18 +305,31 @@ impl App {
         let Some(task) = task else {
             return frame.render_widget(Paragraph::new(self.view_summary()), inner);
         };
-        // The selected field highlighted while the pane is focused, and
-        // scrolled into view.
-        let selected = self.selected_field().filter(|_| focused);
+        // The selected item highlighted while the pane is focused.
+        let selected = self.selected_item().filter(|_| focused);
         let rows = self.task_details(task, width);
         let height = usize::from(inner.height).max(1);
-        let last = rows
-            .iter()
-            .rposition(|(_, f)| f.is_some() && *f == selected);
-        let first = last.map_or(0, |last| (last + 1).saturating_sub(height));
+        self.detail_height.set(height);
+        // Scrolled to the selected item when it (or the task) changes;
+        // otherwise where Ctrl+D and Ctrl+U left it.
+        let seen = Some((task.id, selected.map(|_| self.detail_item)));
+        let mut first = self.detail_scroll.get();
+        if self.detail_seen.get() != seen {
+            if self.detail_seen.get().map(|(id, _)| id) != Some(task.id) {
+                first = 0;
+            }
+            let on = |(_, item): &(Line, Option<Item>)| item.is_some() && *item == selected;
+            if let (Some(top), Some(bottom)) = (rows.iter().position(on), rows.iter().rposition(on))
+            {
+                first = first.min(top).max((bottom + 1).saturating_sub(height));
+            }
+            self.detail_seen.set(seen);
+        }
+        let first = first.min(rows.len().saturating_sub(height));
+        self.detail_scroll.set(first);
         let lines = rows
             .into_iter()
-            .map(|(line, field)| match field.is_some() && field == selected {
+            .map(|(line, item)| match item.is_some() && item == selected {
                 true => line.style(theme::SELECTED),
                 false => line,
             })
@@ -324,14 +337,15 @@ impl App {
         frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
     }
 
-    /// The selected task, all of it, a line each, with the field each
-    /// line shows, if any: title, status, its fields (`—` for those it
-    /// hasn't set), the time on it, its subtasks, sessions and notes.
+    /// The selected task, all of it, a line each, with the item each line
+    /// shows, if any: title, status, its fields (`—` for those it hasn't
+    /// set), the time on it, its subtasks, its sessions and its notes, the
+    /// last two by day.
     pub(super) fn task_details<'a>(
         &'a self,
         task: &'a Task,
         width: usize,
-    ) -> Vec<(Line<'a>, Option<Field>)> {
+    ) -> Vec<(Line<'a>, Option<Item>)> {
         let title_style = match task.status.is_closed() {
             true => theme::CLOSED,
             false => theme::VALUE,
@@ -340,7 +354,7 @@ impl App {
             .into_iter()
             .map(|row| {
                 let line = Line::from(Span::styled(row.trim_end().to_string(), title_style));
-                (line, Some(Field::Title))
+                (line, Some(Item::Field(Field::Title)))
             })
             .collect::<Vec<_>>();
         let status = match task.parent_id.and_then(|id| self.task(id)) {
@@ -361,7 +375,7 @@ impl App {
         };
         for field in details::fields(task) {
             let value = match field {
-                Field::Title | Field::Notes => continue,
+                Field::Title => continue,
                 Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
                 Field::Scheduled => task.scheduled.map(|d| fmt_day(d, self.today)),
                 Field::Due => task.due.map(|d| fmt_day(d, self.today)),
@@ -369,7 +383,7 @@ impl App {
                 Field::Repeat => task.repeat.map(|r| r.to_string()),
                 Field::Activity => task.activity.clone(),
             };
-            lines.push((row(field.name(), value), Some(field)));
+            lines.push((row(field.name(), value), Some(Item::Field(field))));
         }
         let spent = self.spent(task.id, Utc::now());
         if spent.num_minutes() > 0 {
@@ -439,7 +453,6 @@ impl App {
         let sessions = self
             .sessions
             .iter()
-            .rev()
             .filter(|s| s.task_id == Some(task.id))
             .collect::<Vec<_>>();
         if !sessions.is_empty() {
@@ -451,45 +464,85 @@ impl App {
                 ]),
                 None,
             ));
-            for session in sessions.iter().take(5) {
+            let mut day = None;
+            for session in sessions {
+                let on = session.started_at.with_timezone(&Local).date_naive();
+                if day != Some(on) {
+                    day = Some(on);
+                    lines.push((self.day_line(on), None));
+                }
                 lines.push((self.session_line(session), None));
             }
         }
 
+        // Notes last, a heading a day, each note under the time it was
+        // written, wrapped beside it.
+        let notes = self.task_notes(task.id).collect::<Vec<_>>();
         lines.push((Line::default(), None));
-        let notes = Some(Field::Notes);
-        lines.push((Line::from(Span::styled("Notes", theme::HEADING)), notes));
-        match &task.notes {
-            Some(text) => lines.extend(
-                wrap_text(text, width)
-                    .into_iter()
-                    .map(|row| (Line::from(row.trim_end().to_string()), notes)),
-            ),
-            None => lines.push((
-                Line::from(Span::styled("None yet: n writes some.", theme::NONE)),
-                notes,
-            )),
+        lines.push((
+            Line::from(vec![
+                Span::styled("Notes", theme::HEADING),
+                Span::styled(
+                    match notes.len() {
+                        0 => String::new(),
+                        n => format!("  {n}"),
+                    },
+                    theme::DETAIL,
+                ),
+            ]),
+            None,
+        ));
+        if notes.is_empty() {
+            let none = Span::styled("None yet: n writes one.", theme::NONE);
+            lines.push((Line::from(none), None));
+        }
+        let mut day = None;
+        for note in notes {
+            let written = note.created_at.with_timezone(&Local);
+            if day != Some(written.date_naive()) {
+                day = Some(written.date_naive());
+                lines.push((self.day_line(written.date_naive()), None));
+            }
+            let item = Some(Item::Note(note.id));
+            let time = written.format("%H:%M  ").to_string();
+            let indent = " ".repeat(time.len());
+            for (i, row) in wrap_text(&note.text, width.saturating_sub(time.len()))
+                .into_iter()
+                .enumerate()
+            {
+                let lead = match i {
+                    0 => Span::styled(time.clone(), theme::DETAIL),
+                    _ => Span::raw(indent.clone()),
+                };
+                let line = Line::from(vec![lead, Span::raw(row.trim_end().to_string())]);
+                lines.push((line, item));
+            }
         }
         lines
     }
 
-    /// `Sun 22 Nov 10:02–10:30  28m  F4`, today's and yesterday's by name.
+    /// A day heading in the details: "Today", "Yesterday", "Sun 22 Nov".
+    fn day_line(&self, day: chrono::NaiveDate) -> Line<'static> {
+        let name = match (self.today - day).num_days() {
+            0 => "Today".to_string(),
+            1 => "Yesterday".to_string(),
+            _ => day_heading(day, self.today),
+        };
+        Line::from(Span::styled(
+            name,
+            theme::DETAIL.add_modifier(ratatui::style::Modifier::BOLD),
+        ))
+    }
+
+    /// `10:02–10:30  28m  F4`, under its day.
     fn session_line(&self, session: &Session) -> Line<'_> {
         let start = session.started_at.with_timezone(&Local);
         let end = match session.ended_at {
             Some(end) => end.with_timezone(&Local).format("%H:%M").to_string(),
             None => "now".to_string(),
         };
-        let day = match (self.today - start.date_naive()).num_days() {
-            0 => "today".to_string(),
-            1 => "yesterday".to_string(),
-            _ => start.format("%a %-d %b").to_string(),
-        };
         let mut spans = vec![
-            Span::styled(
-                format!("{day} {}–{end}", start.format("%H:%M")),
-                theme::DETAIL,
-            ),
+            Span::styled(format!("{}–{end}", start.format("%H:%M")), theme::DETAIL),
             Span::raw(format!(
                 "  {}",
                 quick_add::format_estimate(session.duration(Utc::now()).num_minutes())
@@ -795,7 +848,10 @@ impl App {
                         Purpose::Rename(_) => {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
-                        Purpose::Notes(_) => "Enter saves · Esc cancels · Ctrl+U clears",
+                        Purpose::Note(_) => "Enter saves · Esc cancels · Ctrl+U clears",
+                        Purpose::EditNote(_) => {
+                            "Enter saves · Esc cancels · empty deletes the note"
+                        }
                         Purpose::Field(_, Field::Activity) => {
                             "Enter saves · Esc cancels · empty clears · Tab completes"
                         }
@@ -815,14 +871,14 @@ impl App {
                         "j k pick · Enter its tasks · a add · u undo · / commands · ? help · q quit"
                     }
                     (None, None, Pane::Details) => {
-                        "j k field · e edit · n notes · x done · w work · Esc list · u undo · ? help"
+                        "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"
                     }
                     (None, None, Pane::List) if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
                     }
                     (None, None, Pane::List) => match self.selected_row() {
                         Some(Row::Task(_)) => {
-                            "w work · a add · e edit · n notes · x done · d delete · u undo · ? help"
+                            "w work · a add · e edit · n note · x done · d delete · u undo · ? help"
                         }
                         _ => "W work on something new · a add · u undo · / commands · ? help",
                     },

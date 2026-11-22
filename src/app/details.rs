@@ -1,11 +1,11 @@
-//! The details pane's fields: which a task has, the text each is edited
-//! as, and saving one. `j` `k` pick a field when the pane is focused, and
-//! `e` (or `Enter`) opens it on its own line; empty clears it.
+//! The details pane's items: a task's fields, then its notes. `j` `k`
+//! pick one when the pane is focused, and `e` (or `Enter`) opens it on its
+//! own line; empty clears a field and deletes a note.
 
 use crate::db::{Change, DbError};
 use crate::quick_add;
 use crate::repeat::Repeat;
-use crate::task::{Draft, Task};
+use crate::task::{Draft, Note, Task};
 
 use super::{App, Pane, Purpose};
 
@@ -18,7 +18,14 @@ pub(super) enum Field {
     Estimate,
     Repeat,
     Activity,
-    Notes,
+}
+
+/// What `j` `k` pick in the details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Item {
+    Field(Field),
+    /// A note, by id.
+    Note(i64),
 }
 
 impl Field {
@@ -32,7 +39,6 @@ impl Field {
             Field::Estimate => "est",
             Field::Repeat => "every",
             Field::Activity => "activity",
-            Field::Notes => "notes",
         }
     }
 
@@ -46,7 +52,6 @@ impl Field {
             Field::Estimate => "Estimate: ",
             Field::Repeat => "Every: ",
             Field::Activity => "Activity: ",
-            Field::Notes => "Notes: ",
         }
     }
 }
@@ -63,7 +68,6 @@ pub(super) fn fields(task: &Task) -> Vec<Field> {
         (Field::Estimate, true),
         (Field::Repeat, top),
         (Field::Activity, true),
-        (Field::Notes, true),
     ]
     .into_iter()
     .filter_map(|(field, has)| has.then_some(field))
@@ -71,33 +75,55 @@ pub(super) fn fields(task: &Task) -> Vec<Field> {
 }
 
 impl App {
-    /// The field the pane is on, when it shows a task.
-    pub(super) fn selected_field(&self) -> Option<Field> {
-        let fields = fields(self.selected_task()?);
-        fields.get(self.detail_field.min(fields.len() - 1)).copied()
+    /// `task`'s items in the pane's order: its fields, then its notes,
+    /// oldest first.
+    pub(super) fn items(&self, task: &Task) -> Vec<Item> {
+        let notes = self.task_notes(task.id).map(|n| Item::Note(n.id));
+        fields(task)
+            .into_iter()
+            .map(Item::Field)
+            .chain(notes)
+            .collect()
     }
 
-    pub(super) fn move_field(&mut self, delta: isize) {
+    /// The task's notes, oldest first.
+    pub(super) fn task_notes(&self, id: i64) -> impl Iterator<Item = &Note> {
+        self.notes.iter().filter(move |n| n.task_id == id)
+    }
+
+    /// The item the pane is on, when it shows a task.
+    pub(super) fn selected_item(&self) -> Option<Item> {
+        let items = self.items(self.selected_task()?);
+        items.get(self.detail_item.min(items.len() - 1)).copied()
+    }
+
+    pub(super) fn move_item(&mut self, delta: isize) {
         let Some(task) = self.selected_task() else {
             return;
         };
-        let last = fields(task).len() - 1;
-        self.detail_field = self
-            .detail_field
+        let last = self.items(task).len() - 1;
+        self.detail_item = self
+            .detail_item
             .min(last)
             .saturating_add_signed(delta)
             .min(last);
     }
 
     /// `e` in the pane: the selected field on its own line, as it's
-    /// written in quick add (a day as `2026-11-30`).
-    pub(super) fn open_field(&mut self) {
-        let (Some(task), Some(field)) = (self.selected_task(), self.selected_field()) else {
+    /// written in quick add (a day as `2026-11-30`), or the selected note.
+    pub(super) fn open_item(&mut self) {
+        let (Some(task), Some(item)) = (self.selected_task(), self.selected_item()) else {
             return;
         };
-        if field == Field::Notes {
-            return self.open_notes();
-        }
+        let field = match item {
+            Item::Field(field) => field,
+            Item::Note(id) => {
+                let note = self.notes.iter().find(|n| n.id == id);
+                let text = note.map(|n| n.text.clone()).unwrap_or_default();
+                let cursor = text.chars().count();
+                return self.open(Purpose::EditNote(id), text, cursor);
+            }
+        };
         let id = task.id;
         let text = match field {
             Field::Title => Some(task.title.clone()),
@@ -107,7 +133,6 @@ impl App {
             Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
             Field::Repeat => task.repeat.map(|r| r.to_string()),
             Field::Activity => task.activity.clone(),
-            Field::Notes => None,
         }
         .unwrap_or_default();
         let cursor = text.chars().count();
@@ -179,7 +204,6 @@ impl App {
                     v.trim_matches('"').trim().to_string()
                 });
             }
-            Field::Notes => return self.db.set_notes(id, text),
         }
         self.db.edit_task(id, &draft, self.today)
     }

@@ -245,18 +245,42 @@ fn deleting_a_task_takes_its_subtasks_and_undo_brings_them_back() {
 }
 
 #[test]
-fn notes_are_trimmed_and_blank_clears_them() {
+fn notes_are_dated_and_empty_deletes_one() {
     let mut tmp = TmpDb::new();
     let id = tmp.add(draft("a"));
-    let change = tmp.db.set_notes(id, "  ring first \n").unwrap();
-    assert_eq!(tmp.task(id).notes.as_deref(), Some("ring first"));
-    // The same again changes nothing, so there's nothing to undo.
-    assert!(tmp.db.set_notes(id, "ring first").unwrap().is_empty());
-    tmp.db.set_notes(id, " ").unwrap();
-    assert_eq!(tmp.task(id).notes, None);
-    tmp.db.set_notes(id, "x").unwrap();
+    let (first, _) = tmp.db.add_note(id, "  ring first \n", at(0)).unwrap();
+    tmp.db.add_note(id, "asked", at(60)).unwrap();
+    assert!(tmp.db.add_note(id, " ", at(61)).is_err());
+    let notes = tmp.db.notes().unwrap();
+    assert_eq!(notes.len(), 2);
+    assert_eq!(
+        (notes[0].text.as_str(), notes[0].created_at),
+        ("ring first", at(0))
+    );
+    // Rewritten, it keeps its date; the same again changes nothing.
+    tmp.db.edit_note(first, "ring at nine").unwrap();
+    assert_eq!(tmp.db.notes().unwrap()[0].created_at, at(0));
+    assert!(tmp.db.edit_note(first, "ring at nine").unwrap().is_empty());
+    let change = tmp.db.edit_note(first, " ").unwrap();
+    assert_eq!(tmp.db.notes().unwrap().len(), 1);
     tmp.db.undo(&change).unwrap();
-    assert_eq!(tmp.task(id).notes, None);
+    assert_eq!(tmp.db.notes().unwrap()[0].text, "ring at nine");
+}
+
+#[test]
+fn a_deleted_tasks_notes_come_back_with_undo() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(draft("parent"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("sub"), Some(parent), today())
+        .unwrap();
+    tmp.db.add_note(parent, "one", at(0)).unwrap();
+    tmp.db.add_note(sub, "two", at(1)).unwrap();
+    let change = tmp.db.delete_task(parent).unwrap();
+    assert!(tmp.db.notes().unwrap().is_empty());
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.db.notes().unwrap().len(), 2);
 }
 
 #[test]

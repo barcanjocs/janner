@@ -23,7 +23,7 @@ See [Tracking time](time.md).
 | `a` | Add a task (in the selected project, or on the selected day) |
 | `A` | Add a subtask to the selected task |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
-| `n` | Write the selected task's notes |
+| `n` | Write a note on the selected task, dated now |
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |
 | `d` | Delete the selected task (and its subtasks) or project (keeping its tasks) |
@@ -59,8 +59,9 @@ See [Views](views.md).
 
 | Key | Action |
 |-----|--------|
-| `j` `k` or `↓` `↑` | Pick a field |
-| `e` or `Enter` | Edit it (empty clears it) |
+| `j` `k` or `↓` `↑` | Pick a field or a note |
+| `e` or `Enter` | Edit it (empty clears a field, deletes a note) |
+| `Ctrl+D` / `Ctrl+U` | Scroll the details half a page (from any pane) |
 | `Esc` | Back to the list |
 
 ## Typing a line

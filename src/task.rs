@@ -54,7 +54,6 @@ pub struct Task {
     pub project_id: Option<i64>,
     /// Set on subtasks, which have no subtasks of their own.
     pub parent_id: Option<i64>,
-    pub notes: Option<String>,
     pub status: Status,
     pub due: Option<NaiveDate>,
     /// The day you mean to do it.
@@ -71,6 +70,15 @@ pub struct Task {
     /// What kind of work it is (`@writing`), copied onto each session on
     /// it; else its parent's, else its project's.
     pub activity: Option<String>,
+}
+
+/// A note on a task, one of many, each kept with when it was written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub id: i64,
+    pub task_id: i64,
+    pub created_at: DateTime<Utc>,
+    pub text: String,
 }
 
 /// What quick add sets on a task: the fields a line of text can carry.

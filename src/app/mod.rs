@@ -19,9 +19,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
 use crate::quick_add;
 use crate::session::{Detour, FOCUS, Session};
-use crate::task::{Project, Status, Task};
+use crate::task::{Note, Project, Status, Task};
 
-use details::Field;
+use details::{Field, Item};
 use palette::PaletteForm;
 use text::fmt_day;
 use views::{Entry, Heading, Row, View, week_start};
@@ -41,13 +41,23 @@ pub struct App {
     projects: Vec<Project>,
     tasks: Vec<Task>,
     sessions: Vec<Session>,
+    notes: Vec<Note>,
     /// The few seconds after work ends, when `1`–`3` rate its focus.
     rating: Option<Rating>,
     /// What keys act on.
     focus: Pane,
-    /// The details pane's selected field, an index into the task's
-    /// `details::fields`.
-    detail_field: usize,
+    /// The details pane's selected item, an index into the task's
+    /// `items`.
+    detail_item: usize,
+    /// The details' first line on screen, and what it was scrolled for
+    /// (the task, and the item when focused): `draw` scrolls to the item
+    /// when that changes, and `Ctrl+D` `Ctrl+U` scroll it by hand.
+    detail_scroll: Cell<usize>,
+    detail_seen: Cell<Option<(i64, Option<usize>)>>,
+    /// The details' height on the last frame, for half a page.
+    detail_height: Cell<usize>,
+    /// A note just written, for the details to select.
+    new_note: Option<i64>,
     /// Whether the last frame had room for the details (set by `draw`):
     /// they can't be focused when they're hidden.
     details_shown: Cell<bool>,
@@ -128,7 +138,10 @@ enum Purpose {
     /// A new task, worked on at once (`W`).
     Work,
     Edit(i64),
-    Notes(i64),
+    /// A new note on a task.
+    Note(i64),
+    /// A note rewritten (empty deletes it).
+    EditNote(i64),
     /// One field of a task, from the details.
     Field(i64, Field),
     Rename(i64),
@@ -141,7 +154,7 @@ impl Purpose {
             Purpose::Add { parent: Some(_) } => "Add subtask: ",
             Purpose::Work => "Work on: ",
             Purpose::Edit(_) => "Edit: ",
-            Purpose::Notes(_) => "Notes: ",
+            Purpose::Note(_) | Purpose::EditNote(_) => "Note: ",
             Purpose::Field(_, field) => field.label(),
             Purpose::Rename(_) => "Rename project: ",
         }
@@ -166,9 +179,14 @@ impl App {
             projects: Vec::new(),
             tasks: Vec::new(),
             sessions: Vec::new(),
+            notes: Vec::new(),
             rating: None,
             focus: Pane::List,
-            detail_field: 0,
+            detail_item: 0,
+            detail_scroll: Cell::new(0),
+            detail_seen: Cell::new(None),
+            detail_height: Cell::new(0),
+            new_note: None,
             details_shown: Cell::new(true),
             sidebar: Vec::new(),
             view: View::Today,
@@ -222,6 +240,9 @@ impl App {
                 (KeyCode::Char('h'), _) => self.focus = Pane::Sidebar,
                 (KeyCode::Char('l'), Pane::Sidebar) => self.focus = Pane::List,
                 (KeyCode::Char('l'), _) => self.focus_details(),
+                // Half a page of the details, as in Neovim.
+                (KeyCode::Char('d'), _) => self.scroll_details(1),
+                (KeyCode::Char('u'), _) => self.scroll_details(-1),
                 _ => {}
             }
             return false;
@@ -266,11 +287,11 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') if sidebar => self.move_in_sidebar(isize::MIN),
             KeyCode::End | KeyCode::Char('G') if sidebar => self.move_in_sidebar(isize::MAX),
             KeyCode::Enter if sidebar => self.focus = Pane::List,
-            KeyCode::Down | KeyCode::Char('j') if details => self.move_field(1),
-            KeyCode::Up | KeyCode::Char('k') if details => self.move_field(-1),
-            KeyCode::Home | KeyCode::Char('g') if details => self.move_field(isize::MIN),
-            KeyCode::End | KeyCode::Char('G') if details => self.move_field(isize::MAX),
-            KeyCode::Enter | KeyCode::Char('e') if details => self.open_field(),
+            KeyCode::Down | KeyCode::Char('j') if details => self.move_item(1),
+            KeyCode::Up | KeyCode::Char('k') if details => self.move_item(-1),
+            KeyCode::Home | KeyCode::Char('g') if details => self.move_item(isize::MIN),
+            KeyCode::End | KeyCode::Char('G') if details => self.move_item(isize::MAX),
+            KeyCode::Enter | KeyCode::Char('e') if details => self.open_item(),
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
@@ -305,7 +326,7 @@ impl App {
             KeyCode::Char('w') => self.work_on_selected(),
             KeyCode::Enter => self.open_edit(),
             KeyCode::Char('A') => self.open_add_subtask(),
-            KeyCode::Char('n') => self.open_notes(),
+            KeyCode::Char('n') => self.open_note(),
             KeyCode::Char('x') => self.toggle_status(Status::Done),
             KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}
@@ -527,15 +548,23 @@ impl App {
         }
     }
 
-    fn open_notes(&mut self) {
+    /// `n`: a new note on the selected task, dated now.
+    fn open_note(&mut self) {
         match self.selected_task() {
-            Some(task) => {
-                let text = task.notes.clone().unwrap_or_default();
-                let cursor = text.chars().count();
-                self.open(Purpose::Notes(task.id), text, cursor);
-            }
-            None => self.error("Select a task to write notes on."),
+            Some(task) => self.open(Purpose::Note(task.id), String::new(), 0),
+            None => self.error("Select a task to write a note on."),
         }
+    }
+
+    /// Scrolls the details half a page down (1) or up (-1); `draw` keeps
+    /// it in range.
+    fn scroll_details(&mut self, direction: isize) {
+        let half = (self.detail_height.get() / 2).max(1);
+        let at = self.detail_scroll.get();
+        self.detail_scroll.set(match direction > 0 {
+            true => at + half,
+            false => at.saturating_sub(half),
+        });
     }
 
     fn input_key(&mut self, key: KeyEvent, ctrl: bool) {
@@ -590,7 +619,7 @@ impl App {
         };
         if matches!(
             input.purpose,
-            Purpose::Notes(_) | Purpose::Field(_, Field::Title | Field::Notes)
+            Purpose::Note(_) | Purpose::EditNote(_) | Purpose::Field(_, Field::Title)
         ) {
             return;
         }
@@ -688,10 +717,27 @@ impl App {
                     let change = self.db.edit_task(id, &draft, today)?;
                     Ok((Some(id), change, "Saved.".to_string()))
                 }),
-            Purpose::Notes(id) => self
-                .db
-                .set_notes(id, &input.text)
-                .map(|change| (Some(id), change, "Saved the notes.".to_string())),
+            Purpose::Note(id) => {
+                let text = input.text.clone();
+                match self.db.add_note(id, &text, Utc::now()) {
+                    Ok((note, change)) => {
+                        self.new_note = Some(note);
+                        Ok((Some(id), change, "Noted.".to_string()))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Purpose::EditNote(note) => {
+                let deleted = input.text.trim().is_empty();
+                let task = self.notes.iter().find(|n| n.id == note).map(|n| n.task_id);
+                self.db.edit_note(note, &input.text).map(|change| {
+                    let notice = match deleted {
+                        true => "Deleted the note.",
+                        false => "Saved the note.",
+                    };
+                    (task, change, notice.to_string())
+                })
+            }
             Purpose::Field(id, field) => {
                 let text = input.text.clone();
                 self.save_field(id, field, &text)
@@ -710,6 +756,13 @@ impl App {
                 self.changed(change, notice.clone());
                 let Some(id) = id else { return };
                 self.select(Row::Task(id), true);
+                // A note just written is selected in the details.
+                if let Some(note) = self.new_note.take()
+                    && let Some(task) = self.task(id)
+                    && let Some(at) = self.items(task).iter().position(|i| *i == Item::Note(note))
+                {
+                    self.detail_item = at;
+                }
                 // A task this view doesn't list (say, added for next week
                 // from Today): say where it went.
                 if !self.current_view_has(id)
@@ -994,12 +1047,13 @@ impl App {
         let loaded = self
             .db
             .projects()
-            .and_then(|p| Ok((p, self.db.tasks()?, self.db.sessions()?)));
+            .and_then(|p| Ok((p, self.db.tasks()?, self.db.sessions()?, self.db.notes()?)));
         match loaded {
-            Ok((projects, tasks, sessions)) => {
+            Ok((projects, tasks, sessions, notes)) => {
                 self.projects = projects;
                 self.tasks = tasks;
                 self.sessions = sessions;
+                self.notes = notes;
             }
             Err(e) => self.error(e.to_string()),
         }
