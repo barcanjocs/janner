@@ -4,7 +4,7 @@ Janner is being built; this manual grows with it.
 
 - [Tasks and projects](tasks.md): adding tasks with quick add, subtasks,
   repeating tasks, projects, and undo.
-- [Views](views.md): the Inbox, Today, Tomorrow, Upcoming, Week, Month and Projects, the command
+- [Views](views.md): the Overview, the Inbox, Today, Tomorrow, Upcoming, Week, Month and Projects, the command
   palette and help.
 - [Tracking time](time.md): working on tasks, focus, interruptions and
   breaks.

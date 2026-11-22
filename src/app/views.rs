@@ -17,6 +17,9 @@ use super::App;
 /// What the list shows: the sidebar's selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
+    /// What needs a decision: overdue, missed, short of bookings, in
+    /// progress with no day, and the Inbox.
+    Overview,
     Today,
     /// Tomorrow, to plan it the evening before.
     Tomorrow,
@@ -36,8 +39,9 @@ impl View {
     /// they say.
     pub(super) const INBOX: View = View::Project(None);
 
-    /// The sidebar's first entries, always there; `1`–`7` pick them.
-    pub(super) const FIXED: [View; 7] = [
+    /// The sidebar's first entries, always there; `1`–`8` pick them.
+    pub(super) const FIXED: [View; 8] = [
+        View::Overview,
         View::INBOX,
         View::Today,
         View::Tomorrow,
@@ -58,6 +62,72 @@ impl View {
     /// A calendar of days, in `columns` rather than `rows`.
     pub(super) fn is_grid(self) -> bool {
         matches!(self, View::Week | View::Month)
+    }
+}
+
+/// How many Inbox tasks the Overview lists (the Inbox has them all).
+pub(super) const OVERVIEW_INBOX: usize = 5;
+
+/// What the Overview gathers, each group's top-level tasks.
+pub(super) struct Attention<'a> {
+    pub(super) overdue: Vec<&'a Task>,
+    pub(super) missed: Vec<&'a Task>,
+    pub(super) to_book: Vec<&'a Task>,
+    /// In progress, with no day ahead.
+    pub(super) doing: Vec<&'a Task>,
+    /// All the Inbox's open tasks.
+    pub(super) inbox: Vec<&'a Task>,
+}
+
+impl Attention<'_> {
+    /// `2 overdue · 1 missed · 3 to book · 4 in the Inbox`, the groups
+    /// with something in them; `None` when nothing needs a decision.
+    pub(super) fn summary(&self) -> Option<String> {
+        self.summary_with([
+            "overdue",
+            "missed",
+            "to book",
+            "in progress, no day",
+            "in the Inbox",
+        ])
+    }
+
+    /// The same, shorter, for Today's attention line.
+    pub(super) fn short_summary(&self) -> Option<String> {
+        self.summary_with(["overdue", "missed", "to book", "no day", "in Inbox"])
+    }
+
+    fn summary_with(&self, words: [&str; 5]) -> Option<String> {
+        let parts = [
+            (self.overdue.len(), words[0]),
+            (self.missed.len(), words[1]),
+            (self.to_book.len(), words[2]),
+            (self.doing.len(), words[3]),
+            (self.inbox.len(), words[4]),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("{n} {what}"))
+        .collect::<Vec<_>>();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// The tasks in it, each once (a task can be in two groups).
+    pub(super) fn count(&self) -> usize {
+        let mut ids = [
+            &self.overdue,
+            &self.missed,
+            &self.to_book,
+            &self.doing,
+            &self.inbox,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|t| t.id)
+        .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.len()
     }
 }
 
@@ -290,6 +360,7 @@ impl App {
     /// How many open top-level tasks `view` lists (the week: this one).
     fn open_count(&self, view: View) -> usize {
         let rows = match view {
+            View::Overview => return self.attention().count(),
             View::Week => self.build_columns(0).concat(),
             View::Month => {
                 let (first, start, _) = month_grid(self.today, 0);
@@ -310,6 +381,49 @@ impl App {
             })
             .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
             .count()
+    }
+
+    /// What needs a decision now (see `Attention`).
+    pub(super) fn attention(&self) -> Attention<'_> {
+        let top = self
+            .top_tasks()
+            .into_iter()
+            .filter(|t| !t.status.is_closed())
+            .collect::<Vec<_>>();
+        let now = Local::now().naive_local();
+        let today = self.today;
+        let mut overdue_tasks = top
+            .iter()
+            .copied()
+            .filter(|t| overdue(t, now))
+            .collect::<Vec<_>>();
+        // Longest overdue first (stable: ties keep the list order).
+        overdue_tasks.sort_by_key(|t| t.due);
+        Attention {
+            missed: top
+                .iter()
+                .copied()
+                .filter(|t| !self.missed(t).is_empty())
+                .collect(),
+            // Overdue ones are flagged already.
+            to_book: top
+                .iter()
+                .copied()
+                .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
+                .collect(),
+            doing: top
+                .iter()
+                .copied()
+                .filter(|t| t.status == Status::Doing && self.soonest(t).is_none_or(|d| d < today))
+                .filter(|t| !overdue(t, now))
+                .collect(),
+            inbox: top
+                .iter()
+                .copied()
+                .filter(|t| t.project_id.is_none())
+                .collect(),
+            overdue: overdue_tasks,
+        }
     }
 
     /// The tasks on `day` among `top`: booked or due then. Those with a
@@ -341,51 +455,27 @@ impl App {
         let on = |day: NaiveDate| self.on_day(&top, day);
         let mut rows = Vec::new();
         match view {
+            View::Overview => {
+                let attention = self.attention();
+                let groups = [
+                    (Heading::Overdue, attention.overdue),
+                    (Heading::Missed, attention.missed),
+                    (Heading::NeedsBooking, attention.to_book),
+                    (Heading::Doing, attention.doing),
+                ];
+                for (heading, tasks) in groups {
+                    if !tasks.is_empty() {
+                        self.push_group(&mut rows, heading, tasks);
+                    }
+                }
+                if !attention.inbox.is_empty() {
+                    let first = attention.inbox.into_iter().take(OVERVIEW_INBOX);
+                    self.push_group(&mut rows, Heading::Project(None), first);
+                }
+            }
+            // Just today: what's booked or due, timed first.
             View::Today => {
-                // Being done, with no day ahead to show on.
-                let doing = top
-                    .iter()
-                    .copied()
-                    .filter(|t| {
-                        t.status == Status::Doing && self.soonest(t).is_none_or(|d| d < today)
-                    })
-                    .filter(|t| !overdue(t, now))
-                    .collect::<Vec<_>>();
-                if !doing.is_empty() {
-                    self.push_group(&mut rows, Heading::Doing, doing);
-                }
-                let mut late = top
-                    .iter()
-                    .copied()
-                    .filter(|t| overdue(t, now))
-                    .collect::<Vec<_>>();
-                // Longest overdue first (stable: ties keep the list order).
-                late.sort_by_key(|t| t.due);
-                if !late.is_empty() {
-                    self.push_group(&mut rows, Heading::Overdue, late);
-                }
-                let missed = top
-                    .iter()
-                    .copied()
-                    .filter(|t| !self.missed(t).is_empty())
-                    .collect::<Vec<_>>();
-                if !missed.is_empty() {
-                    self.push_group(&mut rows, Heading::Missed, missed);
-                }
-                let today_tasks = on(today)
-                    .into_iter()
-                    .filter(|t| !overdue(t, now))
-                    .collect::<Vec<_>>();
-                self.push_group(&mut rows, Heading::Day(today), today_tasks);
-                // Overdue ones are flagged already.
-                let unbooked = top
-                    .iter()
-                    .copied()
-                    .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
-                    .collect::<Vec<_>>();
-                if !unbooked.is_empty() {
-                    self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
-                }
+                self.push_group(&mut rows, Heading::Day(today), on(today));
             }
             View::Tomorrow => {
                 let tomorrow = today + Days::new(1);

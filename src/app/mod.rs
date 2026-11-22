@@ -241,7 +241,7 @@ impl App {
             details_shown: Cell::new(true),
             sidebar: Vec::new(),
             // The Inbox first: what's new, before what's planned.
-            view: View::INBOX,
+            view: View::Overview,
             rows: Vec::new(),
             columns: Vec::new(),
             week_day: 0,
@@ -390,7 +390,7 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='7') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize]),
             // Sidebar → list → details (when shown), and round.
             KeyCode::Tab => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,

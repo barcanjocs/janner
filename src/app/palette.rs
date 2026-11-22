@@ -44,13 +44,14 @@ const fn command(name: &'static str, description: &'static str, key: char) -> Co
 /// Everything the palette offers, in the order it lists them: the views
 /// first, then what is used most.
 pub(super) const COMMANDS: &[Command] = &[
-    command("inbox", "tasks with no project yet", '1'),
-    command("today", "today and overdue", '2'),
-    command("tomorrow", "tomorrow, to plan it", '3'),
-    command("upcoming", "the days ahead", '4'),
-    command("week", "the week, by day", '5'),
-    command("month", "the month, a box a day", '6'),
-    command("projects", "every task, by project", '7'),
+    command("overview", "what needs a decision", '1'),
+    command("inbox", "tasks with no project yet", '2'),
+    command("today", "today, and how it's going", '3'),
+    command("tomorrow", "tomorrow, to plan it", '4'),
+    command("upcoming", "the days ahead", '5'),
+    command("week", "the week, by day", '6'),
+    command("month", "the month, a box a day", '7'),
+    command("projects", "every task, by project", '8'),
     command("work", "work on the task, or stop", 'w'),
     command("new-work", "work on something new", 'W'),
     command("stop", "stop working", 's'),

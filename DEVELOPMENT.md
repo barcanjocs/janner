@@ -34,12 +34,8 @@ truth for state — this file plus `git log` is all that is needed to resume.
   empty db with made-up projects, tasks, bookings, sessions and notes,
   today's laid out around now, to try the views on (and, later, for
   screenshots). It refuses a db that has tasks.
-- Next: a view of how the day is actually going (the maintainer's, to
-  plan: sessions against the day's bookings as it happens). Then
-  backlog 6 (looking back): Jiary's week and month views and rewind over
-  Janner's sessions, with interruptions per period.
-- Not yet in item 5: a Today view of the day's sessions in order (the
-  details pane only shows a task's own).
+- Next: backlog 6 (looking back): Jiary's week and month views and
+  rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for
   2026-11-22), wrapped to up to 6 rows, its hints and errors at its
   foot; the frame sets the cursor, which stopped it flickering.
@@ -259,6 +255,14 @@ to work on it, as a task may take several sittings before it's done.
 
 - **Today:** doing (with no day), overdue, and today's tasks; today's
   calendar events with item 7.
+- **Overview** (decided 2026-11-22: Today was doing too much): what
+  needs a decision, `App::attention`: overdue, missed, needs booking, in
+  progress with no day, the Inbox's first few; a summary line; its
+  sidebar count red while something's overdue. Janner opens on it.
+- **Today** is only today: its tasks, a line pointing to the Overview
+  when it has something, and how the day's going (`day_summary`), with
+  a worked lane beside the booked one in its timeline (`worked_spans`).
+  This is the "how the day is going" view; there's no separate Day.
 - **Tomorrow** (asked for 2026-11-22: the maintainer plans the next day
   at the end of the one before): tomorrow's tasks and timeline, what's
   left from today, what needs booking; `a`, `o`, `O` plan for tomorrow.
@@ -270,7 +274,7 @@ to work on it, as a task may take several sittings before it's done.
   details work the same; `j` `k` go on to the next or previous week.
 - **Inbox** (asked for 2026-11-22): the tasks with no project yet,
   `View::INBOX` (`Project(None)`), first in the sidebar and `1`. New
-  tasks land there unless they say `p:`. Janner opens on it. Sorting
+  tasks land there unless they say `p:`; the Overview shows its first few. Sorting
   it: `p` a fuzzy project picker (`app/picker.rs`, a new name makes a
   project), `t` / `T` today / tomorrow (again: no day). `a` stays add.
 - **Projects:** tasks by project; each project has its own entry too.

@@ -2,9 +2,9 @@
 
 Janner is made to fill the screen, in three panes:
 
-- **The sidebar**, on the left: the Inbox, then Today, Upcoming and
-  Week, then Projects with every project under it, each with how many
-  open tasks it has.
+- **The sidebar**, on the left: the Overview and the Inbox, then Today,
+  Tomorrow, Upcoming, Week and Month, then Projects with every project
+  under it, each with how many open tasks it has.
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
   subtasks and its notes, where its fields are edited one at a time (see
@@ -17,15 +17,15 @@ Above the panes, a strip shows what you're working on and for how long
 (see [Tracking time](time.md)).
 
 Keys act on the focused pane, the one with the heavy, coloured border.
-Janner opens on the **Inbox**, with the list focused.
+Janner opens on the **Overview**, with the list focused.
 
 - `Ctrl+H` and `Ctrl+L` move one pane left and right, as between Neovim
   windows. `Tab` goes round them, sidebar, list, details;
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `7` jump to the Inbox, Today, Tomorrow, Upcoming, Week, Month
-  and Projects from anywhere.
+- `1` to `8` jump to the Overview, the Inbox, Today, Tomorrow, Upcoming,
+  Week, Month and Projects from anywhere.
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -64,25 +64,43 @@ open. While Janner has the mouse, selecting text in the terminal needs a
 key held: `Option` in macOS's Terminal and iTerm2, `Shift` in most
 others.
 
-## Today
+## Overview
 
-What's on now, in up to five groups:
+What needs a decision, so the other views can stay about what they
+show. At the top, a line with how many of each
+(`2 overdue · 1 missed · 3 to book · 4 in the Inbox`), or that nothing
+needs one; then the groups that have something:
 
-- **In progress**: tasks you've worked on (`w`) and not finished, with no day
-  ahead.
 - **Overdue**: open tasks whose due date (and time) has passed, the
   longest overdue first.
 - **Missed**: tasks booked on a day that passed with no work on them,
   not booked again (`t` books today, `z` lets it go).
-- **Today**: tasks booked or due today, those with a time first, in
-  order, each with its slot (`14:00–16:00`).
 - **Needs booking**: tasks with a due date and less booked than they
-  still need (`2h to book`).
+  still need (`2h to book`; `o` books a slot).
+- **In progress**: tasks you've worked on (`w`) and not finished, with
+  no day ahead.
+- **Inbox**: its first few tasks (the Inbox has them all; `p` gives one
+  a project).
 
-Beside them (under them on a narrow screen), **Booked**: the day as a
-timeline, top to bottom, a row per half hour of the working day, filled
-where it's booked with the task's name where each booking starts, and
-now marked `▶`; then the time booked at no set time.
+A task leaves its group once it's dealt with. Its count in the sidebar is
+red while something's overdue. Janner opens here.
+
+## Today
+
+Today, and how it's going:
+
+- A line of what needs attention, when something does
+  (`⚠ 1 overdue · 1 missed  → 1`, the Overview's key), and one of how the
+  day's going: `worked 3h10 of 4h30 booked · 1h05 unplanned · 2
+  interruptions · focus 3.8`.
+- Today's tasks, booked or due today, those with a time first, in order,
+  each with its slot (`14:00–16:00`).
+- Beside them (under them on a narrow screen) the day as a timeline, top
+  to bottom, a row per half hour of the working day, now marked `▶`, in
+  two lanes: **Booked** (filled where it's booked, the task's name where
+  each booking starts) and **Worked** (what you worked on, when: work on
+  a task booked today `█`, unplanned work `▓`, breaks and meetings `░`,
+  an interruption `!`). Then the time booked at no set time.
 
 Each task shows its project after its title. `a` adds a task for today.
 See [Bookings](tasks.md#bookings).
@@ -142,8 +160,8 @@ gives the month more room.
 ## Inbox
 
 The tasks that have no project yet: where a task goes when you're not
-sure where it belongs. Any task added without `p:` lands here, and
-Janner opens on it. A task in the Inbox with a day also shows on that day
+sure where it belongs. Any task added without `p:` lands here; the
+Overview shows its first few. A task in the Inbox with a day also shows on that day
 in Today, Upcoming and Week.
 
 Going through it is a key or two a task:
