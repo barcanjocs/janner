@@ -22,10 +22,17 @@ truth for state — this file plus `git log` is all that is needed to resume.
 
 ## Now
 
-- State (2026-11-01): designed, no code yet. The design below came out of a
-  discussion while finishing Jiary 1.1.0.
-- Next, in order: backlog 1 (scaffold), 2 (tasks), 3 (quick add), 4 (views),
-  then 5 (Jiary handoff, once Jiary's backlog L is released).
+- State (2026-11-22): backlog 1–3 done. Tasks and projects live in the
+  db (`src/db.rs`, migration step 1) with subtasks, repeat rules
+  (`src/repeat.rs`) and undo; quick add is `src/quick_add.rs`. The TUI
+  is one plain list of every task by project (`src/app/`), there to try
+  the db on until the views replace it. User docs in `docs/user/`.
+- Next, in order: backlog 4 (views: the list's keys carry over; add `?`
+  help and the `/` palette from Jiary), then 5 (Jiary handoff, once
+  Jiary's backlog L is released).
+- Not yet: a task's notes have a column but no way to edit them (item 4,
+  likely a multi-line modal like Jiary's notes); a long input line
+  doesn't scroll sideways.
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating
@@ -199,7 +206,7 @@ Each item should be startable from its scope note alone.
       warnings, build, test) and the single-instance lock, copied from
       Jiary. A data dir of its own (`dirs::data_dir()/janner`), laid out
       for `jsync` (see *Syncing between machines*).
-- [ ] **2. Tasks and projects in the db.** `projects(id, name, notes,
+- [x] **2. Tasks and projects in the db.** `projects(id, name, notes,
       created_at, archived_at)` and `tasks(id, title, project_id,
       parent_id, notes, status, due, scheduled, estimate_minutes, repeat,
       created_at, done_at)` as migration step 1 (see *Growing the schema*;
@@ -207,7 +214,7 @@ Each item should be startable from its scope note alone.
       Add, edit, change status (with repeats rolling forward), delete;
       projects renamed, archived, deleted; undo for the last change. A
       plain task list in the TUI to try it on.
-- [ ] **3. Quick add.** The prefixes above, parsed in a pure module with
+- [x] **3. Quick add.** The prefixes above, parsed in a pure module with
       unit tests; dates as `today`, `tomorrow`, weekday names (the next
       one, never today), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`;
       repeats as in *Tasks*.
