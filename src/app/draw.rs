@@ -346,25 +346,34 @@ impl App {
                 entries.push(None);
             }
             entries.push(Some(index));
+            // The view the list shows: an accent bar on its left and its
+            // name in the accent, whichever pane is focused; filled too
+            // when the sidebar is.
+            let current = entry.view == self.view;
             let (indent, style) = match entry.view {
                 View::Project(Some(_)) => ("  ", Style::new()),
                 _ => ("", theme::HEADING),
+            };
+            let (marker, style, count_style) = match current {
+                true => ("▌", theme::TITLE, theme::NOTICE),
+                false => (" ", style, theme::DETAIL),
             };
             let count = match entry.open {
                 0 => String::new(),
                 n => format!(" {n}"),
             };
-            let room = width.saturating_sub(indent.len() + count.len());
+            let room = width.saturating_sub(1 + indent.len() + count.len());
             let name = truncate(self.view_name(entry.view), room);
-            let gap = width.saturating_sub(indent.len() + name.chars().count() + count.len());
+            let gap = width.saturating_sub(1 + indent.len() + name.chars().count() + count.len());
             let line = Line::from(vec![
+                Span::styled(marker, theme::TITLE),
                 Span::raw(indent),
                 Span::styled(name, style),
                 Span::raw(" ".repeat(gap)),
-                Span::styled(count, theme::DETAIL),
+                Span::styled(count, count_style),
             ]);
-            lines.push(match entry.view == self.view {
-                true => line.style(selected_style(focused)),
+            lines.push(match current && focused {
+                true => line.style(theme::SELECTED),
                 false => line,
             });
         }

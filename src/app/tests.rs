@@ -1513,3 +1513,29 @@ fn the_bookings_field_edits_those_ahead() {
         t.app.input.as_ref().unwrap().text
     );
 }
+
+#[test]
+fn the_sidebar_marks_the_view_the_list_shows() {
+    let mut t = TestApp::new();
+    t.add("a p:home");
+    t.keys("2");
+    // With the list focused, Today's entry has the bar; no other does.
+    let screen = t.screen_at(120, 20);
+    let marked = screen
+        .lines()
+        .filter(|l| l.contains("│ ▌"))
+        .collect::<Vec<_>>();
+    assert_eq!(marked.len(), 1, "{screen}");
+    assert!(marked[0].contains("Today"), "{screen}");
+    // It follows the view.
+    t.keys("6");
+    let screen = t.screen_at(120, 20);
+    let marked = screen
+        .lines()
+        .filter(|l| l.contains("│ ▌"))
+        .collect::<Vec<_>>();
+    assert!(
+        marked.len() == 1 && marked[0].contains("Projects"),
+        "{screen}"
+    );
+}
