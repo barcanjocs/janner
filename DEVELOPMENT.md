@@ -88,10 +88,8 @@ against it.
   - Sessions started in Jiary itself have no ref, so Janner doesn't count
     them. Deliberate: matching on names is the fragile link the ref
     avoids.
-  - Each repeat occurrence is its own task and ref, so time adds up per
-    occurrence. A series total needs a link between occurrences, such
-    as a `series_id` column. Cheapest in migration step 1, before any
-    release.
+  - Each repeat occurrence is its own task and ref; a series' time is
+    the sum over the refs of the tasks sharing its `series_id`.
 - **Versioning:** Janner checks `jiary --version` and needs the version
   that shipped L; an older Jiary means no `j`, with a hint why.
 
@@ -124,7 +122,10 @@ against it.
   also after today (so a late finish doesn't pile up past occurrences);
   due keeps its distance from scheduled. The finished one keeps its id
   and loses its rule, so reopening it doesn't fork the series. Each
-  occurrence is its own task (and Jiary ref). Monthly on the 31st falls
+  occurrence is its own task (and Jiary ref); `series_id`, the first
+  occurrence's id, ties them together (set on the first when the second
+  is made; not a foreign key, so deleting the first keeps the series).
+  Each subtask is a series of its own the same way. Monthly on the 31st falls
   back to the month's last day and stays there.
 - **Undo** reverts the last change, like Jiary's `u`: the db layer
   returns what each change touched, and undo writes it back (task ids
@@ -229,7 +230,7 @@ Each item should be startable from its scope note alone.
 - [x] **2. Tasks and projects in the db.** `projects(id, name, notes,
       created_at, archived_at)` and `tasks(id, title, project_id,
       parent_id, notes, status, due, scheduled, estimate_minutes, repeat,
-      created_at, done_at)` as migration step 1 (see *Growing the schema*;
+      created_at, done_at, series_id)` as migration step 1 (see *Growing the schema*;
       `id INTEGER PRIMARY KEY AUTOINCREMENT`, so ids are never reused).
       Add, edit, change status (with repeats rolling forward), delete;
       projects renamed, archived, deleted; undo for the last change. A

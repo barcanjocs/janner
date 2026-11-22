@@ -62,6 +62,10 @@ pub struct Task {
     pub created_at: DateTime<Utc>,
     /// When it was done or dropped.
     pub done_at: Option<DateTime<Utc>>,
+    /// The repeat series it's an occurrence of: the first occurrence's id,
+    /// shared by every later one (and set on the first when the second is
+    /// made). `None` for a task that has never repeated.
+    pub series_id: Option<i64>,
 }
 
 /// What quick add sets on a task: the fields a line of text can carry.

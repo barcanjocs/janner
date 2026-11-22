@@ -397,3 +397,65 @@ fn deleting_a_project_keeps_its_tasks() {
     assert_eq!(tmp.db.projects().unwrap()[0].id, project);
     assert_eq!(tmp.db.tasks().unwrap(), before);
 }
+
+#[test]
+fn occurrences_share_a_series_with_the_first() {
+    let mut tmp = TmpDb::new();
+    let first = tmp.add(Draft {
+        repeat: Repeat::parse("day"),
+        ..draft("water the plants")
+    });
+    let (step, _) = tmp
+        .db
+        .add_task(&draft("check the soil"), Some(first), today())
+        .unwrap();
+    let plain = tmp.add(draft("a one-off"));
+    assert_eq!(tmp.task(first).series_id, None);
+
+    tmp.db.set_status(first, Status::Done, today()).unwrap();
+    let second = tmp
+        .db
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .rev()
+        .find(|t| t.parent_id.is_none())
+        .unwrap();
+    tmp.db
+        .set_status(second.id, Status::Dropped, today())
+        .unwrap();
+    let tasks = tmp.db.tasks().unwrap();
+    let series = |series: i64, parent: bool| {
+        tasks
+            .iter()
+            .filter(|t| t.series_id == Some(series) && t.parent_id.is_none() == parent)
+            .count()
+    };
+    // Three occurrences of the task, three of its subtask, each series
+    // named after its first.
+    assert_eq!(series(first, true), 3);
+    assert_eq!(series(step, false), 3);
+    assert_eq!(tmp.task(plain).series_id, None);
+
+    // Deleting the first occurrence leaves the others' series as it was.
+    tmp.db.delete_task(first).unwrap();
+    let left = tmp.db.tasks().unwrap();
+    assert_eq!(
+        left.iter().filter(|t| t.series_id == Some(first)).count(),
+        2
+    );
+}
+
+#[test]
+fn undoing_the_first_repeat_clears_the_series() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        repeat: Repeat::parse("week"),
+        ..draft("plan the week")
+    });
+    tmp.db.add_task(&draft("sub"), Some(id), today()).unwrap();
+    let before = tmp.db.tasks().unwrap();
+    let change = tmp.db.set_status(id, Status::Done, today()).unwrap();
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.db.tasks().unwrap(), before);
+}

@@ -20,7 +20,10 @@ use crate::task::{Draft, Project, Status, Task};
 const MIGRATIONS: &[&str] = &[
     // 1: projects, and tasks with their subtasks and repeat rules.
     // AUTOINCREMENT so an id is never reused, even after a delete: Jiary's
-    // sessions point at tasks by id.
+    // sessions point at tasks by id. series_id ties a repeating task's
+    // occurrences together: the first one's id, set when the first next
+    // one is made. Not a foreign key, so deleting the first occurrence
+    // doesn't break up the series.
     "CREATE TABLE projects (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -41,14 +44,16 @@ const MIGRATIONS: &[&str] = &[
         estimate_minutes INTEGER,
         repeat TEXT,
         created_at TEXT NOT NULL,
-        done_at TEXT
+        done_at TEXT,
+        series_id INTEGER
     );
     CREATE INDEX tasks_project ON tasks(project_id);
-    CREATE INDEX tasks_parent ON tasks(parent_id);",
+    CREATE INDEX tasks_parent ON tasks(parent_id);
+    CREATE INDEX tasks_series ON tasks(series_id);",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, notes, status, due, scheduled, \
-                            estimate_minutes, repeat, created_at, done_at";
+                            estimate_minutes, repeat, created_at, done_at, series_id";
 const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at";
 
 /// How long a statement waits for another connection's write before
@@ -166,6 +171,7 @@ impl Db {
             repeat: None,
             created_at: now(),
             done_at: None,
+            series_id: None,
         };
         apply_draft(&tx, &mut new, draft, parent.as_ref(), today, &mut change)?;
         let id = insert_task(&tx, &new)?;
@@ -223,9 +229,10 @@ impl Db {
             && status.is_closed()
             && !before.status.is_closed()
         {
-            // The finished one leaves the series, so reopening it doesn't
-            // make a second next one.
+            // The finished one keeps its place in the series but loses the
+            // rule, so reopening it doesn't make a second next one.
             changed.repeat = None;
+            changed.series_id = Some(before.series_id.unwrap_or(before.id));
             let anchor = before.scheduled.or(before.due).unwrap_or(today);
             let shift = rule.roll(anchor, today) - anchor;
             let moved = |day: Option<NaiveDate>| {
@@ -240,11 +247,19 @@ impl Db {
                 due: moved(before.due),
                 created_at: now(),
                 done_at: None,
+                series_id: changed.series_id,
                 ..before.clone()
             };
             let next_id = insert_task(&tx, &next)?;
             change.created_tasks.push(next_id);
-            for sub in subtasks(&tx, id)? {
+            // Each subtask is a series of its own, so time on one step of a
+            // checklist adds up across occurrences too.
+            for mut sub in subtasks(&tx, id)? {
+                if sub.series_id.is_none() {
+                    change.tasks_before.push(sub.clone());
+                    sub.series_id = Some(sub.id);
+                    upsert_task(&tx, &sub)?;
+                }
                 let copy = Task {
                     parent_id: Some(next_id),
                     status: Status::Todo,
@@ -252,6 +267,7 @@ impl Db {
                     due: moved(sub.due),
                     created_at: now(),
                     done_at: None,
+                    series_id: sub.series_id,
                     ..sub
                 };
                 change.created_tasks.push(insert_task(&tx, &copy)?);
@@ -478,8 +494,8 @@ fn project_named(conn: &Connection, name: &str) -> Result<Option<Project>, DbErr
 fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
         "INSERT INTO tasks (title, project_id, parent_id, notes, status, due, scheduled,
-                            estimate_minutes, repeat, created_at, done_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                            estimate_minutes, repeat, created_at, done_at, series_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             task.title,
             task.project_id,
@@ -492,6 +508,7 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
             task.repeat.map(|r| r.to_string()),
             stamp(task.created_at),
             task.done_at.map(stamp),
+            task.series_id,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -503,14 +520,15 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
 fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO tasks (id, title, project_id, parent_id, notes, status, due, scheduled,
-                            estimate_minutes, repeat, created_at, done_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                            estimate_minutes, repeat, created_at, done_at, series_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
             parent_id = excluded.parent_id, notes = excluded.notes,
             status = excluded.status, due = excluded.due, scheduled = excluded.scheduled,
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
-            created_at = excluded.created_at, done_at = excluded.done_at",
+            created_at = excluded.created_at, done_at = excluded.done_at,
+            series_id = excluded.series_id",
         params![
             task.id,
             task.title,
@@ -524,6 +542,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             task.repeat.map(|r| r.to_string()),
             stamp(task.created_at),
             task.done_at.map(stamp),
+            task.series_id,
         ],
     )?;
     Ok(())
@@ -561,6 +580,7 @@ fn read_task(row: &Row) -> rusqlite::Result<Task> {
         repeat: optional(row, 9, Repeat::parse)?,
         created_at: parsed(row, 10, parse_stamp)?,
         done_at: optional(row, 11, parse_stamp)?,
+        series_id: row.get(12)?,
     })
 }
 

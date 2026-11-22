@@ -305,6 +305,7 @@ mod tests {
             repeat: Repeat::parse("mon,thu"),
             created_at: Utc::now(),
             done_at: None,
+            series_id: None,
         };
         let line = format(&task, Some("side project"));
         assert_eq!(
