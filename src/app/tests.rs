@@ -1693,3 +1693,26 @@ fn dragging_on_a_timeline_books_the_selected_task() {
         .collect::<Vec<_>>();
     assert_eq!(timed, [(tomorrow, 120)]);
 }
+
+#[test]
+fn each_step_moves_the_slot_a_row_in_the_picker() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a").keys("o");
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    if slot(&t).0 != tomorrow {
+        t.keys("l");
+    }
+    t.keys("g");
+    // The screen row the slot's shading starts on.
+    let top = |t: &TestApp| {
+        let screen = t.screen_at(120, 50);
+        screen.lines().position(|l| l.contains('▒')).unwrap()
+    };
+    let at = top(&t);
+    t.keys("j");
+    assert_eq!(top(&t), at + 1);
+    t.keys("j");
+    assert_eq!(top(&t), at + 2);
+    t.keys("kk");
+    assert_eq!(top(&t), at);
+}

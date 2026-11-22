@@ -5,6 +5,8 @@
 //! day, `n` jumps to the next free time it fits (`g` to the day's first),
 //! `Enter` books.
 
+use std::cell::Cell;
+
 use chrono::{Days, Local, NaiveDate, NaiveTime, Timelike};
 use crossterm::event::KeyCode;
 use ratatui::Frame;
@@ -27,6 +29,9 @@ pub(super) struct Booker {
     /// Minutes from midnight, in steps of `BOOKING_STEP`.
     pub(super) start: i64,
     pub(super) minutes: i64,
+    /// The first row on screen: it scrolls only when the slot reaches
+    /// an edge, so moving the slot moves it, not the rows under it.
+    pub(super) scroll: Cell<usize>,
 }
 
 /// The longest a slot starts out (the estimate may want more).
@@ -134,6 +139,7 @@ impl App {
             day,
             start: start.min(DAY_MINUTES - minutes),
             minutes,
+            scroll: Cell::new(usize::MAX),
         }));
     }
 
@@ -296,19 +302,27 @@ impl App {
         ]));
         lines.push(Line::default());
 
-        // The rows: the working day, stretched to the slot; scrolled to
-        // keep the slot in view.
-        let step = 30;
+        // The rows, a step each (so every j or k moves the slot a row):
+        // the working day, stretched to the slot.
+        let step = BOOKING_STEP;
         let first = (i64::from(self.settings.day_start) * 60).min(start / step * step);
         let last = (i64::from(self.settings.day_end) * 60).max(round_up(end, step));
         let rows = (first..last).step_by(step as usize).collect::<Vec<_>>();
         let room = usize::from(inner.height)
             .saturating_sub(lines.len() + 2)
             .max(1);
-        let slot_row = rows.iter().position(|&r| r + step > start).unwrap_or(0);
-        let skip = slot_row
-            .saturating_sub(room / 3)
-            .min(rows.len().saturating_sub(room));
+        // Scrolled only as far as keeps the slot on screen; at first, with
+        // a little of the day before it showing.
+        let slot_top = rows.iter().position(|&r| r + step > start).unwrap_or(0);
+        let slot_bottom = rows.iter().rposition(|&r| r < end).unwrap_or(slot_top);
+        let skip = match booker.scroll.get() {
+            usize::MAX => slot_top.saturating_sub(room / 3),
+            skip if slot_top < skip => slot_top,
+            skip if slot_bottom >= skip + room => (slot_bottom + 1).saturating_sub(room),
+            skip => skip,
+        }
+        .min(rows.len().saturating_sub(room));
+        booker.scroll.set(skip);
         let mut hits = Vec::new();
         let fill = inner_width.saturating_sub(4);
         for &row in rows.iter().skip(skip).take(room) {
@@ -361,7 +375,7 @@ impl App {
         };
         match dragging {
             false => booker.start = row.clamp(0, DAY_MINUTES - booker.minutes),
-            true => booker.minutes = (row + 30 - booker.start).max(BOOKING_STEP),
+            true => booker.minutes = (row + BOOKING_STEP - booker.start).max(BOOKING_STEP),
         }
     }
 }
