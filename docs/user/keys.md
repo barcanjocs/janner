@@ -1,6 +1,7 @@
 # Keys
 
 Press `?` in Janner to see these keys, or `/` to find an action by name.
+The mouse works too: see [Views](views.md#the-mouse).
 
 ## Time
 

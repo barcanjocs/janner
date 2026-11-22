@@ -30,6 +30,21 @@ Janner opens on the **Inbox**, with the list focused.
 Switching keeps the selected task selected when the new view lists it
 too.
 
+### The mouse
+
+- A click selects what's under it, in the sidebar, the list (a week's
+  day too) or the details, and focuses that pane.
+- A double click opens it: a sidebar entry's tasks, a task's edit box, a
+  field or note in the details.
+- The wheel moves through the sidebar or the list it's over, and scrolls
+  the details.
+- A click on the strip at the top opens the focus view while you work.
+
+The mouse does nothing while a box, the palette or the focus view is
+open. While Janner has the mouse, selecting text in the terminal needs a
+key held: `Option` in macOS's Terminal and iTerm2, `Shift` in most
+others.
+
 ## Today
 
 What's on now, in up to three groups:

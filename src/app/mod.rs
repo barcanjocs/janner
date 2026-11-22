@@ -10,7 +10,7 @@
 //! `projects` and `tasks` after each change, and `rebuild` lays them out
 //! as the sidebar and the current view's rows.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
@@ -31,6 +31,7 @@ mod draw;
 mod focus;
 mod help;
 mod modal;
+mod mouse;
 mod palette;
 mod picker;
 #[cfg(test)]
@@ -50,6 +51,10 @@ pub struct App {
     focus: Pane,
     /// The focus view (`f`) is up, over the rest.
     focus_view: bool,
+    /// Where the last frame put things, for the mouse.
+    hits: RefCell<mouse::Hits>,
+    /// The last click, to tell a double click.
+    last_click: Option<(Instant, mouse::Target)>,
     /// The details pane's selected item, an index into the task's
     /// `items`.
     detail_item: usize,
@@ -202,6 +207,8 @@ impl App {
             rating: None,
             focus: Pane::List,
             focus_view: false,
+            hits: RefCell::default(),
+            last_click: None,
             detail_item: 0,
             detail_scroll: Cell::new(0),
             detail_seen: Cell::new(None),

@@ -38,9 +38,16 @@ truth for state — this file plus `git log` is all that is needed to resume.
   2026-11-22), wrapped to up to 6 rows, its hints and errors at its
   foot; the frame sets the cursor, which stopped it flickering.
 - Not yet: a note is one line as it's typed (wrapped in the box and the
-  details); a multi-line editor could come later. No mouse, and the
-  pane widths are fixed (foldly's `<` `>` and dragging would carry over,
-  with `settings.conf`).
+  details); a multi-line editor could come later. The pane widths
+  are fixed (foldly's `<` `>` and dragging would carry over, with
+  `settings.conf`).
+- The mouse (asked for 2026-11-22, `app/mouse.rs`): `draw` records in
+  `App::hits` what's on each line of each pane, scrolling included, and
+  clicks and the wheel act on that. Click selects and focuses, a double
+  click (400 ms) opens, the wheel moves the selection (scrolls the
+  details), the strip opens the focus view. Capture is on from start;
+  the panic hook gives it back. List rows no longer wrap, so a line is a
+  row.
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating

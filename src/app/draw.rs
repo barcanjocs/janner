@@ -20,6 +20,7 @@ use crate::theme;
 use super::details::{self, Field, Item};
 use super::help::draw_help;
 use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
+use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Place, Row, View, place, week_start};
@@ -127,12 +128,17 @@ fn selected_style(focused: bool) -> Style {
 impl App {
     pub fn draw(&self, frame: &mut Frame) {
         let [strip, body, status] = chrome(frame.area());
+        *self.hits.borrow_mut() = Hits {
+            strip,
+            ..Hits::default()
+        };
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
         let (sidebar, list, details) = panes(body);
         self.draw_sidebar(frame, sidebar);
         let block = pane_block(self.list_title(), self.focus == Pane::List);
         let inner = block.inner(list);
         frame.render_widget(block, list);
+        self.hits.borrow_mut().list = inner;
         match self.view {
             View::Week => self.draw_week(frame, inner),
             _ => self.draw_list(frame, inner),
@@ -309,10 +315,13 @@ impl App {
         let width = usize::from(inner.width);
         let mut lines = Vec::new();
         // A gap after the Inbox and before Projects.
-        for entry in &self.sidebar {
+        let mut entries = Vec::new();
+        for (index, entry) in self.sidebar.iter().enumerate() {
             if matches!(entry.view, View::Today | View::Projects) {
                 lines.push(Line::default());
+                entries.push(None);
             }
+            entries.push(Some(index));
             let (indent, style) = match entry.view {
                 View::Project(Some(_)) => ("  ", Style::new()),
                 _ => ("", theme::HEADING),
@@ -341,6 +350,10 @@ impl App {
         let gap = usize::from(index >= 1) + usize::from(index >= View::FIXED.len() - 1);
         let height = usize::from(inner.height).max(1);
         let first = (self.sidebar_index() + gap).saturating_sub(height - 1);
+        let mut hits = self.hits.borrow_mut();
+        hits.sidebar = inner;
+        hits.sidebar_rows = entries.into_iter().skip(first).collect();
+        drop(hits);
         frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
     }
 
@@ -357,6 +370,9 @@ impl App {
                 false => line,
             });
         }
+        // A line a row, so the mouse finds them; only the hint below them
+        // wraps.
+        self.hits.borrow_mut().list_rows = (first..self.rows.len()).map(Some).collect();
         if self.tasks.is_empty() {
             lines.push(Line::from(Span::styled(
                 "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
@@ -367,6 +383,8 @@ impl App {
                 "Nothing to do here. a adds a task; . shows done ones.",
                 theme::NONE,
             )));
+        } else {
+            return frame.render_widget(Paragraph::new(lines), area);
         }
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
     }
@@ -410,6 +428,10 @@ impl App {
         }
         let first = first.min(rows.len().saturating_sub(height));
         self.detail_scroll.set(first);
+        let mut hits = self.hits.borrow_mut();
+        hits.details = inner;
+        hits.detail_rows = rows.iter().skip(first).map(|(_, item)| *item).collect();
+        drop(hits);
         let lines = rows
             .into_iter()
             .map(|(line, item)| match item.is_some() && item == selected {
@@ -872,6 +894,8 @@ impl App {
                     }
                 })
                 .collect::<Vec<_>>();
+            let rows = (first..column.len()).map(Some).collect();
+            self.hits.borrow_mut().week.push((*area, rows));
             frame.render_widget(Paragraph::new(lines), *area);
         }
     }

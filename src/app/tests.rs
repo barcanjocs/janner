@@ -10,7 +10,7 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::details::Item;
 use super::views::week_start;
@@ -1137,4 +1137,107 @@ fn the_focus_view_shows_every_rating_choice() {
             );
         }
     }
+}
+
+/// A left click at (`x`, `y`) on a 120×30 screen, drawn first so the
+/// click finds what's there.
+fn click(t: &mut TestApp, x: u16, y: u16, at: Instant) {
+    t.screen_at(120, 30);
+    let mouse = crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    };
+    t.app.handle_mouse(mouse, at);
+}
+
+fn wheel(t: &mut TestApp, x: u16, y: u16, down: bool) {
+    t.screen_at(120, 30);
+    let kind = match down {
+        true => crossterm::event::MouseEventKind::ScrollDown,
+        false => crossterm::event::MouseEventKind::ScrollUp,
+    };
+    let mouse = crossterm::event::MouseEvent {
+        kind,
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    };
+    t.app.handle_mouse(mouse, Instant::now());
+}
+
+/// Where `text` first shows on a 120×30 screen, as (x, y).
+fn find(t: &TestApp, text: &str) -> (u16, u16) {
+    let screen = t.screen_at(120, 30);
+    for (y, line) in screen.lines().enumerate() {
+        if let Some(at) = line.find(text) {
+            return (line[..at].chars().count() as u16, y as u16);
+        }
+    }
+    panic!("no {text:?} in\n{screen}");
+}
+
+#[test]
+fn a_click_selects_and_a_double_click_opens() {
+    let mut t = TestApp::new();
+    t.add("first").add("second p:home").keys("1");
+    let now = Instant::now();
+    // The sidebar: a click shows its entry, focused.
+    let (x, y) = find(&t, "home");
+    click(&mut t, x, y, now);
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    assert_eq!(t.app.view_name(t.app.view), "home");
+    // The list: a click selects the row; twice quickly, it opens.
+    t.keys("1");
+    let (x, y) = find(&t, "[ ] first");
+    click(&mut t, x, y, now);
+    assert_eq!(t.app.focus, Pane::List);
+    assert_eq!(t.app.selected_task().unwrap().title, "first");
+    click(&mut t, x, y, now + Duration::from_millis(200));
+    assert_eq!(t.app.input.as_ref().unwrap().text, "first");
+    // While the box is open, the mouse does nothing.
+    click(&mut t, 2, 2, now + Duration::from_secs(1));
+    assert!(t.app.input.is_some());
+    t.key(KeyCode::Esc);
+    // Slow clicks are two clicks.
+    click(&mut t, x, y, now + Duration::from_secs(2));
+    click(&mut t, x, y, now + Duration::from_secs(3));
+    assert!(t.app.input.is_none());
+
+    // The details: a click picks a field, a double click edits it.
+    let (x, y) = find(&t, "est ");
+    click(&mut t, x, y, now + Duration::from_secs(4));
+    assert_eq!(t.app.focus, Pane::Details);
+    assert_eq!(t.app.selected_item(), Some(Item::Field(Field::Estimate)));
+    click(&mut t, x, y, now + Duration::from_millis(4100));
+    assert_eq!(t.app.input.as_ref().unwrap().purpose.title(), "Estimate");
+}
+
+#[test]
+fn the_wheel_moves_through_what_its_over() {
+    let mut t = TestApp::new();
+    t.add("a").add("b").add("c");
+    let (x, y) = find(&t, "[ ] a");
+    t.select("[ ] a");
+    wheel(&mut t, x, y, true);
+    assert_eq!(t.app.selected_task().unwrap().title, "b");
+    wheel(&mut t, x, y, false);
+    assert_eq!(t.app.selected_task().unwrap().title, "a");
+    // Over the sidebar, it moves through the entries (focus stays).
+    let (x, y) = find(&t, "Upcoming");
+    wheel(&mut t, x, y, true);
+    assert_eq!(t.app.focus, Pane::List);
+    assert_eq!(t.app.view, View::Projects);
+}
+
+#[test]
+fn clicking_the_strip_opens_the_focus_view() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a");
+    click(&mut t, 3, 0, Instant::now());
+    assert!(!t.app.focus_view);
+    t.keys("w");
+    click(&mut t, 3, 0, Instant::now());
+    assert!(t.app.focus_view);
 }

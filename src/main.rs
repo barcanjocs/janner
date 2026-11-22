@@ -10,6 +10,7 @@ mod theme;
 
 use std::io::{self, IsTerminal};
 
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use crossterm::{cursor::Show, event, event::Event, execute};
 use ratatui::DefaultTerminal;
@@ -66,8 +67,9 @@ fn main() {
 
     // try_init() enters raw mode and the alternate screen, and installs a
     // panic hook that restores the terminal; ours chains onto it to also
-    // show the cursor (hidden outside input lines). restore() covers every
-    // other exit path, so an error never leaves the shell in raw mode.
+    // show the cursor (hidden outside input lines) and give the mouse back,
+    // which ratatui's doesn't know it took. restore() covers every other
+    // exit path, so an error never leaves the shell in raw mode.
     let mut terminal = match ratatui::try_init() {
         Ok(terminal) => terminal,
         Err(e) => {
@@ -75,14 +77,20 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if let Err(e) = execute!(io::stdout(), EnableMouseCapture) {
+        ratatui::restore();
+        eprintln!("janner: could not set up the mouse: {e}");
+        std::process::exit(1);
+    }
     let restore_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), Show);
+        let _ = execute!(io::stdout(), Show, DisableMouseCapture);
         restore_hook(info);
     }));
 
     let mut app = app::App::new(db);
     let result = run(&mut terminal, &mut app);
+    let _ = execute!(io::stdout(), DisableMouseCapture);
     let _ = terminal.show_cursor();
     ratatui::restore();
 
@@ -107,11 +115,12 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         terminal.draw(|frame| app.draw(frame))?;
         execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
 
-        if event::poll(std::time::Duration::from_millis(100))?
-            && let Event::Key(key) = event::read()?
-            && app.handle_key(key)
-        {
-            return Ok(());
+        if event::poll(std::time::Duration::from_millis(100))? {
+            match event::read()? {
+                Event::Key(key) if app.handle_key(key) => return Ok(()),
+                Event::Mouse(mouse) => app.handle_mouse(mouse, std::time::Instant::now()),
+                _ => {}
+            }
         }
     }
 }
