@@ -26,12 +26,12 @@ See [Tracking time](time.md).
 | `A` | Add a subtask to the selected task |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
-| `t` / `T` | Schedule it for today / tomorrow; again for no day |
+| `t` / `T` | Book it for today / tomorrow; again takes that day off |
 | `p` | Move it to a project (or a new one, or the Inbox) |
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |
 | `d` | Delete the selected task (and its subtasks) or project (keeping its tasks) |
-| `z` | Archive or unarchive the selected project |
+| `z` | Archive or unarchive the selected project; on a missed task, let it go |
 | `u` | Undo the last change |
 
 See [Tasks and projects](tasks.md).

@@ -53,6 +53,25 @@ fn date(text: &str) -> NaiveDate {
     text.parse().unwrap()
 }
 
+/// A booking on `day`, with no time and the default length.
+fn on(day: &str) -> Slot {
+    Slot {
+        day: date(day),
+        start: None,
+        minutes: crate::task::BOOKING_DEFAULT,
+    }
+}
+
+/// The days task `id` is booked on.
+fn booked(tmp: &TmpDb, id: i64) -> Vec<NaiveDate> {
+    let bookings = tmp.db.bookings().unwrap();
+    bookings
+        .iter()
+        .filter(|b| b.task_id == id)
+        .map(|b| b.day)
+        .collect()
+}
+
 fn draft(title: &str) -> Draft {
     Draft {
         title: title.to_string(),
@@ -121,7 +140,7 @@ fn a_new_task_is_todo_with_what_the_draft_says() {
     let id = tmp.add(Draft {
         title: "  write notes ".to_string(),
         due: Some(date("2026-11-27")),
-        scheduled: Some(date("2026-11-23")),
+        bookings: vec![on("2026-11-23")],
         estimate_minutes: Some(90),
         ..Draft::default()
     });
@@ -129,7 +148,7 @@ fn a_new_task_is_todo_with_what_the_draft_says() {
     assert_eq!(task.title, "write notes");
     assert_eq!(task.status, Status::Todo);
     assert_eq!(task.due, Some(date("2026-11-27")));
-    assert_eq!(task.scheduled, Some(date("2026-11-23")));
+    assert_eq!(booked(&tmp, id), [date("2026-11-23")]);
     assert_eq!(task.estimate_minutes, Some(90));
     assert_eq!(task.done_at, None);
 
@@ -311,18 +330,18 @@ fn a_repeating_task_without_a_day_is_scheduled() {
         repeat: Repeat::parse("week"),
         ..draft("plan the week")
     });
-    assert_eq!(tmp.task(weekly).scheduled, Some(today()));
+    assert_eq!(booked(&tmp, weekly), [today()]);
     let mondays = tmp.add(Draft {
         repeat: Repeat::parse("mon"),
         ..draft("standup")
     });
-    assert_eq!(tmp.task(mondays).scheduled, Some(date("2026-11-23")));
+    assert_eq!(booked(&tmp, mondays), [date("2026-11-23")]);
     let due = tmp.add(Draft {
         due: Some(date("2026-11-30")),
         repeat: Repeat::parse("month"),
         ..draft("invoice")
     });
-    assert_eq!(tmp.task(due).scheduled, None);
+    assert!(booked(&tmp, due).is_empty());
 }
 
 #[test]
@@ -330,7 +349,7 @@ fn finishing_a_repeating_task_makes_the_next_one() {
     let mut tmp = TmpDb::new();
     let id = tmp.add(Draft {
         project: Some("home".to_string()),
-        scheduled: Some(date("2026-11-16")),
+        bookings: vec![on("2026-11-16")],
         due: Some(date("2026-11-18")),
         estimate_minutes: Some(30),
         repeat: Repeat::parse("week"),
@@ -357,7 +376,7 @@ fn finishing_a_repeating_task_makes_the_next_one() {
     assert_eq!(next.project_id, done.project_id);
     assert_eq!(next.estimate_minutes, Some(30));
     assert_eq!(next.repeat, Repeat::parse("week"));
-    assert_eq!(next.scheduled, Some(date("2026-11-23")));
+    assert_eq!(booked(&tmp, next.id), [date("2026-11-23")]);
     assert_eq!(next.due, Some(date("2026-11-25")));
     let copy = tasks.iter().find(|t| t.parent_id == Some(next.id)).unwrap();
     assert_eq!(copy.title, "check the calendar");
@@ -379,7 +398,7 @@ fn dropping_a_repeating_task_skips_one() {
     tmp.db.set_status(id, Status::Dropped, today()).unwrap();
     let next = tmp.db.tasks().unwrap().pop().unwrap();
     assert_ne!(next.id, id);
-    assert_eq!(next.scheduled, Some(date("2026-11-23")));
+    assert_eq!(booked(&tmp, next.id), [date("2026-11-23")]);
 }
 
 #[test]
@@ -690,4 +709,75 @@ fn absorbed_changes_undo_as_one() {
     tmp.db.undo(&change).unwrap();
     assert!(tmp.db.tasks().unwrap().is_empty());
     assert!(tmp.db.sessions().unwrap().is_empty());
+}
+
+#[test]
+fn editing_replaces_bookings_from_today_and_keeps_the_past() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        bookings: vec![on("2026-11-20"), on("2026-11-23")],
+        ..draft("review")
+    });
+    let change = tmp
+        .db
+        .edit_task(
+            id,
+            &Draft {
+                bookings: vec![on("2026-11-25")],
+                ..draft("review")
+            },
+            today(),
+        )
+        .unwrap();
+    assert_eq!(booked(&tmp, id), [date("2026-11-20"), date("2026-11-25")]);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(booked(&tmp, id), [date("2026-11-20"), date("2026-11-23")]);
+    // The same bookings again are no change.
+    let change = tmp
+        .db
+        .set_bookings(id, &[on("2026-11-23")], today())
+        .unwrap();
+    assert!(change.is_empty());
+}
+
+#[test]
+fn a_day_toggles_and_lengths_go_in_steps() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    let (booked_now, _) = tmp.db.toggle_day(id, today()).unwrap();
+    assert!(booked_now);
+    let (booked_now, change) = tmp.db.toggle_day(id, today()).unwrap();
+    assert!(!booked_now);
+    assert!(booked(&tmp, id).is_empty());
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(booked(&tmp, id), [today()]);
+    // The db holds the steps too.
+    let odd = Slot {
+        minutes: 20,
+        ..on("2026-11-23")
+    };
+    assert!(tmp.db.set_bookings(id, &[odd], today()).is_err());
+}
+
+#[test]
+fn a_deleted_tasks_bookings_come_back_with_undo() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        bookings: vec![on("2026-11-23")],
+        ..draft("a")
+    });
+    let change = tmp.db.delete_task(id).unwrap();
+    assert!(tmp.db.bookings().unwrap().is_empty());
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(booked(&tmp, id), [date("2026-11-23")]);
+}
+
+#[test]
+fn a_due_time_needs_a_day() {
+    let mut tmp = TmpDb::new();
+    let timed = Draft {
+        due_time: crate::quick_add::parse_time("17:00"),
+        ..draft("a")
+    };
+    assert!(tmp.db.add_task(&timed, None, today()).is_err());
 }

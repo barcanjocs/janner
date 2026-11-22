@@ -1,6 +1,6 @@
 //! Tasks and projects as the app sees them (see DEVELOPMENT.md, *Tasks*).
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 
 use crate::repeat::Repeat;
 
@@ -55,9 +55,9 @@ pub struct Task {
     /// Set on subtasks, which have no subtasks of their own.
     pub parent_id: Option<i64>,
     pub status: Status,
+    /// The latest it must be done by: a day, and maybe a time on it.
     pub due: Option<NaiveDate>,
-    /// The day you mean to do it.
-    pub scheduled: Option<NaiveDate>,
+    pub due_time: Option<NaiveTime>,
     pub estimate_minutes: Option<i64>,
     pub repeat: Option<Repeat>,
     pub created_at: DateTime<Utc>,
@@ -70,6 +70,52 @@ pub struct Task {
     /// What kind of work it is (`@writing`), copied onto each session on
     /// it; else its parent's, else its project's.
     pub activity: Option<String>,
+}
+
+/// Time booked to work on a task: a day, maybe a start time, and how
+/// long. A task can have any number; it's done when it's done, not when
+/// its bookings are used (see DEVELOPMENT.md, *Bookings*).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Booking {
+    pub id: i64,
+    pub task_id: i64,
+    pub day: NaiveDate,
+    pub start: Option<NaiveTime>,
+    /// A multiple of `BOOKING_STEP`, at least `BOOKING_STEP`.
+    pub minutes: i64,
+    /// Missed, and let go of rather than booked again.
+    pub dismissed: bool,
+}
+
+/// A booking's length unless it says, and the step lengths go in (which
+/// is also the shortest).
+pub const BOOKING_DEFAULT: i64 = 30;
+pub const BOOKING_STEP: i64 = 15;
+
+/// A booking as quick add writes it, before it's stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub day: NaiveDate,
+    pub start: Option<NaiveTime>,
+    pub minutes: i64,
+}
+
+impl Slot {
+    /// The slot's start and end, when it has a start.
+    pub fn span(self) -> Option<(NaiveTime, NaiveTime)> {
+        let start = self.start?;
+        Some((start, start + chrono::TimeDelta::minutes(self.minutes)))
+    }
+}
+
+impl Booking {
+    pub fn slot(&self) -> Slot {
+        Slot {
+            day: self.day,
+            start: self.start,
+            minutes: self.minutes,
+        }
+    }
 }
 
 /// A note on a task, one of many, each kept with when it was written.
@@ -88,7 +134,10 @@ pub struct Draft {
     /// A project's name, created if there's none by that name.
     pub project: Option<String>,
     pub due: Option<NaiveDate>,
-    pub scheduled: Option<NaiveDate>,
+    pub due_time: Option<NaiveTime>,
+    /// Its bookings from today on (`on:`): they replace the ones it had
+    /// from today; earlier ones are history and stay.
+    pub bookings: Vec<Slot>,
     pub estimate_minutes: Option<i64>,
     pub repeat: Option<Repeat>,
     pub activity: Option<String>,

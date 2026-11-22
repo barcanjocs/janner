@@ -8,9 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{Datelike, Days, Months, NaiveDate, TimeDelta};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta};
 
-use crate::task::{Status, Task};
+use crate::task::{Booking, Status, Task};
 
 use super::App;
 
@@ -78,36 +78,27 @@ pub(super) enum Heading {
     Project(Option<i64>),
     /// Tasks being done that have no day (Today).
     Doing,
-    /// Open tasks whose day has passed (Today).
+    /// Open tasks whose due date has passed (Today).
     Overdue,
+    /// Open tasks booked on a day that passed with no work on them, and
+    /// not booked again (Today).
+    Missed,
+    /// Open tasks with a due date and less booked from today than they
+    /// still need (Today).
+    NeedsBooking,
     Day(NaiveDate),
 }
 
-/// Where Today and Upcoming put a top-level task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Place {
-    Overdue,
-    Day(NaiveDate),
-    Undated,
-}
-
-/// Overdue when it's open and its due date or scheduled day has passed;
-/// otherwise on the earlier of the two (a task due before the day you
-/// meant to do it shows on the day it's due).
-pub(super) fn place(task: &Task, today: NaiveDate) -> Place {
-    let passed = |day: Option<NaiveDate>| day.is_some_and(|d| d < today);
-    if !task.status.is_closed() && (passed(task.due) || passed(task.scheduled)) {
-        return Place::Overdue;
-    }
-    match first_day(task) {
-        Some(day) => Place::Day(day),
-        None => Place::Undated,
-    }
-}
-
-/// The earlier of a task's scheduled day and due date.
-pub(super) fn first_day(task: &Task) -> Option<NaiveDate> {
-    [task.scheduled, task.due].into_iter().flatten().min()
+/// Overdue: open, and its due date (and time, if it has one) has passed.
+pub(super) fn overdue(task: &Task, now: NaiveDateTime) -> bool {
+    let Some(day) = task.due else {
+        return false;
+    };
+    let passed = match task.due_time {
+        Some(time) => day.and_time(time) < now,
+        None => day < now.date(),
+    };
+    !task.status.is_closed() && passed
 }
 
 /// How many days after today Upcoming always shows, empty or not, so
@@ -137,6 +128,84 @@ pub(super) fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
 }
 
 impl App {
+    /// `task`'s bookings, by day and time.
+    pub(super) fn bookings_of(&self, id: i64) -> impl Iterator<Item = &Booking> {
+        self.bookings.iter().filter(move |b| b.task_id == id)
+    }
+
+    /// The days `task` shows on in the calendars: each day it's booked,
+    /// and its due day.
+    pub(super) fn days_of(&self, task: &Task) -> BTreeSet<NaiveDate> {
+        self.bookings_of(task.id)
+            .map(|b| b.day)
+            .chain(task.due)
+            .collect()
+    }
+
+    /// The soonest day it's coming up on: its first booking from today, or
+    /// its due date, whichever is earlier; else its last booking.
+    pub(super) fn soonest(&self, task: &Task) -> Option<NaiveDate> {
+        let next = self
+            .bookings_of(task.id)
+            .map(|b| b.day)
+            .find(|d| *d >= self.today);
+        [next, task.due]
+            .into_iter()
+            .flatten()
+            .min()
+            .or_else(|| self.bookings_of(task.id).map(|b| b.day).last())
+    }
+
+    /// Time on task `id` (and its subtasks) on `day`.
+    pub(super) fn worked_on(&self, id: i64, day: NaiveDate) -> TimeDelta {
+        let on_it = |task_id: i64| {
+            task_id == id || self.task(task_id).is_some_and(|t| t.parent_id == Some(id))
+        };
+        self.sessions
+            .iter()
+            .filter(|s| s.task_id.is_some_and(on_it))
+            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
+            .map(|s| s.duration(chrono::Utc::now()))
+            .sum()
+    }
+
+    /// The bookings `task` missed: on a day before today, with no work on
+    /// it that day, not let go of; none once it's booked again from today
+    /// or it's closed.
+    pub(super) fn missed(&self, task: &Task) -> Vec<&Booking> {
+        let rebooked = self.bookings_of(task.id).any(|b| b.day >= self.today);
+        if task.status.is_closed() || rebooked {
+            return Vec::new();
+        }
+        self.bookings_of(task.id)
+            .filter(|b| b.day < self.today && !b.dismissed)
+            .filter(|b| self.worked_on(task.id, b.day).is_zero())
+            .collect()
+    }
+
+    /// How much more `task` needs booked: with a due date, and open, what
+    /// its estimate still lacks after the work so far and its bookings
+    /// from today (or, with no estimate, a booking at all). `None` when
+    /// it's covered.
+    pub(super) fn to_book(&self, task: &Task) -> Option<i64> {
+        if task.due.is_none() || task.status.is_closed() {
+            return None;
+        }
+        let booked: i64 = self
+            .bookings_of(task.id)
+            .filter(|b| b.day >= self.today)
+            .map(|b| b.minutes)
+            .sum();
+        match task.estimate_minutes {
+            Some(estimate) => {
+                let spent = self.spent(task.id, chrono::Utc::now()).num_minutes();
+                let lacking = estimate - spent - booked;
+                (lacking > 0).then_some(lacking)
+            }
+            None => (booked == 0).then_some(0),
+        }
+    }
+
     /// Whether the views show `task`: open ones always, closed ones with
     /// `.`.
     pub(super) fn shown(&self, task: &Task) -> bool {
@@ -164,7 +233,7 @@ impl App {
                 Status::Done => 2,
                 Status::Dropped => 3,
             };
-            let soonest = first_day(t);
+            let soonest = self.soonest(t);
             (rank, soonest.is_none(), soonest, t.id)
         });
         top
@@ -237,38 +306,80 @@ impl App {
             .count()
     }
 
-    /// The rows of a list view (none for the week, which has columns).
+    /// The tasks on `day` among `top`: booked or due then. Those with a
+    /// time first, by it, then the rest as they come.
+    pub(super) fn on_day<'a>(&self, top: &[&'a Task], day: NaiveDate) -> Vec<&'a Task> {
+        let mut tasks = top
+            .iter()
+            .copied()
+            .filter(|t| self.days_of(t).contains(&day))
+            .collect::<Vec<_>>();
+        tasks.sort_by_key(|t| {
+            let start = self
+                .bookings_of(t.id)
+                .filter(|b| b.day == day)
+                .filter_map(|b| b.start)
+                .min()
+                .or(t.due_time.filter(|_| t.due == Some(day)));
+            (start.is_none(), start)
+        });
+        tasks
+    }
+
+    /// The rows of a list view (none for the calendars, which have
+    /// columns).
     pub(super) fn build_rows(&self, view: View) -> Vec<Row> {
         let top = self.top_tasks();
         let today = self.today;
-        let on = |day: NaiveDate| {
-            top.iter()
-                .copied()
-                .filter(|t| place(t, today) == Place::Day(day))
-                .collect::<Vec<_>>()
-        };
+        let now = Local::now().naive_local();
+        let on = |day: NaiveDate| self.on_day(&top, day);
         let mut rows = Vec::new();
         match view {
             View::Today => {
+                // Being done, with no day ahead to show on.
                 let doing = top
                     .iter()
                     .copied()
-                    .filter(|t| t.status == Status::Doing && place(t, today) == Place::Undated)
+                    .filter(|t| {
+                        t.status == Status::Doing && self.soonest(t).is_none_or(|d| d < today)
+                    })
+                    .filter(|t| !overdue(t, now))
                     .collect::<Vec<_>>();
                 if !doing.is_empty() {
                     self.push_group(&mut rows, Heading::Doing, doing);
                 }
-                let mut overdue = top
+                let mut late = top
                     .iter()
                     .copied()
-                    .filter(|t| place(t, today) == Place::Overdue)
+                    .filter(|t| overdue(t, now))
                     .collect::<Vec<_>>();
                 // Longest overdue first (stable: ties keep the list order).
-                overdue.sort_by_key(|t| first_day(t));
-                if !overdue.is_empty() {
-                    self.push_group(&mut rows, Heading::Overdue, overdue);
+                late.sort_by_key(|t| t.due);
+                if !late.is_empty() {
+                    self.push_group(&mut rows, Heading::Overdue, late);
                 }
-                self.push_group(&mut rows, Heading::Day(today), on(today));
+                let missed = top
+                    .iter()
+                    .copied()
+                    .filter(|t| !self.missed(t).is_empty())
+                    .collect::<Vec<_>>();
+                if !missed.is_empty() {
+                    self.push_group(&mut rows, Heading::Missed, missed);
+                }
+                let today_tasks = on(today)
+                    .into_iter()
+                    .filter(|t| !overdue(t, now))
+                    .collect::<Vec<_>>();
+                self.push_group(&mut rows, Heading::Day(today), today_tasks);
+                // Overdue ones are flagged already.
+                let unbooked = top
+                    .iter()
+                    .copied()
+                    .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
+                    .collect::<Vec<_>>();
+                if !unbooked.is_empty() {
+                    self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
+                }
             }
             View::Upcoming => {
                 let last_always = today + Days::new(UPCOMING_DAYS);
@@ -278,10 +389,8 @@ impl App {
                 }
                 let later = top
                     .iter()
-                    .filter_map(|t| match place(t, today) {
-                        Place::Day(day) if day > last_always => Some(day),
-                        _ => None,
-                    })
+                    .flat_map(|t| self.days_of(t))
+                    .filter(|day| *day > last_always)
                     .collect::<BTreeSet<_>>();
                 for day in later {
                     self.push_group(&mut rows, Heading::Day(day), on(day));
@@ -350,8 +459,7 @@ impl App {
             .map(|n| {
                 let day = start + Days::new(n);
                 let mut column = Vec::new();
-                let tasks = top.iter().copied().filter(|t| first_day(t) == Some(day));
-                self.push_group(&mut column, Heading::Day(day), tasks);
+                self.push_group(&mut column, Heading::Day(day), self.on_day(&top, day));
                 column
             })
             .collect()
@@ -360,7 +468,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use chrono::{NaiveTime, Utc};
 
     use super::*;
 
@@ -368,7 +476,7 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn task(scheduled: Option<&str>, due: Option<&str>, status: Status) -> Task {
+    fn task(due: Option<&str>, due_time: Option<&str>, status: Status) -> Task {
         Task {
             id: 1,
             title: "t".to_string(),
@@ -376,7 +484,7 @@ mod tests {
             parent_id: None,
             status,
             due: due.map(date),
-            scheduled: scheduled.map(date),
+            due_time: due_time.map(|t| NaiveTime::parse_from_str(t, "%H:%M").unwrap()),
             estimate_minutes: None,
             repeat: None,
             created_at: Utc::now(),
@@ -387,26 +495,17 @@ mod tests {
     }
 
     #[test]
-    fn where_a_task_goes() {
-        let today = date("2026-11-22");
-        let open = |s, d| place(&task(s, d, Status::Todo), today);
-        assert_eq!(open(None, None), Place::Undated);
-        assert_eq!(open(Some("2026-11-22"), None), Place::Day(today));
-        assert_eq!(
-            open(Some("2026-11-25"), None),
-            Place::Day(date("2026-11-25"))
-        );
-        // Due before the day you meant to do it: on the day it's due.
-        assert_eq!(
-            open(Some("2026-11-25"), Some("2026-11-23")),
-            Place::Day(date("2026-11-23"))
-        );
-        // A passed day, scheduled or due, is overdue.
-        assert_eq!(open(Some("2026-11-21"), None), Place::Overdue);
-        assert_eq!(open(Some("2026-11-24"), Some("2026-11-20")), Place::Overdue);
+    fn only_a_due_date_makes_a_task_overdue() {
+        let now = date("2026-11-22").and_hms_opt(15, 0, 0).unwrap();
+        let open = |d, t| overdue(&task(d, t, Status::Todo), now);
+        assert!(!open(None, None));
+        assert!(open(Some("2026-11-21"), None));
+        // Due today: not until the day's over, or its time has passed.
+        assert!(!open(Some("2026-11-22"), None));
+        assert!(open(Some("2026-11-22"), Some("14:00")));
+        assert!(!open(Some("2026-11-22"), Some("17:00")));
         // A closed task is never overdue.
-        let done = task(Some("2026-11-21"), None, Status::Done);
-        assert_eq!(place(&done, today), Place::Day(date("2026-11-21")));
+        assert!(!overdue(&task(Some("2026-11-21"), None, Status::Done), now));
     }
 
     #[test]

@@ -30,8 +30,10 @@ truth for state — this file plus `git log` is all that is needed to resume.
   decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
-- Next: backlog 6 (looking back): Jiary's week and month views and
-  rewind over Janner's sessions, with interruptions per period.
+- Next: a view of how the day is actually going (the maintainer's, to
+  plan: sessions against the day's bookings as it happens). Then
+  backlog 6 (looking back): Jiary's week and month views and rewind over
+  Janner's sessions, with interruptions per period.
 - Not yet in item 5: a Today view of the day's sessions in order (the
   details pane only shows a task's own).
 - Typing happens in a box in the top half of the screen (asked for
@@ -159,13 +161,39 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   Jiary's question after time away from the keyboard. Any of them can be
   copied over later.
 
+### Bookings
+
+Decided with the maintainer 2026-11-22. A task has one due date, the
+latest it must be done by, and any number of bookings: time set aside
+to work on it, as a task may take several sittings before it's done.
+
+- `bookings(id, task_id, day, start, minutes, dismissed)`: a day, an
+  optional start time, a length in 15-minute steps (30 by default, 15
+  at least; the db checks it). They go with their task (cascade, undone
+  with it).
+- Booked with quick add's `on:` (repeatable: `on:mon 14:00 45m`), `t` /
+  `T` (today, tomorrow; again takes it off), or the details' *on* field
+  (comma-separated). Editing replaces the bookings from today on; the
+  past ones are history and stay.
+- How a passed booking went, by the work on the task (and its subtasks)
+  that whole day, not only in the slot: **met** (at least as long),
+  **short** (some), **missed** (none). Today's *Missed* lists tasks with
+  missed bookings until they're booked again from today or let go
+  (`z`, `dismissed`). *Needs booking* lists open tasks with a due date
+  and less booked from today than their estimate still lacks (or
+  nothing booked, with no estimate).
+- Seen at a glance: Today's *Booked* section (a bar of the working day
+  and each timed slot), and a bar and total under each day of the Week.
+  The working day is `day_start`–`day_end` in `settings.conf` (8–20).
+- Next, asked for: a view of how the day is actually going (sessions
+  against bookings, as it happens).
+
 ### Tasks
 
 - Fields: title, project, parent (for subtasks), status (todo,
-  doing, done, dropped), due date, scheduled day (when you mean to do it,
-  separate from when it's due), estimate (minutes), repeat rule, created
-  and done times. No priorities at first: the scheduled day does most of
-  their job.
+  doing, done, dropped), due date (and an optional due time), estimate
+  (minutes), repeat rule, created and done times; and its bookings (see
+  *Bookings*). No priorities at first: bookings do most of their job.
 - **Projects are a table** (decided 2026-11-22): `projects(id, name,
   notes, created_at, archived_at)`, names unique ignoring case. A rename
   is one row, so every task follows it; archiving hides a project and its
@@ -180,14 +208,14 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 - **Repeating tasks** (decided 2026-11-22): a `repeat` rule, written in
   quick add as `every:` with `day`, `weekday` (Mon–Fri), `week`, `month`,
   `year`, weekdays (`mon,thu`), or a count (`2d`, `3w`, `6m`). A repeating
-  task needs a day: without `on:` or `due:` it's scheduled for the rule's
+  task needs a day: without `on:` or `due:` it's booked for the rule's
   first day from today. Marking it done or dropped (dropping skips an
   occurrence) creates the next one in the same transaction: the same
   title, project, estimate and rule (not its notes, which are the
   history of the one done), with its subtasks reset to
-  todo; scheduled moves to the rule's next day after the old one that is
-  also after today (so a late finish doesn't pile up past occurrences);
-  due keeps its distance from scheduled. The finished one keeps its id
+  todo; its due date and bookings move by the same shift, to the rule's
+  next day after the earliest of them that is also after today (so a
+  late finish doesn't pile up past occurrences). The finished one keeps its id
   and loses its rule, so reopening it doesn't fork the series. Each
   occurrence is its own task; `series_id`, the first
   occurrence's id, ties them together (set on the first when the second
@@ -234,8 +262,9 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   alone on the input line, empty clears it; a field is saved through
   `edit_task` with the rest of the task as it was. They can't be
   focused while hidden (`draw` records whether they were shown).
-- The date views place a top-level task on the earlier of its scheduled
-  day and due date (`views::place`); subtasks show under their task.
+- The date views show a top-level task on each day it's booked and on
+  its due day (`App::days_of`); subtasks show under their task. Only the
+  due date makes a task overdue (`views::overdue`).
 - The running session, once there is time tracking, in a strip above
   the panes, as on Jiary's main screen.
 - Jiary's look and keys where they fit: the theme, the `/` palette,
@@ -319,7 +348,7 @@ Each item should be startable from its scope note alone.
       for `jsync` (see *Syncing between machines*).
 - [x] **2. Tasks and projects in the db.** `projects(id, name, notes,
       created_at, archived_at)` and `tasks(id, title, project_id,
-      parent_id, status, due, scheduled, estimate_minutes, repeat,
+      parent_id, status, due, due_time, estimate_minutes, repeat,
       created_at, done_at, series_id)` as migration step 1 (see *Growing the schema*;
       `id INTEGER PRIMARY KEY AUTOINCREMENT`, so ids are never reused).
       Add, edit, change status (with repeats rolling forward), delete;

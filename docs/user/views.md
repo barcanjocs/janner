@@ -56,14 +56,24 @@ others.
 
 ## Today
 
-What's on now, in up to three groups:
+What's on now, in up to five groups:
 
-- **Doing**: tasks you've worked on (`w`) and not finished, that have no day.
-- **Overdue**: open tasks whose scheduled day or due date has passed,
-  the longest overdue first.
-- **Today**: tasks scheduled or due today.
+- **Doing**: tasks you've worked on (`w`) and not finished, with no day
+  ahead.
+- **Overdue**: open tasks whose due date (and time) has passed, the
+  longest overdue first.
+- **Missed**: tasks booked on a day that passed with no work on them,
+  not booked again (`t` books today, `z` lets it go).
+- **Today**: tasks booked or due today, those with a time first, in
+  order, each with its slot (`14:00–16:00`).
+- **Needs booking**: tasks with a due date and less booked than they
+  still need (`2h to book`).
+
+Under them, **Booked**: the day's booked time, a bar of the working day
+filled where it's taken, and each timed booking in order.
 
 Each task shows its project after its title. `a` adds a task for today.
+See [Bookings](tasks.md#bookings).
 
 ## Upcoming
 
@@ -80,8 +90,10 @@ accent. It opens on this week, on the selected task's day (or today's).
 - `]` and `[` go to the next and previous week.
 - `a` adds a task for the selected day.
 
-Unlike Today, a task stays on its day in the week after the day passes;
-its mark turns red.
+Unlike Today, a task stays on its days in the week after they pass; past
+its due date, its mark turns red. Under each day, its booked time: a bar
+of the working day (08:00 to 20:00 unless `settings.conf` says) filled
+where it's taken, and the total.
 
 ## Month
 
@@ -113,8 +125,8 @@ Going through it is a key or two a task:
 - `p` moves the selected task to a project: type part of its name (`hm`
   finds *home*), `↑` `↓` to pick, `Enter`. A name no project has makes a
   new one; *Inbox* puts it back. A subtask moves with its task.
-- `t` schedules it for today and `T` for tomorrow; the same key again
-  takes the day off.
+- `t` books it for today and `T` for tomorrow; the same key again takes
+  that day's booking off.
 
 Once it has a project, it leaves the Inbox, and the next task is
 selected.
@@ -131,9 +143,8 @@ project.
 
 ## Which day a task is on
 
-The date views place a task on the earlier of its scheduled day and due
-date, so a task due before the day you meant to do it shows when it's
-due. Subtasks always show under their task, wherever that is.
+The date views show a task on each day it's booked and on its due day.
+Subtasks always show under their task, wherever that is.
 
 When you add a task the current view doesn't list (say, one for next week
 from Today), the status line says where it went.

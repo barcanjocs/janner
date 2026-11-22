@@ -1,5 +1,6 @@
 //! Settings kept between runs, in `settings.conf` in the data dir (see
-//! files.rs): for now how wide the sidebar and the details are.
+//! files.rs): how wide the sidebar and the details are, and the working
+//! day the calendars show booked time against.
 //!
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
@@ -16,11 +17,16 @@ pub const DETAILS_RANGE: (u16, u16) = (15, 50);
 /// What the list keeps at least; when the two sides would take more, the
 /// one that didn't move gives way.
 pub const LIST_MIN: u16 = 30;
+/// The working day's first and last hour (`day_start`, `day_end`).
+pub const DAY_DEFAULT: (u32, u32) = (8, 20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub sidebar_percent: u16,
     pub details_percent: u16,
+    /// The working day, in whole hours: from `day_start` to `day_end`.
+    pub day_start: u32,
+    pub day_end: u32,
 }
 
 impl Default for Settings {
@@ -28,6 +34,8 @@ impl Default for Settings {
         Self {
             sidebar_percent: SIDEBAR_DEFAULT,
             details_percent: DETAILS_DEFAULT,
+            day_start: DAY_DEFAULT.0,
+            day_end: DAY_DEFAULT.1,
         }
     }
 }
@@ -65,8 +73,25 @@ impl Settings {
                         settings.details_percent = p;
                     }
                 }
+                "day_start" => {
+                    if let Ok(hour) = value.parse::<u32>()
+                        && hour < 24
+                    {
+                        settings.day_start = hour;
+                    }
+                }
+                "day_end" => {
+                    if let Ok(hour) = value.parse::<u32>()
+                        && (1..=24).contains(&hour)
+                    {
+                        settings.day_end = hour;
+                    }
+                }
                 _ => {}
             }
+        }
+        if settings.day_end <= settings.day_start {
+            (settings.day_start, settings.day_end) = DAY_DEFAULT;
         }
         settings.fit(Divider::Sidebar);
         settings
@@ -77,8 +102,11 @@ impl Settings {
             "# janner settings; written automatically\n\
              # pane widths, in percent of the screen\n\
              sidebar_width={}\n\
-             details_width={}\n",
-            self.sidebar_percent, self.details_percent,
+             details_width={}\n\
+             # the working day, in hours, that booked time shows against\n\
+             day_start={}\n\
+             day_end={}\n",
+            self.sidebar_percent, self.details_percent, self.day_start, self.day_end,
         )
     }
 
@@ -140,6 +168,8 @@ mod tests {
         let changed = Settings {
             sidebar_percent: 15,
             details_percent: 40,
+            day_start: 9,
+            day_end: 17,
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
         let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";

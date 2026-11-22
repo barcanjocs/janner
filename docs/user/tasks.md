@@ -6,8 +6,10 @@
 - a **project** (optional), shared by the tasks that belong together;
 - a **status**: to do `[ ]`, doing `[>]`, done `[x]` or dropped `[-]`
   (`[●]` while you're working on it);
-- a **scheduled day**, when you mean to do it, and a **due date**, when it
-  must be done by (both optional, and separate);
+- a **due date**, the latest it must be done by, maybe with a time
+  (optional);
+- **bookings**: times you've set aside to work on it (any number; see
+  *Bookings* below);
 - an **estimate** (optional);
 - an **activity** (optional): what kind of work it is, such as writing
   or programming;
@@ -26,8 +28,8 @@ write release notes p:jiary due:fri on:mon est:1h every:week @writing
 | Prefix | Sets | Examples |
 |--------|------|----------|
 | `p:` | the project, made if there's none by that name | `p:jiary`, `p:"side project"` |
-| `on:` | the scheduled day | `on:today`, `on:tomorrow`, `on:mon`, `on:2026-12-01` |
-| `due:` | the due date | the same as `on:` |
+| `on:` | a booking: a day, maybe a time, maybe a length | `on:mon`, `on:mon 14:00`, `on:mon 14:00 45m`, `on:14:00` (today) |
+| `due:` | the due date, maybe with a time | `due:fri`, `due:fri 17:00`, `due:2026-12-01` |
 | `est:` | the estimate | `est:30m`, `est:1h`, `est:1h30` |
 | `every:` | the repeat rule | see *Repeating tasks* |
 | `@` | the activity | `@writing`, `@"deep work"` |
@@ -76,15 +78,46 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
 | `every:mon,thu` | on those weekdays |
 | `every:2d`, `every:3w`, `every:6m` | every 2 days, 3 weeks, 6 months |
 
-A repeating task needs a day. Without `on:` or `due:`, it's scheduled for
+A repeating task needs a day. Without `on:` or `due:`, it's booked for
 the rule's first day from today (`every:mon` added on a Sunday: tomorrow).
 
 When you mark it done (or drop it, to skip one), the next one is made:
 the same title, project, estimate and rule, with its subtasks set back to
-to do. Its scheduled day is the rule's next one after the old day that's
-also after today, so finishing late doesn't leave missed ones to work
-through. A due date keeps its distance from the scheduled day. The
-status line says when the next one is.
+to do. Its days (due date and bookings) move on to the rule's next day
+after the old one that's also after today, so finishing late doesn't
+leave missed ones to work through. The status line says when the next
+one is.
+
+## Bookings
+
+A task is done when it's done, but it may take several sittings. A
+booking sets time aside for one: a day, maybe a start time, and a length
+(30 minutes unless it says, in 15-minute steps). A task can have as many
+as it needs, and shows on each day it's booked, and on its due day.
+
+- `on:` in quick add books it, as many times as you like:
+  `write report due:fri est:4h on:mon 9:00 2h on:wed 14:00 2h`.
+- `t` books the selected task for today, `T` for tomorrow (no time, the
+  default length); the same key again takes that day's booking off.
+- In the details, the *on* field lists its bookings from today on,
+  comma-separated (`mon 14:00 45m, wed`), to change or clear; the
+  *Bookings* section lists them all with how each went.
+
+A booking that's passed is:
+
+- **met** when you worked on the task that day at least as long as you
+  booked;
+- **short** when you worked on it, but less (`short: 25m of 1h`);
+- **missed** when you didn't work on it at all that day.
+
+Work counts for the whole day, not only the booked time: moving your day
+around isn't missing. Missed tasks show in Today's *Missed* group until
+you book them again (`t`, or a new `on:`) or let it go (`z`). Bookings
+are history: editing a task changes only those from today on.
+
+A task with a due date and less booked than it still needs (its estimate
+minus the work so far, or with no estimate, nothing booked at all) shows
+in Today's *Needs booking* group, so nothing slips until it's late.
 
 The finished task stays in your history, without the rule, so reopening
 it doesn't make a second next one. To stop a task repeating, edit it and
@@ -109,6 +142,9 @@ how many open tasks it has.
 - **Delete** one with `d` on its heading. Its tasks are kept, without a
   project. A project with time tracked on its tasks can't be deleted,
   only archived, so the time keeps its project.
+
+Only the due date makes a task overdue; a booking that passes doesn't
+(see *Bookings*).
 
 A task with time tracked on it can't be deleted either: drop it (`-`)
 instead. See [Tracking time](time.md).

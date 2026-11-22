@@ -13,7 +13,8 @@ use super::{App, Pane, Purpose};
 pub(super) enum Field {
     Title,
     Project,
-    Scheduled,
+    /// Its bookings from today on.
+    Booked,
     Due,
     Estimate,
     Repeat,
@@ -34,7 +35,7 @@ impl Field {
         match self {
             Field::Title => "title",
             Field::Project => "project",
-            Field::Scheduled => "on",
+            Field::Booked => "on",
             Field::Due => "due",
             Field::Estimate => "est",
             Field::Repeat => "every",
@@ -47,7 +48,7 @@ impl Field {
         match self {
             Field::Title => "Title",
             Field::Project => "Project",
-            Field::Scheduled => "Scheduled day",
+            Field::Booked => "Bookings",
             Field::Due => "Due date",
             Field::Estimate => "Estimate",
             Field::Repeat => "Repeat",
@@ -63,7 +64,7 @@ pub(super) fn fields(task: &Task) -> Vec<Field> {
     [
         (Field::Title, true),
         (Field::Project, top),
-        (Field::Scheduled, true),
+        (Field::Booked, true),
         (Field::Due, true),
         (Field::Estimate, true),
         (Field::Repeat, top),
@@ -125,11 +126,15 @@ impl App {
             }
         };
         let id = task.id;
+        let task = task.clone();
         let text = match field {
             Field::Title => Some(task.title.clone()),
             Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
-            Field::Scheduled => task.scheduled.map(|d| d.to_string()),
-            Field::Due => task.due.map(|d| d.to_string()),
+            Field::Booked => Some(quick_add::format_slots(&self.future_slots(id))),
+            Field::Due => task.due.map(|d| match task.due_time {
+                Some(time) => format!("{d} {}", time.format("%H:%M")),
+                None => d.to_string(),
+            }),
             Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
             Field::Repeat => task.repeat.map(|r| r.to_string()),
             Field::Activity => task.activity.clone(),
@@ -156,7 +161,8 @@ impl App {
                 None => self.project(task.project_id).map(|p| p.name.clone()),
             },
             due: task.due,
-            scheduled: task.scheduled,
+            due_time: task.due_time,
+            bookings: self.future_slots(id),
             estimate_minutes: task.estimate_minutes,
             repeat: task.repeat,
             activity: task.activity.clone(),
@@ -167,17 +173,25 @@ impl App {
         match field {
             Field::Title => draft.title = text.to_string(),
             Field::Project => draft.project = value.map(str::to_string),
-            Field::Scheduled => {
-                draft.scheduled = value
-                    .map(|v| quick_add::parse_date(v, self.today))
-                    .transpose()
-                    .map_err(invalid)?;
+            Field::Booked => {
+                let slots = quick_add::parse_slots(text, self.today).map_err(invalid)?;
+                return self.db.set_bookings(id, &slots, self.today);
             }
+            // A day, and maybe a time: `fri 17:00`.
             Field::Due => {
-                draft.due = value
+                let mut words = text.split_whitespace();
+                draft.due = words
+                    .next()
                     .map(|v| quick_add::parse_date(v, self.today))
                     .transpose()
                     .map_err(invalid)?;
+                draft.due_time = match words.next() {
+                    Some(v) => Some(
+                        quick_add::parse_time(v)
+                            .ok_or_else(|| invalid(format!("{v} isn't a time; try 17:00.")))?,
+                    ),
+                    None => None,
+                };
             }
             Field::Estimate => {
                 draft.estimate_minutes = value

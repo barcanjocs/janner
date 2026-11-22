@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{Draft, Note, Project, Status, Task};
+use crate::task::{BOOKING_DEFAULT, Booking, Draft, Note, Project, Slot, Status, Task};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -42,7 +42,7 @@ const MIGRATIONS: &[&str] = &[
         status TEXT NOT NULL DEFAULT 'todo'
             CHECK (status IN ('todo', 'doing', 'done', 'dropped')),
         due TEXT,
-        scheduled TEXT,
+        due_time TEXT,
         estimate_minutes INTEGER,
         repeat TEXT,
         created_at TEXT NOT NULL,
@@ -62,6 +62,18 @@ const MIGRATIONS: &[&str] = &[
         text TEXT NOT NULL
     );
     CREATE INDEX notes_task ON notes(task_id);
+    -- Time booked to work on a task: a day, maybe a start time, a length
+    -- in 15-minute steps. Many to a task; they go with it.
+    CREATE TABLE bookings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        start TEXT,
+        minutes INTEGER NOT NULL CHECK (minutes >= 15 AND minutes % 15 = 0),
+        dismissed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX bookings_task ON bookings(task_id);
+    CREATE INDEX bookings_day ON bookings(day);
     -- Work on a task, or a detour: never both. RESTRICT: a task with
     -- time on it can't be deleted (Db::delete_task says so first).
     CREATE TABLE sessions (
@@ -89,9 +101,10 @@ const MIGRATIONS: &[&str] = &[
     BEGIN SELECT RAISE(ABORT, 'another session is running'); END;",
 ];
 
-const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, scheduled, \
+const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
                             estimate_minutes, repeat, created_at, done_at, series_id, activity";
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
+const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
 const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
@@ -147,10 +160,12 @@ pub struct Change {
     tasks_before: Vec<Task>,
     sessions_before: Vec<Session>,
     notes_before: Vec<Note>,
+    bookings_before: Vec<Booking>,
     created_projects: Vec<i64>,
     created_tasks: Vec<i64>,
     created_sessions: Vec<i64>,
     created_notes: Vec<i64>,
+    created_bookings: Vec<i64>,
 }
 
 impl Change {
@@ -199,6 +214,18 @@ impl Change {
                 .filter(|n| !notes.contains(&n.id)),
         );
         self.created_notes.extend(later.created_notes);
+        let bookings = self
+            .bookings_before
+            .iter()
+            .map(|b| b.id)
+            .collect::<Vec<_>>();
+        self.bookings_before.extend(
+            later
+                .bookings_before
+                .into_iter()
+                .filter(|b| !bookings.contains(&b.id)),
+        );
+        self.created_bookings.extend(later.created_bookings);
         self.created_projects.extend(later.created_projects);
         self.created_tasks.extend(later.created_tasks);
         self.created_sessions.extend(later.created_sessions);
@@ -256,7 +283,7 @@ impl Db {
             parent_id: parent.as_ref().map(|p| p.id),
             status: Status::Todo,
             due: None,
-            scheduled: None,
+            due_time: None,
             estimate_minutes: None,
             repeat: None,
             created_at: now(),
@@ -267,6 +294,8 @@ impl Db {
         apply_draft(&tx, &mut new, draft, parent.as_ref(), today, &mut change)?;
         let id = insert_task(&tx, &new)?;
         change.created_tasks.push(id);
+        new.id = id;
+        book_from_today(&tx, &new, &draft.bookings, today, &mut change)?;
         tx.commit()?;
         Ok((id, change))
     }
@@ -287,6 +316,7 @@ impl Db {
         let parent = edited.parent_id.map(|p| task(&tx, p)).transpose()?;
         apply_draft(&tx, &mut edited, draft, parent.as_ref(), today, &mut change)?;
         upsert_task(&tx, &edited)?;
+        book_from_today(&tx, &edited, &draft.bookings, today, &mut change)?;
         for mut sub in subtasks(&tx, id)? {
             if sub.project_id != edited.project_id {
                 change.tasks_before.push(sub.clone());
@@ -324,18 +354,20 @@ impl Db {
             // rule, so reopening it doesn't make a second next one.
             changed.repeat = None;
             changed.series_id = Some(before.series_id.unwrap_or(before.id));
-            let anchor = before.scheduled.or(before.due).unwrap_or(today);
+            // Its days are its due date and its bookings, the earliest
+            // the anchor the rule rolls from.
+            let booked = bookings_of(&tx, id)?;
+            let first_booked = booked.iter().map(|b| b.day).min();
+            let anchor = [before.due, first_booked]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(today);
             let shift = rule.roll(anchor, today) - anchor;
-            let moved = |day: Option<NaiveDate>| {
-                day.map(|d| d.checked_add_signed(shift).unwrap_or(NaiveDate::MAX))
-            };
-            // Without either day (only from a db edited by hand), the
-            // next one is scheduled.
-            let scheduled = before.scheduled.or(before.due.is_none().then_some(anchor));
+            let moved = |day: NaiveDate| day.checked_add_signed(shift).unwrap_or(NaiveDate::MAX);
             let next = Task {
                 status: Status::Todo,
-                scheduled: moved(scheduled),
-                due: moved(before.due),
+                due: before.due.map(moved),
                 created_at: now(),
                 done_at: None,
                 series_id: changed.series_id,
@@ -343,6 +375,27 @@ impl Db {
             };
             let next_id = insert_task(&tx, &next)?;
             change.created_tasks.push(next_id);
+            // Its bookings, moved as far; without any (or a due date), one
+            // on the next day.
+            let mut slots = booked
+                .iter()
+                .map(|b| Slot {
+                    day: moved(b.day),
+                    ..b.slot()
+                })
+                .collect::<Vec<_>>();
+            if slots.is_empty() && before.due.is_none() {
+                slots.push(Slot {
+                    day: moved(anchor),
+                    start: None,
+                    minutes: BOOKING_DEFAULT,
+                });
+            }
+            for slot in slots {
+                change
+                    .created_bookings
+                    .push(insert_booking(&tx, next_id, slot)?);
+            }
             // Each subtask is a series of its own, so time on one step of a
             // checklist adds up across occurrences too.
             for mut sub in subtasks(&tx, id)? {
@@ -351,17 +404,27 @@ impl Db {
                     sub.series_id = Some(sub.id);
                     upsert_task(&tx, &sub)?;
                 }
+                let sub_bookings = bookings_of(&tx, sub.id)?;
                 let copy = Task {
                     parent_id: Some(next_id),
                     status: Status::Todo,
-                    scheduled: moved(sub.scheduled),
-                    due: moved(sub.due),
+                    due: sub.due.map(moved),
                     created_at: now(),
                     done_at: None,
                     series_id: sub.series_id,
                     ..sub
                 };
-                change.created_tasks.push(insert_task(&tx, &copy)?);
+                let copy_id = insert_task(&tx, &copy)?;
+                change.created_tasks.push(copy_id);
+                for booking in sub_bookings {
+                    let slot = Slot {
+                        day: moved(booking.day),
+                        ..booking.slot()
+                    };
+                    change
+                        .created_bookings
+                        .push(insert_booking(&tx, copy_id, slot)?);
+                }
             }
         }
         upsert_task(&tx, &changed)?;
@@ -372,6 +435,81 @@ impl Db {
             && (on == id || task(&tx, on)?.parent_id == Some(id))
         {
             end_running(&tx, now(), &mut change)?;
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Every booking, by day and time.
+    pub fn bookings(&self) -> Result<Vec<Booking>, DbError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {BOOKING_COLUMNS} FROM bookings ORDER BY day, start IS NULL, start, id"
+        ))?;
+        let rows = stmt.query_map([], read_booking)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Sets task `id`'s bookings from today on (the details' field).
+    pub fn set_bookings(
+        &mut self,
+        id: i64,
+        slots: &[Slot],
+        today: NaiveDate,
+    ) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let booked = task(&tx, id)?;
+        book_from_today(&tx, &booked, slots, today, &mut change)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// `t` and `T`: books task `id` on `day` (no time, the default length)
+    /// unless it's booked that day already; then takes that day's
+    /// bookings off. Returns whether it's booked now.
+    pub fn toggle_day(&mut self, id: i64, day: NaiveDate) -> Result<(bool, Change), DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        task(&tx, id)?;
+        let that_day = bookings_of(&tx, id)?
+            .into_iter()
+            .filter(|b| b.day == day)
+            .collect::<Vec<_>>();
+        let booked = that_day.is_empty();
+        match booked {
+            true => {
+                let slot = Slot {
+                    day,
+                    start: None,
+                    minutes: BOOKING_DEFAULT,
+                };
+                change.created_bookings.push(insert_booking(&tx, id, slot)?);
+            }
+            false => {
+                for booking in that_day {
+                    tx.execute("DELETE FROM bookings WHERE id = ?1", [booking.id])?;
+                    change.bookings_before.push(booking);
+                }
+            }
+        }
+        tx.commit()?;
+        Ok((booked, change))
+    }
+
+    /// Lets go of missed bookings `ids`: they stop asking to be booked
+    /// again.
+    pub fn dismiss_bookings(&mut self, ids: &[i64]) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        for &id in ids {
+            let mut booking = tx.query_row(
+                &format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"),
+                [id],
+                read_booking,
+            )?;
+            change.bookings_before.push(booking.clone());
+            booking.dismissed = true;
+            upsert_booking(&tx, &booking)?;
         }
         tx.commit()?;
         Ok(change)
@@ -458,6 +596,14 @@ impl Db {
                 (SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1)"
         ))?;
         change.notes_before = stmt.query_map([id], read_note)?.collect::<Result<_, _>>()?;
+        drop(stmt);
+        let mut stmt = tx.prepare(&format!(
+            "SELECT {BOOKING_COLUMNS} FROM bookings WHERE task_id IN
+                (SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1)"
+        ))?;
+        change.bookings_before = stmt
+            .query_map([id], read_booking)?
+            .collect::<Result<_, _>>()?;
         drop(stmt);
         tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -698,6 +844,9 @@ impl Db {
         for id in &change.created_notes {
             tx.execute("DELETE FROM notes WHERE id = ?1", [id])?;
         }
+        for id in &change.created_bookings {
+            tx.execute("DELETE FROM bookings WHERE id = ?1", [id])?;
+        }
         for id in &change.created_sessions {
             tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
         }
@@ -735,6 +884,13 @@ impl Db {
         {
             upsert_note(&tx, note)?;
         }
+        for booking in change
+            .bookings_before
+            .iter()
+            .filter(|b| !change.created_bookings.contains(&b.id))
+        {
+            upsert_booking(&tx, booking)?;
+        }
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         }
@@ -759,9 +915,9 @@ fn migrate(conn: &mut Connection) -> Result<(), DbError> {
     Ok(())
 }
 
-/// Sets `task`'s quick-add fields from `draft`. A subtask is always in its
-/// parent's project and can't repeat; a repeating task without a day is
-/// scheduled for the rule's first day from today.
+/// Sets `task`'s quick-add fields from `draft`, all but its bookings
+/// (`book_from_today`, once it has an id). A subtask is always in its
+/// parent's project and can't repeat.
 fn apply_draft(
     conn: &Connection,
     task: &mut Task,
@@ -791,16 +947,57 @@ fn apply_draft(
             .transpose()?,
     };
     task.title = title.to_string();
+    if draft.due_time.is_some() && draft.due.is_none() {
+        return invalid("A due time needs a day: due:fri 17:00.");
+    }
     task.due = draft.due;
-    task.scheduled = draft.scheduled;
+    task.due_time = draft.due_time;
     task.estimate_minutes = draft.estimate_minutes;
     task.repeat = draft.repeat;
     task.activity = draft.activity.clone();
-    if let Some(rule) = draft.repeat
-        && task.scheduled.is_none()
+    let _ = today;
+    Ok(())
+}
+
+/// Replaces `task`'s bookings from today on with `slots`; earlier ones are
+/// history and stay. A repeating task with no day at all is booked on the
+/// rule's first day from today.
+fn book_from_today(
+    conn: &Connection,
+    task: &Task,
+    slots: &[Slot],
+    today: NaiveDate,
+    change: &mut Change,
+) -> Result<(), DbError> {
+    let mut slots = slots.to_vec();
+    if let Some(rule) = task.repeat
+        && slots.is_empty()
         && task.due.is_none()
     {
-        task.scheduled = Some(rule.first_from(today));
+        slots.push(Slot {
+            day: rule.first_from(today),
+            start: None,
+            minutes: BOOKING_DEFAULT,
+        });
+    }
+    let current = bookings_of(conn, task.id)?
+        .into_iter()
+        .filter(|b| b.day >= today)
+        .collect::<Vec<_>>();
+    // The same bookings again change nothing (nothing to undo).
+    let same =
+        current.len() == slots.len() && current.iter().zip(&slots).all(|(b, s)| b.slot() == *s);
+    if same {
+        return Ok(());
+    }
+    for booking in current {
+        conn.execute("DELETE FROM bookings WHERE id = ?1", [booking.id])?;
+        change.bookings_before.push(booking);
+    }
+    for slot in slots {
+        change
+            .created_bookings
+            .push(insert_booking(conn, task.id, slot)?);
     }
     Ok(())
 }
@@ -874,7 +1071,7 @@ fn project_named(conn: &Connection, name: &str) -> Result<Option<Project>, DbErr
 /// Inserts `task` as a new row (its `id` is ignored) and returns the id.
 fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
-        "INSERT INTO tasks (title, project_id, parent_id, status, due, scheduled,
+        "INSERT INTO tasks (title, project_id, parent_id, status, due, due_time,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
@@ -883,7 +1080,7 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
             task.parent_id,
             task.status.as_str(),
             task.due.map(|d| d.to_string()),
-            task.scheduled.map(|d| d.to_string()),
+            task.due_time.map(|t| t.format("%H:%M").to_string()),
             task.estimate_minutes,
             task.repeat.map(|r| r.to_string()),
             stamp(task.created_at),
@@ -900,13 +1097,13 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
 /// and would take its subtasks with it.
 fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO tasks (id, title, project_id, parent_id, status, due, scheduled,
+        "INSERT INTO tasks (id, title, project_id, parent_id, status, due, due_time,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
             parent_id = excluded.parent_id,
-            status = excluded.status, due = excluded.due, scheduled = excluded.scheduled,
+            status = excluded.status, due = excluded.due, due_time = excluded.due_time,
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
             created_at = excluded.created_at, done_at = excluded.done_at,
             series_id = excluded.series_id, activity = excluded.activity",
@@ -917,7 +1114,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             task.parent_id,
             task.status.as_str(),
             task.due.map(|d| d.to_string()),
-            task.scheduled.map(|d| d.to_string()),
+            task.due_time.map(|t| t.format("%H:%M").to_string()),
             task.estimate_minutes,
             task.repeat.map(|r| r.to_string()),
             stamp(task.created_at),
@@ -1034,6 +1231,60 @@ fn read_session(row: &Row) -> rusqlite::Result<Session> {
     })
 }
 
+fn bookings_of(conn: &Connection, task_id: i64) -> Result<Vec<Booking>, DbError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {BOOKING_COLUMNS} FROM bookings WHERE task_id = ?1
+         ORDER BY day, start IS NULL, start, id"
+    ))?;
+    let rows = stmt.query_map([task_id], read_booking)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn insert_booking(conn: &Connection, task_id: i64, slot: Slot) -> Result<i64, DbError> {
+    conn.execute(
+        "INSERT INTO bookings (task_id, day, start, minutes) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            task_id,
+            slot.day.to_string(),
+            slot.start.map(|t| t.format("%H:%M").to_string()),
+            slot.minutes
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn upsert_booking(conn: &Connection, booking: &Booking) -> Result<(), DbError> {
+    conn.execute(
+        "INSERT INTO bookings (id, task_id, day, start, minutes, dismissed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET
+            task_id = excluded.task_id, day = excluded.day, start = excluded.start,
+            minutes = excluded.minutes, dismissed = excluded.dismissed",
+        params![
+            booking.id,
+            booking.task_id,
+            booking.day.to_string(),
+            booking.start.map(|t| t.format("%H:%M").to_string()),
+            booking.minutes,
+            booking.dismissed,
+        ],
+    )?;
+    Ok(())
+}
+
+fn read_booking(row: &Row) -> rusqlite::Result<Booking> {
+    Ok(Booking {
+        id: row.get(0)?,
+        task_id: row.get(1)?,
+        day: parsed(row, 2, |s| s.parse().ok())?,
+        start: optional(row, 3, |s| {
+            chrono::NaiveTime::parse_from_str(s, "%H:%M").ok()
+        })?,
+        minutes: row.get(4)?,
+        dismissed: row.get(5)?,
+    })
+}
+
 fn note(conn: &Connection, id: i64) -> Result<Note, DbError> {
     conn.query_row(
         &format!("SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?1"),
@@ -1071,7 +1322,9 @@ fn read_task(row: &Row) -> rusqlite::Result<Task> {
         parent_id: row.get(3)?,
         status: parsed(row, 4, Status::parse)?,
         due: optional(row, 5, |s| s.parse().ok())?,
-        scheduled: optional(row, 6, |s| s.parse().ok())?,
+        due_time: optional(row, 6, |s| {
+            chrono::NaiveTime::parse_from_str(s, "%H:%M").ok()
+        })?,
         estimate_minutes: row.get(7)?,
         repeat: optional(row, 8, Repeat::parse)?,
         created_at: parsed(row, 9, parse_stamp)?,

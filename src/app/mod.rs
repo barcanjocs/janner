@@ -20,7 +20,7 @@ use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
 use crate::quick_add;
 use crate::session::{Detour, FOCUS, Session};
 use crate::settings::{Divider, Settings};
-use crate::task::{Note, Project, Status, Task};
+use crate::task::{Booking, Note, Project, Slot, Status, Task};
 
 use details::{Field, Item};
 use palette::PaletteForm;
@@ -46,6 +46,7 @@ pub struct App {
     tasks: Vec<Task>,
     sessions: Vec<Session>,
     notes: Vec<Note>,
+    bookings: Vec<Booking>,
     /// The few seconds after work ends, when `1`–`3` rate its focus.
     rating: Option<Rating>,
     /// What keys act on.
@@ -187,7 +188,8 @@ impl Purpose {
         match self {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
             Purpose::Note(_) => "what you did, tried, or learned",
-            Purpose::Field(_, Field::Scheduled | Field::Due) => "today, tomorrow, fri, 2026-12-01",
+            Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
+            Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
             Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
             Purpose::Field(_, Field::Repeat) => "day, weekday, week, month, mon,thu, 2w",
             _ => "",
@@ -215,6 +217,7 @@ impl App {
             tasks: Vec::new(),
             sessions: Vec::new(),
             notes: Vec::new(),
+            bookings: Vec::new(),
             rating: None,
             focus: Pane::List,
             focus_view: false,
@@ -642,7 +645,8 @@ impl App {
                 1 => " on:tomorrow".to_string(),
                 _ => format!(" on:{day}"),
             },
-            Some(Heading::Doing | Heading::Overdue) | None => String::new(),
+            Some(Heading::Doing | Heading::Overdue | Heading::Missed | Heading::NeedsBooking)
+            | None => String::new(),
         }
     }
 
@@ -681,7 +685,7 @@ impl App {
                 Some(_) => None,
                 None => self.project(task.project_id).map(|p| p.name.as_str()),
             };
-            let text = quick_add::format(task, project);
+            let text = quick_add::format(task, project, &self.future_slots(id));
             let cursor = text.chars().count();
             self.open(Purpose::Edit(id), text, cursor);
         }
@@ -691,18 +695,40 @@ impl App {
     /// 1), or unscheduled when it already is.
     fn schedule(&mut self, days: u64) {
         let Some(task) = self.selected_task().cloned() else {
-            return self.error("Select a task to schedule.");
+            return self.error("Select a task to book.");
         };
         let day = self.today + chrono::Days::new(days);
-        let (text, notice) = match task.scheduled == Some(day) {
-            true => (String::new(), format!("{} has no day.", task.title)),
-            false => (
-                day.to_string(),
-                format!("{} is for {}.", task.title, fmt_day(day, self.today)),
-            ),
-        };
-        match self.save_field(task.id, Field::Scheduled, &text) {
-            Ok(change) => self.changed(change, notice),
+        let when = fmt_day(day, self.today);
+        match self.db.toggle_day(task.id, day) {
+            Ok((true, change)) => {
+                self.changed(change, format!("{} is booked for {when}.", task.title));
+            }
+            Ok((false, change)) => {
+                self.changed(
+                    change,
+                    format!("{} isn't booked for {when} any more.", task.title),
+                );
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    /// Task `id`'s bookings from today on, as quick add writes them.
+    fn future_slots(&self, id: i64) -> Vec<Slot> {
+        self.bookings_of(id)
+            .filter(|b| b.day >= self.today)
+            .map(Booking::slot)
+            .collect()
+    }
+
+    /// `z` on a task that missed its bookings: let them go.
+    fn dismiss_missed(&mut self, task: &Task) {
+        let ids = self.missed(task).iter().map(|b| b.id).collect::<Vec<_>>();
+        match self.db.dismiss_bookings(&ids) {
+            Ok(change) => {
+                let notice = format!("Let go of {}'s missed booking.", task.title);
+                self.changed(change, notice);
+            }
             Err(e) => self.error(e.to_string()),
         }
     }
@@ -927,7 +953,7 @@ impl App {
                 if !self.current_view_has(id)
                     && let Some(task) = self.task(id)
                 {
-                    let where_to = match views::first_day(task) {
+                    let where_to = match self.soonest(task) {
                         Some(day) => format!("for {}", fmt_day(day, self.today)),
                         None => match self.project(task.project_id) {
                             Some(project) => format!("with no day, in {}", project.name),
@@ -965,7 +991,12 @@ impl App {
             && status.is_closed()
             && !task.status.is_closed()
         {
-            let anchor = task.scheduled.or(task.due).unwrap_or(self.today);
+            let first_booked = self.bookings_of(task.id).map(|b| b.day).min();
+            let anchor = [task.due, first_booked]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(self.today);
             let next = rule.roll(anchor, self.today);
             notice = format!("{notice} Next: {}.", fmt_day(next, self.today));
         }
@@ -1139,6 +1170,11 @@ impl App {
     }
 
     fn toggle_archived(&mut self) {
+        if let Some(task) = self.selected_task().cloned()
+            && !self.missed(&task).is_empty()
+        {
+            return self.dismiss_missed(&task);
+        }
         let Some(id) = self.selected_project() else {
             return self.error("Select a project to archive, in the sidebar.");
         };
@@ -1207,16 +1243,23 @@ impl App {
     /// Copies what the views show from the db.
     fn reload(&mut self) {
         self.today = Local::now().date_naive();
-        let loaded = self
-            .db
-            .projects()
-            .and_then(|p| Ok((p, self.db.tasks()?, self.db.sessions()?, self.db.notes()?)));
+        let loaded = self.db.projects().and_then(|p| {
+            let tasks = self.db.tasks()?;
+            Ok((
+                p,
+                tasks,
+                self.db.sessions()?,
+                self.db.notes()?,
+                self.db.bookings()?,
+            ))
+        });
         match loaded {
-            Ok((projects, tasks, sessions, notes)) => {
+            Ok((projects, tasks, sessions, notes, bookings)) => {
                 self.projects = projects;
                 self.tasks = tasks;
                 self.sessions = sessions;
                 self.notes = notes;
+                self.bookings = bookings;
             }
             Err(e) => self.error(e.to_string()),
         }

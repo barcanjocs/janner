@@ -4,17 +4,17 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use std::time::Instant;
 
-use chrono::{Datelike, Local, Utc};
+use chrono::{Datelike, Local, Timelike, Utc};
 
 use crate::quick_add;
 use crate::session::{FOCUS, Session, fmt_clock};
-use crate::task::{Status, Task};
+use crate::task::{Slot, Status, Task};
 use crate::theme;
 
 use super::details::{self, Field, Item};
@@ -23,7 +23,7 @@ use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layo
 use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
-use super::views::{Heading, Place, Row, View, month_grid, place, week_start};
+use super::views::{Heading, Row, View, month_grid, overdue, week_start};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
 use crate::settings::Settings;
 
@@ -387,8 +387,8 @@ impl App {
         let height = usize::from(area.height).max(1);
         let first = self.selected.saturating_sub(height - 1);
         let style = selected_style(self.focus == Pane::List);
-        for (i, row) in self.rows.iter().enumerate().skip(first).take(height) {
-            let line = self.row_line(*row);
+        for i in (0..self.rows.len()).skip(first).take(height) {
+            let line = self.list_line(i);
             lines.push(match i == self.selected {
                 true => line.style(style),
                 false => line,
@@ -397,6 +397,10 @@ impl App {
         // A line a row, so the mouse finds them; only the hint below them
         // wraps.
         self.hits.borrow_mut().list_rows = (first..self.rows.len()).map(Some).collect();
+        // Today: the day's booked time under its tasks.
+        if self.view == View::Today && !self.tasks.is_empty() {
+            lines.extend(self.booked_lines(self.today, usize::from(area.width)));
+        }
         if self.tasks.is_empty() {
             lines.push(Line::from(Span::styled(
                 "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
@@ -506,8 +510,20 @@ impl App {
             let value = match field {
                 Field::Title => continue,
                 Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
-                Field::Scheduled => task.scheduled.map(|d| fmt_day(d, self.today)),
-                Field::Due => task.due.map(|d| fmt_day(d, self.today)),
+                Field::Booked => {
+                    let slots = self
+                        .bookings_of(task.id)
+                        .filter(|b| b.day >= self.today)
+                        .map(|b| {
+                            format!("{} {}", fmt_day(b.day, self.today), fmt_booking(b.slot()))
+                        })
+                        .collect::<Vec<_>>();
+                    (!slots.is_empty()).then(|| slots.join(", "))
+                }
+                Field::Due => task.due.map(|d| match task.due_time {
+                    Some(time) => format!("{} {}", fmt_day(d, self.today), time.format("%H:%M")),
+                    None => fmt_day(d, self.today),
+                }),
                 Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
                 Field::Repeat => task.repeat.map(|r| r.to_string()),
                 Field::Activity => task.activity.clone(),
@@ -576,6 +592,53 @@ impl App {
                     Span::styled(truncate(&sub.title, room), style),
                 ]);
                 lines.push((line, None));
+            }
+        }
+
+        // Every booking, newest first, with how it went.
+        let bookings = self.bookings_of(task.id).collect::<Vec<_>>();
+        if !bookings.is_empty() {
+            lines.push((Line::default(), None));
+            lines.push((
+                Line::from(vec![
+                    Span::styled("Bookings", theme::HEADING),
+                    Span::styled(format!("  {}", bookings.len()), theme::DETAIL),
+                ]),
+                None,
+            ));
+            for booking in bookings.iter().rev() {
+                let worked = self.worked_on(task.id, booking.day).num_minutes();
+                let length = quick_add::format_estimate(booking.minutes);
+                let (how, style) = match booking.day.cmp(&self.today) {
+                    std::cmp::Ordering::Greater => ("booked".to_string(), theme::DETAIL),
+                    std::cmp::Ordering::Equal => (
+                        format!("{} of {length} so far", quick_add::format_estimate(worked)),
+                        theme::NOTICE,
+                    ),
+                    std::cmp::Ordering::Less if worked >= booking.minutes => {
+                        ("met".to_string(), theme::DETAIL)
+                    }
+                    std::cmp::Ordering::Less if worked > 0 => (
+                        format!("short: {} of {length}", quick_add::format_estimate(worked)),
+                        Style::new().fg(theme::WARN),
+                    ),
+                    std::cmp::Ordering::Less if booking.dismissed => {
+                        ("missed, let go".to_string(), theme::DETAIL)
+                    }
+                    std::cmp::Ordering::Less => ("missed".to_string(), Style::new().fg(theme::BAD)),
+                };
+                let when = format!(
+                    "{} {}",
+                    fmt_day(booking.day, self.today),
+                    fmt_booking(booking.slot())
+                );
+                lines.push((
+                    Line::from(vec![
+                        Span::styled(format!("{when}  "), theme::DETAIL),
+                        Span::styled(how, style),
+                    ]),
+                    None,
+                ));
             }
         }
 
@@ -793,11 +856,20 @@ impl App {
         lines
     }
 
-    pub(super) fn row_line(&self, row: Row) -> Line<'_> {
+    /// The list's row `index`, as drawn: a task says what it is under its
+    /// heading (its slot under a day, what it missed under Missed).
+    pub(super) fn list_line(&self, index: usize) -> Line<'_> {
+        let Some(row) = self.rows.get(index) else {
+            return Line::default();
+        };
+        let under = self.rows[..index].iter().rev().find_map(|row| match row {
+            Row::Heading(heading) => Some(*heading),
+            Row::Task(_) => None,
+        });
         match row {
-            Row::Heading(heading) => self.heading_line(heading),
-            Row::Task(id) => match self.task(id) {
-                Some(task) => self.task_line(task),
+            Row::Heading(heading) => self.heading_line(*heading),
+            Row::Task(id) => match self.task(*id) {
+                Some(task) => self.task_line(task, under),
                 None => Line::default(),
             },
         }
@@ -824,6 +896,20 @@ impl App {
             }
             Heading::Doing => Line::from(Span::styled("Doing", theme::HEADING)),
             Heading::Overdue => Line::from(Span::styled("Overdue", theme::OVERDUE)),
+            Heading::Missed => Line::from(vec![
+                Span::styled(
+                    "Missed",
+                    Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    "  booked, not worked on; t books today, z lets go",
+                    theme::DETAIL,
+                ),
+            ]),
+            Heading::NeedsBooking => Line::from(vec![
+                Span::styled("Needs booking", theme::HEADING),
+                Span::styled("  due, with less booked than left to do", theme::DETAIL),
+            ]),
             Heading::Day(day) => {
                 let mut spans = vec![Span::styled(day_heading(day, self.today), theme::HEADING)];
                 // Today and Tomorrow say which day they are too.
@@ -838,10 +924,11 @@ impl App {
         }
     }
 
-    /// `  [ ] title  jiary · on Mon · due Fri · 1h · every week · 1/3`.
-    /// The date views name the project, and leave out the day a task is
-    /// listed under.
-    fn task_line<'a>(&'a self, task: &'a Task) -> Line<'a> {
+    /// `  [ ] title  jiary · 14:00–14:45 · due Fri · 1h/2h · every week ·
+    /// 1/3`. The date views name the project. Under a day, a task says its
+    /// slot that day; under Missed, what it missed; under Needs booking,
+    /// what's left to book; elsewhere, its next booking.
+    fn task_line<'a>(&'a self, task: &'a Task, under: Option<Heading>) -> Line<'a> {
         let indent = match task.parent_id {
             Some(_) => "    ",
             None => "  ",
@@ -856,26 +943,61 @@ impl App {
         if by_day && let Some(project) = self.project(task.project_id) {
             details.push(Span::styled(project.name.as_str(), theme::DETAIL));
         }
-        if let Some(day) = task.scheduled {
-            let listed_under = by_day && place(task, self.today) == Place::Day(day);
-            if !listed_under {
-                details.push(Span::styled(
-                    format!("on {}", fmt_day(day, self.today)),
-                    theme::DETAIL,
-                ));
+        match under {
+            Some(Heading::Day(day)) => {
+                let slots = self
+                    .bookings_of(task.id)
+                    .filter(|b| b.day == day)
+                    .map(|b| fmt_booking(b.slot()))
+                    .collect::<Vec<_>>();
+                if !slots.is_empty() {
+                    details.push(Span::styled(slots.join(", "), theme::NOTICE));
+                }
+            }
+            Some(Heading::Missed) => {
+                if let Some(last) = self.missed(task).last() {
+                    details.push(Span::styled(
+                        format!("missed {}", fmt_day(last.day, self.today)),
+                        Style::new().fg(theme::WARN),
+                    ));
+                }
+            }
+            Some(Heading::NeedsBooking) => {
+                let text = match self.to_book(task) {
+                    Some(0) | None => "nothing booked".to_string(),
+                    Some(minutes) => format!("{} to book", quick_add::format_estimate(minutes)),
+                };
+                details.push(Span::styled(text, Style::new().fg(theme::WARN)));
+            }
+            _ => {
+                let mut next = self.bookings_of(task.id).filter(|b| b.day >= self.today);
+                if let Some(first) = next.next() {
+                    let mut text = format!(
+                        "on {} {}",
+                        fmt_day(first.day, self.today),
+                        fmt_booking(first.slot())
+                    );
+                    let more = next.count();
+                    if more > 0 {
+                        text.push_str(&format!(" +{more}"));
+                    }
+                    details.push(Span::styled(text, theme::DETAIL));
+                }
             }
         }
         if let Some(day) = task.due {
+            let now = Local::now().naive_local();
             let style = match day.cmp(&self.today) {
                 _ if task.status.is_closed() => theme::DETAIL,
-                std::cmp::Ordering::Less => Style::new().fg(theme::BAD),
+                _ if overdue(task, now) => Style::new().fg(theme::BAD),
                 std::cmp::Ordering::Equal => Style::new().fg(theme::WARN),
-                std::cmp::Ordering::Greater => theme::DETAIL,
+                _ => theme::DETAIL,
             };
-            details.push(Span::styled(
-                format!("due {}", fmt_day(day, self.today)),
-                style,
-            ));
+            let mut text = format!("due {}", fmt_day(day, self.today));
+            if let Some(time) = task.due_time {
+                text.push_str(&format!(" {}", time.format("%H:%M")));
+            }
+            details.push(Span::styled(text, style));
         }
         if let Some(time) = self.time_label(task) {
             details.push(Span::styled(time, theme::DETAIL));
@@ -914,9 +1036,38 @@ impl App {
     fn draw_week(&self, frame: &mut Frame, area: Rect) {
         let areas = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(area);
         let style = selected_style(self.focus == Pane::List);
+        let monday = week_start(self.today, self.week_offset);
         for (day, (column, area)) in self.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
             let width = usize::from(area.width.saturating_sub(1));
+            // The day's booked time under its tasks: the working day as a
+            // bar, and the total.
+            let [area, foot] =
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(*area);
+            let area = &area;
+            let date = monday + chrono::Days::new(day as u64);
+            let total: i64 = self
+                .bookings
+                .iter()
+                .filter(|b| b.day == date)
+                .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
+                .map(|b| b.minutes)
+                .sum();
+            if total > 0 {
+                // The bar without its hour labels, to fit the column.
+                let bar = self.day_bar(date, width);
+                let cells = bar.spans.get(1).cloned().unwrap_or_default();
+                let total = quick_add::format_estimate(total);
+                let label = match total.len() + " booked".len() <= width {
+                    true => format!("{total} booked"),
+                    false => total,
+                };
+                let booked = Span::styled(label, theme::DETAIL);
+                frame.render_widget(
+                    Paragraph::new(vec![Line::from(cells), Line::from(booked)]),
+                    foot,
+                );
+            }
             let height = usize::from(area.height).max(1);
             let selected = (day == self.week_day).then_some(self.selected);
             let first = selected.map_or(0, |s| s.saturating_sub(height - 1));
@@ -1027,6 +1178,100 @@ impl App {
         }
     }
 
+    /// The time booked on `day`, for Today: a heading with the total and
+    /// the hours it fills, then each timed booking in order.
+    fn booked_lines(&self, day: chrono::NaiveDate, width: usize) -> Vec<Line<'_>> {
+        let bookings = self
+            .bookings
+            .iter()
+            .filter(|b| b.day == day)
+            .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
+            .collect::<Vec<_>>();
+        let total: i64 = bookings.iter().map(|b| b.minutes).sum();
+        let mut lines = vec![
+            Line::default(),
+            Line::from(vec![
+                Span::styled("Booked", theme::HEADING),
+                Span::styled(
+                    match total {
+                        0 => "  nothing yet".to_string(),
+                        n => format!("  {}", quick_add::format_estimate(n)),
+                    },
+                    theme::DETAIL,
+                ),
+            ]),
+        ];
+        if total > 0 {
+            let bar = width.saturating_sub(10).min(48);
+            lines.push(self.day_bar(day, bar));
+        }
+        for booking in bookings.iter().filter(|b| b.start.is_some()) {
+            let title = self.task(booking.task_id).map_or("", |t| t.title.as_str());
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  {}  ", fmt_booking(booking.slot())),
+                    theme::NOTICE,
+                ),
+                Span::styled(truncate(title, width.saturating_sub(17)), theme::DETAIL),
+            ]));
+        }
+        let untimed: i64 = bookings
+            .iter()
+            .filter(|b| b.start.is_none())
+            .map(|b| b.minutes)
+            .sum();
+        if untimed > 0 && untimed < total {
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "  and {} at no set time",
+                    quick_add::format_estimate(untimed)
+                ),
+                theme::DETAIL,
+            )));
+        }
+        lines
+    }
+
+    /// The working day (the settings' hours) as `cells` characters, each
+    /// filled as much as its time is booked on `day`: `·` free, `▄`
+    /// partly, `█` mostly. Untimed bookings take no place in it.
+    pub(super) fn day_bar(&self, day: chrono::NaiveDate, cells: usize) -> Line<'static> {
+        let start = i64::from(self.settings.day_start) * 60;
+        let end = i64::from(self.settings.day_end) * 60;
+        let cells = cells.max(1) as i64;
+        let spans = self
+            .bookings
+            .iter()
+            .filter(|b| b.day == day)
+            .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
+            .filter_map(|b| b.slot().span())
+            .map(|(from, to)| {
+                let minutes = |t: chrono::NaiveTime| i64::from(t.hour() * 60 + t.minute());
+                (minutes(from), minutes(to).max(minutes(from)))
+            })
+            .collect::<Vec<_>>();
+        let text = (0..cells)
+            .map(|i| {
+                let from = start + (end - start) * i / cells;
+                let to = start + (end - start) * (i + 1) / cells;
+                let taken: i64 = spans
+                    .iter()
+                    .map(|&(a, b)| (b.min(to) - a.max(from)).max(0))
+                    .sum();
+                match taken * 2 {
+                    0 => '·',
+                    t if t < to - from => '▄',
+                    _ => '█',
+                }
+            })
+            .collect::<String>();
+        Line::from(vec![
+            Span::styled(format!("{:>2} ", self.settings.day_start), theme::DETAIL),
+            Span::styled(text, theme::NOTICE),
+            Span::styled(format!(" {}", self.settings.day_end), theme::DETAIL),
+        ])
+    }
+
     /// A week column's line: the day (today's in the accent), or a task
     /// as `[ ] title`, cut to fit; a subtask indented, an overdue task's
     /// mark in red.
@@ -1054,8 +1299,8 @@ impl App {
                     return Line::default();
                 };
                 let indent = if task.parent_id.is_some() { " " } else { "" };
-                let overdue = task.parent_id.is_none() && place(task, self.today) == Place::Overdue;
-                let mark_style = match overdue {
+                let late = task.parent_id.is_none() && overdue(task, Local::now().naive_local());
+                let mark_style = match late {
                     true => Style::new().fg(theme::BAD),
                     false => theme::DETAIL,
                 };
@@ -1099,8 +1344,11 @@ impl App {
                         Purpose::Field(_, Field::Activity) => {
                             "Enter saves · Esc cancels · empty clears · Tab completes"
                         }
-                        Purpose::Field(_, Field::Scheduled | Field::Due) => {
-                            "Enter saves · Esc cancels · empty clears · today, tomorrow, fri, 2026-12-01"
+                        Purpose::Field(_, Field::Booked) => {
+                            "Enter saves · Esc cancels · empty clears · a day, a time, a length, commas between"
+                        }
+                        Purpose::Field(_, Field::Due) => {
+                            "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
                         }
                         Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
                     },
@@ -1193,6 +1441,15 @@ pub(super) fn focus_choices() -> String {
         .map(|(i, word)| format!("{} {word}", i + 1))
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// A booking as a task line shows it: `14:00–14:45`, or its length when
+/// it has no time (`30m`).
+fn fmt_booking(slot: Slot) -> String {
+    match slot.span() {
+        Some((start, end)) => format!("{}–{}", start.format("%H:%M"), end.format("%H:%M")),
+        None => quick_add::format_estimate(slot.minutes),
+    }
 }
 
 /// A task's status as `[ ] `, `[>] `, `[x] ` or `[-] `.

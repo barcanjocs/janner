@@ -81,7 +81,7 @@ impl TestApp {
     /// Selects the first row containing `text`.
     fn select(&mut self, text: &str) -> &mut Self {
         let index = (0..self.app.rows.len())
-            .find(|&i| line_text(&self.app.row_line(self.app.rows[i])).contains(text))
+            .find(|&i| line_text(&self.app.list_line(i)).contains(text))
             .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen()));
         self.app.selected = index;
         self
@@ -109,10 +109,8 @@ impl TestApp {
 
     /// The list's rows, as shown.
     fn rows(&self) -> Vec<String> {
-        self.app
-            .rows
-            .iter()
-            .map(|row| line_text(&self.app.row_line(*row)))
+        (0..self.app.rows.len())
+            .map(|i| line_text(&self.app.list_line(i)))
             .collect()
     }
 
@@ -215,7 +213,7 @@ fn editing_opens_the_task_as_a_line() {
     let task = &t.app.tasks[0];
     assert_eq!(task.title, "plan the week");
     assert_eq!(task.repeat, None);
-    assert_eq!(task.scheduled, None);
+    assert!(t.app.bookings.is_empty());
 }
 
 #[test]
@@ -255,9 +253,13 @@ fn finishing_a_repeating_task_says_when_the_next_is() {
         .select("water")
         .keys("x");
     assert_eq!(t.status(), "Done: water plants. Next: tomorrow. u undoes.");
-    let next = &t.app.tasks[1];
-    assert_eq!(next.scheduled, Some(tomorrow));
-    assert_eq!(t.rows()[1], "  [ ] water plants  on tomorrow · every day");
+    let next = t.app.tasks[1].id;
+    let days = t.app.bookings_of(next).map(|b| b.day).collect::<Vec<_>>();
+    assert_eq!(days, [tomorrow]);
+    assert_eq!(
+        t.rows()[1],
+        "  [ ] water plants  on tomorrow 30m · every day"
+    );
 }
 
 #[test]
@@ -363,7 +365,7 @@ fn today_has_what_is_doing_overdue_and_on_today() {
             "Overdue",
             "  [ ] pay rent  home · due yesterday",
             &format!("Today  {}", t.app.today.format("%a %-d %b")),
-            "  [ ] water plants",
+            "  [ ] water plants  30m",
         ]
     );
 }
@@ -392,7 +394,7 @@ fn adding_under_a_day_schedules_it_there() {
         format!(" on:{}", t.day(3))
     );
     t.keys("call mum").key(KeyCode::Enter);
-    assert_eq!(t.rows()[3], "  [ ] call mum");
+    assert_eq!(t.rows()[3], "  [ ] call mum  30m");
     assert_eq!(t.app.selected, 3);
 }
 
@@ -402,7 +404,7 @@ fn upcoming_shows_later_days_that_have_tasks() {
     t.add(&format!("dentist on:{}", t.day(20))).keys("3");
     let rows = t.rows();
     assert_eq!(rows.len(), 9);
-    assert_eq!(rows[8], "  [ ] dentist");
+    assert_eq!(rows[8], "  [ ] dentist  30m");
 }
 
 #[test]
@@ -527,7 +529,10 @@ fn the_sidebar_picks_what_the_list_shows() {
     // the tasks with no project yet.
     t.keys("1");
     assert_eq!(t.app.view, View::INBOX);
-    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
+    assert_eq!(
+        t.rows(),
+        ["  [ ] water plants  on today 30m", "  [ ] someday"]
+    );
     t.keys("2");
     assert_eq!(t.app.view, View::Today);
 }
@@ -1081,18 +1086,21 @@ fn new_tasks_go_to_the_inbox() {
 #[test]
 fn t_and_capital_t_schedule_and_unschedule() {
     let mut t = TestApp::new();
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    let days = |t: &TestApp| t.app.bookings.iter().map(|b| b.day).collect::<Vec<_>>();
     t.add("an idea").select("an idea").keys("t");
-    assert_eq!(t.status(), "an idea is for today. u undoes.");
-    assert_eq!(t.app.tasks[0].scheduled, Some(t.app.today));
+    assert_eq!(t.status(), "an idea is booked for today. u undoes.");
+    assert_eq!(days(&t), [t.app.today]);
+    // T books tomorrow too: a task can be booked for many days.
+    t.keys("T");
+    assert_eq!(days(&t), [t.app.today, tomorrow]);
+    // Again, it takes that day off.
     t.keys("T");
     assert_eq!(
-        t.app.tasks[0].scheduled,
-        Some(t.app.today + chrono::Days::new(1))
+        t.status(),
+        "an idea isn't booked for tomorrow any more. u undoes."
     );
-    // Again, it has no day.
-    t.keys("T");
-    assert_eq!(t.status(), "an idea has no day. u undoes.");
-    assert_eq!(t.app.tasks[0].scheduled, None);
+    assert_eq!(days(&t), [t.app.today]);
 }
 
 #[test]
@@ -1376,4 +1384,132 @@ fn the_month_is_a_box_a_day() {
     // Every box drawn, its day in its title.
     let screen = t.screen_at(140, 40);
     assert!(screen.contains("Mon") && screen.contains("Sun"), "{screen}");
+}
+
+/// 9:00 local `days` before today, for sessions in the past.
+fn morning(t: &TestApp, days: u64) -> chrono::DateTime<chrono::Utc> {
+    let day = t.app.today - chrono::Days::new(days);
+    day.and_hms_opt(9, 0, 0)
+        .unwrap()
+        .and_local_timezone(Local)
+        .unwrap()
+        .with_timezone(&chrono::Utc)
+}
+
+#[test]
+fn a_booking_with_no_work_that_day_is_missed() {
+    let mut t = TestApp::on_today();
+    let yesterday = (t.app.today - chrono::Days::new(1)).to_string();
+    let before = (t.app.today - chrono::Days::new(2)).to_string();
+    t.add(&format!("skipped on:{yesterday} 14:00 1h"))
+        .add(&format!("partly on:{yesterday} 14:00 1h"))
+        .add(&format!("long ago on:{before}"));
+    // Some work on one of them, that day: short, not missed.
+    let partly = t.app.tasks[1].id;
+    t.app.db.start_work(partly, morning(&t, 1)).unwrap();
+    t.app
+        .db
+        .stop(morning(&t, 1) + chrono::TimeDelta::minutes(25))
+        .unwrap();
+    t.app.reload();
+    let rows = t.rows();
+    let missed = rows.iter().position(|r| r.starts_with("Missed")).unwrap();
+    let skipped = "  [ ] skipped  missed yesterday".to_string();
+    assert!(rows[missed..].contains(&skipped), "{rows:?}");
+    // Worked on, it's being done: not missed.
+    assert!(
+        !rows[missed..].iter().any(|r| r.contains("partly")),
+        "{rows:?}"
+    );
+    // The details say how each went.
+    t.select("partly");
+    let wide = t.screen_at(200, 40);
+    assert!(wide.contains("short: 25m of 1h"), "{wide}");
+    // t books it again (and it leaves Missed); z lets it go.
+    t.select("skipped").keys("t");
+    assert!(!t.rows().iter().any(|r| r.contains("missed yesterday")));
+    t.select("long ago").keys("z");
+    assert!(
+        t.status()
+            .starts_with("Let go of long ago's missed booking."),
+        "{}",
+        t.status()
+    );
+    assert!(
+        !t.rows().iter().any(|r| r.starts_with("Missed")),
+        "{:?}",
+        t.rows()
+    );
+}
+
+#[test]
+fn a_task_due_with_too_little_booked_needs_booking() {
+    let mut t = TestApp::on_today();
+    t.add("report due:fri est:3h on:tomorrow 14:00 1h")
+        .add("covered due:fri est:30m on:tomorrow");
+    let rows = t.rows();
+    let needs = rows
+        .iter()
+        .position(|r| r.starts_with("Needs booking"))
+        .unwrap();
+    assert_eq!(
+        rows[needs + 1].split("  ").nth(2),
+        Some("2h to book · due Fri · 3h"),
+        "{rows:?}"
+    );
+    assert!(!rows[needs..].iter().any(|r| r.contains("covered")));
+}
+
+#[test]
+fn a_due_time_makes_it_overdue_once_it_passes() {
+    let mut t = TestApp::on_today();
+    t.add("past due:today 00:00").add("later due:today 23:59");
+    let rows = t.rows();
+    assert_eq!(rows[0], "Overdue");
+    assert_eq!(rows[1], "  [ ] past  due today 00:00");
+    assert!(rows[3].contains("later  due today 23:59"), "{rows:?}");
+}
+
+#[test]
+fn the_days_booked_time_shows_under_its_tasks() {
+    let mut t = TestApp::on_today();
+    t.add("review on:today 9:00 1h")
+        .add("write on:today 14:00 2h")
+        .add("tidy on:today");
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("Booked  3h30"), "{screen}");
+    assert!(screen.contains("09:00–10:00  review"), "{screen}");
+    assert!(screen.contains("and 30m at no set time"), "{screen}");
+    // Timed ones first, in order.
+    assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
+    // The week: a bar of the working day under each day's tasks.
+    t.keys("4");
+    let week = t.screen_at(160, 30);
+    assert!(week.contains("3h30"), "{week}");
+    assert!(week.contains('█'), "{week}");
+}
+
+#[test]
+fn the_bookings_field_edits_those_ahead() {
+    let mut t = TestApp::new();
+    t.add("review on:tomorrow 9:00").select("review");
+    t.key(KeyCode::Tab).keys("jj").key(KeyCode::Enter);
+    let input = t.app.input.as_ref().unwrap();
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    assert_eq!(input.text, format!("{tomorrow} 09:00"));
+    t.keys(", fri 1h").key(KeyCode::Enter);
+    assert_eq!(t.app.bookings.len(), 2);
+    assert_eq!(t.app.bookings[1].minutes, 60);
+    // e on the task writes them on its line.
+    t.key(KeyCode::Esc).keys("e");
+    assert!(
+        t.app
+            .input
+            .as_ref()
+            .unwrap()
+            .text
+            .contains(&format!("on:{tomorrow} 09:00")),
+        "{}",
+        t.app.input.as_ref().unwrap().text
+    );
 }
