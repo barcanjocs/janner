@@ -26,6 +26,9 @@ pub const OVERDUE: Style = Style::new().fg(BAD).add_modifier(Modifier::BOLD);
 pub const FOCUS: Style = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
 /// Every other pane's border.
 pub const BORDER: Style = Style::new().fg(Color::DarkGray);
+/// The sidebar's entry for the view the list shows, while another pane
+/// is focused: a band, like a selected tab.
+pub const CURRENT: Style = Style::new().bg(Color::DarkGray);
 /// The selected row.
 pub const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A task being done: bold.

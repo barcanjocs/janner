@@ -1539,3 +1539,23 @@ fn the_sidebar_marks_the_view_the_list_shows() {
         "{screen}"
     );
 }
+
+#[test]
+fn the_current_view_is_a_band_in_the_sidebar() {
+    let mut t = TestApp::new();
+    t.keys("2");
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
+    terminal.draw(|frame| t.app.draw(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    // Today's row (the third in the sidebar, after the Inbox and a gap),
+    // all across: dark grey behind it while the list is focused.
+    let row = 4;
+    for x in 2..20 {
+        assert_eq!(
+            buffer[(x, row)].bg,
+            ratatui::style::Color::DarkGray,
+            "column {x}"
+        );
+    }
+    assert_ne!(buffer[(2, 2)].bg, ratatui::style::Color::DarkGray);
+}

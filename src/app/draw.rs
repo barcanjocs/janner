@@ -372,9 +372,10 @@ impl App {
                 Span::raw(" ".repeat(gap)),
                 Span::styled(count, count_style),
             ]);
-            lines.push(match current && focused {
-                true => line.style(theme::SELECTED),
-                false => line,
+            lines.push(match (current, focused) {
+                (true, true) => line.style(theme::SELECTED),
+                (true, false) => line.style(theme::CURRENT),
+                (false, _) => line,
             });
         }
         // Scrolled just enough to keep the selection in view (the gaps
