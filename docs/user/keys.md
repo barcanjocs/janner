@@ -2,6 +2,20 @@
 
 Press `?` in Janner to see these keys, or `/` to find an action by name.
 
+## Time
+
+| Key | Action |
+|-----|--------|
+| `w` | Work on the selected task; on the one running, stop |
+| `W` | Work on something new: a line like quick add's |
+| `s` | Stop |
+| `i` `b` `m` | An interruption, a break, a meeting |
+| `r` | Back to the task last worked on |
+| `{` / `}` | The running session started 5 minutes earlier / later |
+| `1` `2` `3` | Rate focus, in the 5 seconds after work ends |
+
+See [Tracking time](time.md).
+
 ## Tasks
 
 | Key | Action |
@@ -11,7 +25,6 @@ Press `?` in Janner to see these keys, or `/` to find an action by name.
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write the selected task's notes |
 | `x` | Mark done, or back to to do |
-| `s` | Mark doing, or back to to do |
 | `-` | Drop, or back to to do |
 | `d` | Delete the selected task (and its subtasks) or project (keeping its tasks) |
 | `z` | Archive or unarchive the selected project |

@@ -39,6 +39,8 @@ pub struct Project {
     pub id: i64,
     pub name: String,
     pub notes: Option<String>,
+    /// What its tasks' work is unless they say (`@programming`).
+    pub activity: Option<String>,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
 }
@@ -66,6 +68,9 @@ pub struct Task {
     /// shared by every later one (and set on the first when the second is
     /// made). `None` for a task that has never repeated.
     pub series_id: Option<i64>,
+    /// What kind of work it is (`@writing`), copied onto each session on
+    /// it; else its parent's, else its project's.
+    pub activity: Option<String>,
 }
 
 /// What quick add sets on a task: the fields a line of text can carry.
@@ -78,4 +83,5 @@ pub struct Draft {
     pub scheduled: Option<NaiveDate>,
     pub estimate_minutes: Option<i64>,
     pub repeat: Option<Repeat>,
+    pub activity: Option<String>,
 }

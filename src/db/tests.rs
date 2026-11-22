@@ -381,11 +381,11 @@ fn renaming_a_project() {
     let jiary = tmp.db.projects().unwrap()[1].clone();
     assert_eq!(jiary.name, "jiary");
 
-    let taken = tmp.db.rename_project(jiary.id, "JANNER");
+    let taken = tmp.db.edit_project(jiary.id, "JANNER", None);
     assert!(matches!(taken, Err(DbError::Invalid(_))));
     // Its own name in another case is fine.
-    tmp.db.rename_project(jiary.id, "Jiary").unwrap();
-    let change = tmp.db.rename_project(jiary.id, " diary ").unwrap();
+    tmp.db.edit_project(jiary.id, "Jiary", None).unwrap();
+    let change = tmp.db.edit_project(jiary.id, " diary ", None).unwrap();
     let names = |db: &Db| {
         db.projects()
             .unwrap()
@@ -473,4 +473,196 @@ fn undoing_the_first_repeat_clears_the_series() {
     let change = tmp.db.set_status(id, Status::Done, today()).unwrap();
     tmp.db.undo(&change).unwrap();
     assert_eq!(tmp.db.tasks().unwrap(), before);
+}
+
+/// `minutes` past 9:00 on a fixed day, for session times.
+fn at(minutes: i64) -> DateTime<Utc> {
+    "2026-11-22T09:00:00Z".parse::<DateTime<Utc>>().unwrap() + TimeDelta::minutes(minutes)
+}
+
+fn running(tmp: &TmpDb) -> Option<Session> {
+    tmp.db
+        .sessions()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.ended_at.is_none())
+}
+
+#[test]
+fn work_takes_its_activity_from_the_task_its_parent_or_its_project() {
+    let mut tmp = TmpDb::new();
+    let plain = tmp.add(in_project("plain", "janner"));
+    let janner = tmp.db.projects().unwrap()[0].id;
+    tmp.db
+        .edit_project(janner, "janner", Some("programming"))
+        .unwrap();
+    let writing = tmp.add(Draft {
+        activity: Some("writing".to_string()),
+        ..in_project("notes", "janner")
+    });
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("tag"), Some(writing), today())
+        .unwrap();
+
+    tmp.db.start_work(plain, at(0)).unwrap();
+    assert_eq!(
+        running(&tmp).unwrap().activity.as_deref(),
+        Some("programming")
+    );
+    assert_eq!(tmp.task(plain).status, Status::Doing);
+    tmp.db.start_work(sub, at(10)).unwrap();
+    assert_eq!(running(&tmp).unwrap().activity.as_deref(), Some("writing"));
+    tmp.db.start_work(writing, at(20)).unwrap();
+    assert_eq!(running(&tmp).unwrap().activity.as_deref(), Some("writing"));
+    // Each start ended the one before, there and then.
+    let sessions = tmp.db.sessions().unwrap();
+    assert_eq!(sessions.len(), 3);
+    assert_eq!(sessions[0].ended_at, Some(at(10)));
+    assert_eq!(sessions[1].ended_at, Some(at(20)));
+}
+
+#[test]
+fn one_session_runs_and_sessions_are_work_or_detours() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    tmp.db.start_work(id, at(0)).unwrap();
+    let insert = |sql: &str| tmp.db.conn.execute(sql, []);
+    assert!(insert("INSERT INTO sessions (started_at, detour) VALUES ('x', 'break')").is_err());
+    // Work has a task and no detour; a detour, neither task nor activity.
+    let ended = "INSERT INTO sessions (started_at, ended_at";
+    assert!(insert(&format!("{ended}) VALUES ('x', 'y')")).is_err());
+    assert!(
+        insert(&format!(
+            "{ended}, task_id, detour) VALUES ('x', 'y', {id}, 'break')"
+        ))
+        .is_err()
+    );
+    assert!(
+        insert(&format!(
+            "{ended}, activity, detour) VALUES ('x', 'y', 'z', 'break')"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn detours_step_away_and_undo_puts_work_back() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    let nothing = tmp.db.start_detour(Detour::Interruption, at(0));
+    assert_eq!(
+        nothing.unwrap_err().to_string(),
+        "Nothing is running to interrupt."
+    );
+    tmp.db.start_work(id, at(0)).unwrap();
+    let change = tmp.db.start_detour(Detour::Interruption, at(30)).unwrap();
+    assert_eq!(running(&tmp).unwrap().detour, Some(Detour::Interruption));
+    // The same detour again changes nothing.
+    assert!(
+        tmp.db
+            .start_detour(Detour::Interruption, at(31))
+            .unwrap()
+            .is_empty()
+    );
+    tmp.db.undo(&change).unwrap();
+    let back = running(&tmp).unwrap();
+    assert_eq!((back.task_id, back.started_at), (Some(id), at(0)));
+    assert_eq!(tmp.db.sessions().unwrap().len(), 1);
+    // A break needs nothing running.
+    tmp.db.stop(at(40)).unwrap();
+    tmp.db.start_detour(Detour::Break, at(45)).unwrap();
+    assert_eq!(running(&tmp).unwrap().detour, Some(Detour::Break));
+}
+
+#[test]
+fn done_or_dropped_its_work_stops() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(draft("parent"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("sub"), Some(parent), today())
+        .unwrap();
+    tmp.db.start_work(sub, at(0)).unwrap();
+    // Closing another task leaves it running; closing its parent stops it.
+    let other = tmp.add(draft("other"));
+    tmp.db.set_status(other, Status::Done, today()).unwrap();
+    assert!(running(&tmp).is_some());
+    let change = tmp.db.set_status(parent, Status::Done, today()).unwrap();
+    assert!(running(&tmp).is_none());
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(running(&tmp).unwrap().task_id, Some(sub));
+    // A closed task can't be started.
+    tmp.db.set_status(other, Status::Dropped, today()).unwrap();
+    assert!(tmp.db.start_work(other, at(5)).is_err());
+}
+
+#[test]
+fn tracked_time_keeps_its_task_and_project() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(in_project("release", "jiary"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("notes"), Some(parent), today())
+        .unwrap();
+    tmp.db.start_work(sub, at(0)).unwrap();
+    tmp.db.stop(at(10)).unwrap();
+    assert_eq!(
+        tmp.db.delete_task(parent).unwrap_err().to_string(),
+        "release has time tracked on it; drop it (-) instead."
+    );
+    assert!(tmp.db.delete_task(sub).is_err());
+    let jiary = tmp.db.projects().unwrap()[0].id;
+    assert_eq!(
+        tmp.db.delete_project(jiary).unwrap_err().to_string(),
+        "jiary has time tracked on it; archive it (z) instead."
+    );
+}
+
+#[test]
+fn the_start_moves_and_a_switch_moves_with_it() {
+    let mut tmp = TmpDb::new();
+    let a = tmp.add(draft("a"));
+    let b = tmp.add(draft("b"));
+    tmp.db.start_work(a, at(0)).unwrap();
+    tmp.db.start_work(b, at(30)).unwrap();
+    // Started b earlier: a ended earlier too.
+    tmp.db.shift_start(-5, at(40)).unwrap();
+    let sessions = tmp.db.sessions().unwrap();
+    assert_eq!(sessions[0].ended_at, Some(at(25)));
+    assert_eq!(sessions[1].started_at, at(25));
+    // a keeps a minute.
+    tmp.db.shift_start(-60, at(40)).unwrap();
+    assert_eq!(running(&tmp).unwrap().started_at, at(1));
+    // Never past now.
+    tmp.db.shift_start(60, at(40)).unwrap();
+    assert_eq!(running(&tmp).unwrap().started_at, at(40));
+
+    // After a gap, the start stops at the end before it.
+    tmp.db.stop(at(50)).unwrap();
+    tmp.db.start_work(a, at(70)).unwrap();
+    tmp.db.shift_start(-60, at(80)).unwrap();
+    assert_eq!(running(&tmp).unwrap().started_at, at(50));
+}
+
+#[test]
+fn focus_is_rated_once_it_ends() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    tmp.db.start_work(id, at(0)).unwrap();
+    let session = running(&tmp).unwrap().id;
+    assert!(tmp.db.set_focus(session, 3).is_err());
+    tmp.db.stop(at(10)).unwrap();
+    tmp.db.set_focus(session, 3).unwrap();
+    assert_eq!(tmp.db.sessions().unwrap()[0].focus, Some(3));
+}
+
+#[test]
+fn absorbed_changes_undo_as_one() {
+    let mut tmp = TmpDb::new();
+    let (id, mut change) = tmp.db.add_task(&draft("new"), None, today()).unwrap();
+    change.absorb(tmp.db.start_work(id, at(0)).unwrap());
+    tmp.db.undo(&change).unwrap();
+    assert!(tmp.db.tasks().unwrap().is_empty());
+    assert!(tmp.db.sessions().unwrap().is_empty());
 }

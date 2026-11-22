@@ -10,6 +10,8 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
+use std::time::Instant;
+
 use super::views::week_start;
 use super::*;
 
@@ -231,14 +233,17 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
 }
 
 #[test]
-fn doing_and_dropped_toggle_back_to_todo() {
+fn working_marks_doing_and_dropping_toggles_back() {
     let mut t = TestApp::new();
-    t.add("a").select("a").keys("s");
-    assert_eq!(t.rows()[1], "  [>] a");
+    t.add("a").select("a").keys("w");
+    assert_eq!(t.rows()[1], "  [●] a  0m");
+    // Stopped, it's still being done.
     t.keys("s");
-    assert_eq!(t.rows()[1], "  [ ] a");
+    assert_eq!(t.rows()[1], "  [>] a");
     t.keys(".-");
     assert_eq!(t.rows()[1], "  [-] a");
+    t.keys("-");
+    assert_eq!(t.rows()[1], "  [ ] a");
 }
 
 #[test]
@@ -343,7 +348,7 @@ fn today_has_what_is_doing_overdue_and_on_today() {
         .add("someday");
     t.add(&format!("later on:{}", t.day(9)));
     t.app.show_view(View::Projects);
-    t.select("someday").keys("s");
+    t.select("someday").keys("ws");
     t.app.show_view(View::Today);
     assert_eq!(
         t.rows(),
@@ -596,7 +601,7 @@ fn the_details_show_the_selected_task_on_a_wide_screen() {
     let wide = t.screen_at(120, 20);
     assert!(wide.contains("Details"), "{wide}");
     assert!(wide.contains("jiary · todo"), "{wide}");
-    assert!(wide.contains("due    tomorrow"), "{wide}");
+    assert!(wide.contains("due       tomorrow"), "{wide}");
     assert!(wide.contains("Subtasks  0/1"), "{wide}");
     assert!(wide.contains("mention the week"), "{wide}");
     // From the sidebar, a summary of the view.
@@ -613,7 +618,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("17 commands"),
+        t.screen_at(80, 24).contains("25 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -651,4 +656,129 @@ fn help_shows_every_key_and_any_key_closes_it() {
     t.keys("q");
     assert!(t.app.overlay.is_none());
     assert_eq!(t.app.view, View::Today);
+}
+
+#[test]
+fn w_works_switches_and_stops() {
+    let mut t = TestApp::new();
+    t.add("write notes").add("review");
+    assert!(t.app.strip_line().to_string().contains("Not working."));
+    t.select("write").keys("w");
+    assert_eq!(t.status(), "Working on write notes. u undoes.");
+    let strip = t.app.strip_line().to_string();
+    assert!(strip.contains("● 0:00:0"), "{strip}");
+    assert!(strip.contains("write notes"), "{strip}");
+    // w on another task switches; the one ended gets the focus question.
+    t.select("review").keys("w");
+    assert_eq!(
+        t.app.running().unwrap().task_id,
+        t.app.tasks.get(1).map(|t| t.id)
+    );
+    assert!(
+        t.app
+            .strip_line()
+            .to_string()
+            .contains("How focused was write notes?")
+    );
+    // 1–3 rate it rather than pick a view, then pick views again.
+    t.keys("3");
+    assert_eq!(t.status(), "Focus: good. u undoes.");
+    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.sessions[0].focus, Some(3));
+    // w on the task that runs stops it.
+    t.keys("w");
+    assert!(t.app.running().is_none());
+    t.app.rating.as_mut().unwrap().until = Instant::now();
+    t.keys("1");
+    assert_eq!(t.app.view, View::Today);
+}
+
+#[test]
+fn a_rating_undoes_with_what_ended_the_work() {
+    let mut t = TestApp::new();
+    t.add("a").select("a").keys("w").keys("s").keys("2");
+    t.keys("u");
+    let running = t.app.running().unwrap();
+    assert_eq!(running.focus, None);
+    assert_eq!(t.app.sessions.len(), 1);
+}
+
+#[test]
+fn capital_w_works_on_something_new() {
+    let mut t = TestApp::on_today();
+    t.keys("W");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
+    t.ctrl_u()
+        .keys("fix the printer p:home @admin")
+        .key(KeyCode::Enter);
+    assert!(
+        t.status().starts_with("Working on fix the printer."),
+        "{}",
+        t.status()
+    );
+    let task = t.app.selected_task().unwrap();
+    assert_eq!(task.activity.as_deref(), Some("admin"));
+    assert_eq!(t.app.running().unwrap().activity.as_deref(), Some("admin"));
+    // One undo takes the task and its session.
+    t.keys("u");
+    assert!(t.app.tasks.is_empty());
+    assert!(t.app.sessions.is_empty());
+}
+
+#[test]
+fn detours_and_back() {
+    let mut t = TestApp::new();
+    t.add("deep work").select("deep").keys("w");
+    t.keys("i");
+    assert_eq!(
+        t.status(),
+        "Interruption. r goes back to deep work. u undoes."
+    );
+    // The work it ended asks about focus first.
+    assert!(t.app.strip_line().to_string().contains("deep work?"));
+    t.app.rating = None;
+    let strip = t.app.strip_line().to_string();
+    assert!(
+        strip.contains("Interruption · r goes back to deep work"),
+        "{strip}"
+    );
+    // An interruption or a break isn't focused work: no question when
+    // it ends.
+    t.keys("b");
+    assert!(t.app.rating.is_none());
+    t.keys("r");
+    assert_eq!(t.status(), "Back to deep work. u undoes.");
+    assert!(t.app.rating.is_none());
+    t.keys("r");
+    assert_eq!(t.status(), "Already working on deep work.");
+}
+
+#[test]
+fn done_stops_the_work_and_time_is_kept() {
+    let mut t = TestApp::new();
+    t.add("a est:1h").select("a").keys("w");
+    assert_eq!(t.rows()[1], "  [●] a  0m/1h");
+    t.keys("x");
+    assert!(t.app.running().is_none());
+    assert!(t.app.rating.is_some());
+    t.keys(".").select("a").keys("d");
+    assert_eq!(t.status(), "a has time tracked on it; drop it (-) instead.");
+}
+
+#[test]
+fn a_projects_line_sets_its_activity() {
+    let mut t = TestApp::new();
+    t.add("a p:janner");
+    t.select("janner").keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "janner");
+    t.keys(" @programming").key(KeyCode::Enter);
+    assert_eq!(t.app.projects[0].activity.as_deref(), Some("programming"));
+    t.select("janner").keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "janner @programming");
+    t.key(KeyCode::Esc);
+    t.select("[ ] a").keys("w");
+    assert_eq!(
+        t.app.running().unwrap().activity.as_deref(),
+        Some("programming")
+    );
 }

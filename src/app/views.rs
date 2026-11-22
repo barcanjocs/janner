@@ -318,6 +318,7 @@ mod tests {
             created_at: Utc::now(),
             done_at: None,
             series_id: None,
+            activity: None,
         }
     }
 

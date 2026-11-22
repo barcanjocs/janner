@@ -1,0 +1,78 @@
+# Tracking time
+
+Janner records the time you spend on your tasks: when you started and
+stopped, what kind of work it was, and how focused you were. It's
+[Jiary](https://github.com/barcanjocs/jiary)'s time tracking, built in.
+
+## Working on a task
+
+Select a task and press `w`. The strip at the top shows what's running
+and for how long:
+
+```
+ ● 0:42:07  write the release notes · janner · writing
+```
+
+The task shows `[●]` in the list and is marked doing (`[>]` once you
+stop). Its time spent shows beside its estimate, like `1h10/2h`.
+
+- `w` on another task switches to it: the first one ends there and then.
+- `w` on the task that's running stops it, and so does `s`, from
+  anywhere.
+- Marking a task done (`x`) or dropped (`-`) stops its work too.
+
+Quitting Janner leaves the session running; it's there when you come
+back.
+
+## Something new
+
+`W` opens a `Work on:` line, the same as quick add's: `fix the printer
+p:home @admin` makes the task and starts working on it at once. What you
+did unplanned is then a task like any other, in its project.
+
+## Activities
+
+Each session records what kind of work it was. It comes from the task's
+activity (`@writing` in quick add), else its parent task's, else its
+project's (`janner @programming` on the project's line), else none.
+A session keeps the activity it started with, so changing a task's later
+doesn't rewrite your history.
+
+## Rating your focus
+
+For 5 seconds after work ends, the strip asks how focused it was, with a
+bar that drains:
+
+- `1`: bad (fragmented, many switches)
+- `2`: ok
+- `3`: good (deep flow)
+
+While the question shows, `1` to `3` rate rather than pick views. Ignore
+it and the session stays unrated. Undoing (`u`) takes the rating back
+with whatever ended the work.
+
+## Stepping away
+
+Three keys step you out of your work:
+
+- `i`: an interruption (a colleague, a call, a message you had to answer).
+- `b`: a break, on purpose. It works with nothing running too.
+- `m`: a meeting. It counts as work time.
+
+`r` goes back to the task you last worked on. So an interruption is a
+round trip of two keys, `i` … `r`. Interruptions are counted per day:
+the details pane shows today's when Today is selected in the sidebar.
+
+## Fixing the start
+
+Started late? `{` moves the running session's start 5 minutes earlier,
+`}` 5 minutes later, never into the future. If it began by switching
+from another session, that one's end moves with it (keeping at least a
+minute). After a gap, the start stops at the end of the session before.
+
+## What the details show
+
+The details pane lists a task's sessions (when, how long, and its focus
+as `F1` to `F3`), its time spent with its subtasks', and, for a repeating
+task, the time across all its occurrences. With Today selected in the
+sidebar, the day's work time and interruptions.

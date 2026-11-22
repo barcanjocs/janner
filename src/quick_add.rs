@@ -3,7 +3,8 @@
 //! title: `write release notes p:jiary due:fri on:mon est:1h every:week`.
 //!
 //! - `p:` project, `due:` due date, `on:` scheduled day, `est:` estimate,
-//!   `every:` repeat rule (see repeat.rs).
+//!   `every:` repeat rule (see repeat.rs), and `@` the activity
+//!   (`@writing`, `@"deep work"`).
 //! - Dates: `today`, `tomorrow`, a weekday (the next one, never today),
 //!   `YYYY-MM-DD`. Estimates: `30m`, `1h`, `1h30`.
 //! - Quotes make a phrase (`p:"side project"`); a word that starts with a
@@ -26,6 +27,13 @@ pub fn parse(input: &str, today: NaiveDate) -> Result<Draft, String> {
     let mut title = Vec::new();
     let mut seen = Vec::new();
     for word in words(input) {
+        if let Some(activity) = activity(&word) {
+            if draft.activity.is_some() {
+                return Err("@ is there twice.".to_string());
+            }
+            draft.activity = Some(activity.to_string());
+            continue;
+        }
         let Some((prefix, value)) = prefixed(&word) else {
             title.push(word.text);
             continue;
@@ -56,17 +64,32 @@ pub fn parse(input: &str, today: NaiveDate) -> Result<Draft, String> {
     Ok(draft)
 }
 
+/// A project's line, as `e` opens it: its name and `@activity`, the
+/// activity its tasks' work has unless they say.
+pub fn parse_project(input: &str) -> Result<(String, Option<String>), String> {
+    let mut name = Vec::new();
+    let mut found = None;
+    for word in words(input) {
+        match activity(&word) {
+            Some(_) if found.is_some() => return Err("@ is there twice.".to_string()),
+            Some(activity) => found = Some(activity.to_string()),
+            None => name.push(word.text),
+        }
+    }
+    Ok((name.join(" "), found))
+}
+
+/// A project's line for `parse_project`.
+pub fn format_project(name: &str, activity: Option<&str>) -> String {
+    let mut words = title_words(name);
+    words.extend(activity.map(format_activity));
+    words.join(" ")
+}
+
 /// `task` as a line `parse` reads back to the same fields, its project
 /// named `project`.
 pub fn format(task: &Task, project: Option<&str>) -> String {
-    let mut words = task
-        .title
-        .split(' ')
-        .map(|word| match prefixed(&Word::plain(word)) {
-            Some(_) => format!("\"{word}\""),
-            None => word.to_string(),
-        })
-        .collect::<Vec<_>>();
+    let mut words = title_words(&task.title);
     if let Some(project) = project {
         words.push(match project.contains(' ') {
             true => format!("p:\"{project}\""),
@@ -85,7 +108,29 @@ pub fn format(task: &Task, project: Option<&str>) -> String {
     if let Some(rule) = task.repeat {
         words.push(format!("every:{rule}"));
     }
+    words.extend(task.activity.as_deref().map(format_activity));
     words.join(" ")
+}
+
+/// A title's words, those that would read as a field quoted.
+fn title_words(title: &str) -> Vec<String> {
+    title
+        .split(' ')
+        .map(|word| {
+            let plain = Word::plain(word);
+            match prefixed(&plain).is_some() || activity(&plain).is_some() {
+                true => format!("\"{word}\""),
+                false => word.to_string(),
+            }
+        })
+        .collect()
+}
+
+fn format_activity(activity: &str) -> String {
+    match activity.contains(' ') {
+        true => format!("@\"{activity}\""),
+        false => format!("@{activity}"),
+    }
 }
 
 /// "30m", "1h", "1h30": quick add's way of writing an estimate.
@@ -145,6 +190,14 @@ fn prefixed(word: &Word) -> Option<(&'static str, &str)> {
         .into_iter()
         .find(|known| known.eq_ignore_ascii_case(prefix))?;
     Some((prefix, value))
+}
+
+/// A word's activity, when it's `@` and one.
+fn activity(word: &Word) -> Option<&str> {
+    if word.quoted {
+        return None;
+    }
+    word.text.strip_prefix('@').filter(|a| !a.trim().is_empty())
 }
 
 fn parse_date(value: &str, today: NaiveDate) -> Result<NaiveDate, String> {
@@ -212,7 +265,7 @@ mod tests {
 
     #[test]
     fn prefixes_set_fields_and_the_rest_is_the_title() {
-        let draft = ok("write release notes p:jiary due:fri on:mon est:1h every:week");
+        let draft = ok("write release notes p:jiary due:fri on:mon est:1h every:week @writing");
         assert_eq!(
             draft,
             Draft {
@@ -222,6 +275,7 @@ mod tests {
                 scheduled: Some(date("2026-11-23")),
                 estimate_minutes: Some(60),
                 repeat: Repeat::parse("week"),
+                activity: Some("writing".to_string()),
             }
         );
         // Anywhere in the line, any case, spaces collapsed.
@@ -239,6 +293,17 @@ mod tests {
         let draft = ok("be \"on:call\" this week");
         assert_eq!(draft.title, "be on:call this week");
         assert_eq!(draft.scheduled, None);
+        assert_eq!(
+            ok("plan @\"deep work\"").activity.as_deref(),
+            Some("deep work")
+        );
+        let draft = ok("email \"@team\"");
+        assert_eq!(
+            (draft.title.as_str(), draft.activity),
+            ("email @team", None)
+        );
+        // A lone @ is title text.
+        assert_eq!(ok("meet @ 3").title, "meet @ 3");
         // Unknown prefixes are title text too, so links survive.
         assert_eq!(
             ok("read https://example.com").title,
@@ -284,6 +349,7 @@ mod tests {
                 "someday isn't a date; try today, tomorrow, fri or 2026-11-22.",
             ),
             ("x est:lots", "lots isn't an estimate; try 30m, 1h or 1h30."),
+            ("x @a @b", "@ is there twice."),
         ] {
             assert_eq!(parse(input, today()), Err(error.to_string()), "{input}");
         }
@@ -294,7 +360,7 @@ mod tests {
     fn format_reads_back_to_the_same_fields() {
         let task = Task {
             id: 1,
-            title: "be on:call for p:x".to_string(),
+            title: "be on:call for p:x @home".to_string(),
             project_id: Some(1),
             parent_id: None,
             notes: None,
@@ -306,12 +372,13 @@ mod tests {
             created_at: Utc::now(),
             done_at: None,
             series_id: None,
+            activity: Some("deep work".to_string()),
         };
         let line = format(&task, Some("side project"));
         assert_eq!(
             line,
-            "be \"on:call\" for \"p:x\" p:\"side project\" on:2026-11-30 due:2026-12-01 \
-             est:1h30 every:mon,thu"
+            "be \"on:call\" for \"p:x\" \"@home\" p:\"side project\" on:2026-11-30 \
+             due:2026-12-01 est:1h30 every:mon,thu @\"deep work\""
         );
         let draft = ok(&line);
         assert_eq!(draft.title, task.title);
@@ -320,5 +387,21 @@ mod tests {
         assert_eq!(draft.due, task.due);
         assert_eq!(draft.estimate_minutes, task.estimate_minutes);
         assert_eq!(draft.repeat, task.repeat);
+        assert_eq!(draft.activity, task.activity);
+    }
+
+    #[test]
+    fn a_projects_line_is_its_name_and_activity() {
+        assert_eq!(
+            parse_project("side project @programming"),
+            Ok(("side project".to_string(), Some("programming".to_string())))
+        );
+        assert_eq!(parse_project("home"), Ok(("home".to_string(), None)));
+        let line = format_project("@work", Some("deep work"));
+        assert_eq!(line, "\"@work\" @\"deep work\"");
+        assert_eq!(
+            parse_project(&line),
+            Ok(("@work".to_string(), Some("deep work".to_string())))
+        );
     }
 }

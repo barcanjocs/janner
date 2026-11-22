@@ -1,4 +1,4 @@
-//! The db: tasks and projects in one SQLite file (see DEVELOPMENT.md,
+//! The db: tasks, projects and the time tracked on them, in one SQLite file (see DEVELOPMENT.md,
 //! *Growing the schema* and *Syncing between machines*).
 //!
 //! Every change runs in one transaction and returns a [`Change`]: the rows
@@ -7,18 +7,20 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::repeat::Repeat;
+use crate::session::{Detour, Session};
 use crate::task::{Draft, Project, Status, Task};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
 /// a step never changes once released.
 const MIGRATIONS: &[&str] = &[
-    // 1: projects, and tasks with their subtasks and repeat rules.
+    // 1: projects, tasks with their subtasks and repeat rules, and the
+    // sessions tracked on them.
     // AUTOINCREMENT so an id is never reused, even after a delete: time
     // tracked on a task will point at it by id. series_id ties a repeating task's
     // occurrences together: the first one's id, set when the first next
@@ -29,7 +31,8 @@ const MIGRATIONS: &[&str] = &[
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         notes TEXT,
         created_at TEXT NOT NULL,
-        archived_at TEXT
+        archived_at TEXT,
+        activity TEXT
     );
     CREATE TABLE tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,16 +48,46 @@ const MIGRATIONS: &[&str] = &[
         repeat TEXT,
         created_at TEXT NOT NULL,
         done_at TEXT,
-        series_id INTEGER
+        series_id INTEGER,
+        activity TEXT
     );
     CREATE INDEX tasks_project ON tasks(project_id);
     CREATE INDEX tasks_parent ON tasks(parent_id);
-    CREATE INDEX tasks_series ON tasks(series_id);",
+    CREATE INDEX tasks_series ON tasks(series_id);
+    -- Work on a task, or a detour: never both. RESTRICT: a task with
+    -- time on it can't be deleted (Db::delete_task says so first).
+    CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE RESTRICT,
+        activity TEXT,
+        detour TEXT CHECK (detour IN ('interruption', 'break', 'meeting')),
+        focus INTEGER CHECK (focus BETWEEN 1 AND 3),
+        CHECK ((task_id IS NULL) = (detour IS NOT NULL)),
+        CHECK (detour IS NULL OR activity IS NULL)
+    );
+    CREATE INDEX sessions_task ON sessions(task_id);
+    CREATE INDEX sessions_started ON sessions(started_at);
+    -- At most one runs. UNIQUE would ignore the NULLs, hence triggers
+    -- (as in Jiary); a row may be written over itself (undo's upserts).
+    CREATE TRIGGER one_running_insert BEFORE INSERT ON sessions
+    WHEN NEW.ended_at IS NULL AND EXISTS
+        (SELECT 1 FROM sessions WHERE ended_at IS NULL AND id IS NOT NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'another session is running'); END;
+    CREATE TRIGGER one_running_update BEFORE UPDATE OF ended_at ON sessions
+    WHEN NEW.ended_at IS NULL AND EXISTS
+        (SELECT 1 FROM sessions WHERE ended_at IS NULL AND id IS NOT NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'another session is running'); END;",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, notes, status, due, scheduled, \
-                            estimate_minutes, repeat, created_at, done_at, series_id";
-const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at";
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity";
+const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity";
+const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
+
+/// How far `{` and `}` move the running session's start.
+pub const SHIFT_MINUTES: i64 = 5;
 
 /// How long a statement waits for another connection's write before
 /// failing.
@@ -103,14 +136,53 @@ fn invalid<T>(why: impl Into<String>) -> Result<T, DbError> {
 pub struct Change {
     projects_before: Vec<Project>,
     tasks_before: Vec<Task>,
+    sessions_before: Vec<Session>,
     created_projects: Vec<i64>,
     created_tasks: Vec<i64>,
+    created_sessions: Vec<i64>,
 }
 
 impl Change {
     /// Nothing changed (say, a task set to the status it had).
     pub fn is_empty(&self) -> bool {
         *self == Change::default()
+    }
+
+    /// `later`, made after this, folded in: undoing the two is one undo.
+    /// What each touched first is what's put back.
+    pub fn absorb(&mut self, later: Change) {
+        let tasks = self.tasks_before.iter().map(|t| t.id).collect::<Vec<_>>();
+        let projects = self
+            .projects_before
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>();
+        let sessions = self
+            .sessions_before
+            .iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>();
+        self.tasks_before.extend(
+            later
+                .tasks_before
+                .into_iter()
+                .filter(|t| !tasks.contains(&t.id)),
+        );
+        self.projects_before.extend(
+            later
+                .projects_before
+                .into_iter()
+                .filter(|p| !projects.contains(&p.id)),
+        );
+        self.sessions_before.extend(
+            later
+                .sessions_before
+                .into_iter()
+                .filter(|s| !sessions.contains(&s.id)),
+        );
+        self.created_projects.extend(later.created_projects);
+        self.created_tasks.extend(later.created_tasks);
+        self.created_sessions.extend(later.created_sessions);
     }
 }
 
@@ -172,6 +244,7 @@ impl Db {
             created_at: now(),
             done_at: None,
             series_id: None,
+            activity: None,
         };
         apply_draft(&tx, &mut new, draft, parent.as_ref(), today, &mut change)?;
         let id = insert_task(&tx, &new)?;
@@ -274,6 +347,14 @@ impl Db {
             }
         }
         upsert_task(&tx, &changed)?;
+        // Done or dropped, its work stops.
+        if status.is_closed()
+            && let Some(running) = running(&tx)?
+            && let Some(on) = running.task_id
+            && (on == id || task(&tx, on)?.parent_id == Some(id))
+        {
+            end_running(&tx, now(), &mut change)?;
+        }
         tx.commit()?;
         Ok(change)
     }
@@ -296,18 +377,37 @@ impl Db {
         Ok(change)
     }
 
-    /// Deletes a task and its subtasks.
+    /// Deletes a task and its subtasks, unless time is tracked on them.
     pub fn delete_task(&mut self, id: i64) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
-        change.tasks_before.push(task(&tx, id)?);
+        let deleted = task(&tx, id)?;
+        let tracked: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE task_id IN
+                (SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1))",
+            [id],
+            |row| row.get(0),
+        )?;
+        if tracked {
+            return invalid(format!(
+                "{} has time tracked on it; drop it (-) instead.",
+                deleted.title
+            ));
+        }
+        change.tasks_before.push(deleted);
         change.tasks_before.extend(subtasks(&tx, id)?);
         tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(change)
     }
 
-    pub fn rename_project(&mut self, id: i64, name: &str) -> Result<Change, DbError> {
+    /// Renames a project and sets its activity (none clears it).
+    pub fn edit_project(
+        &mut self,
+        id: i64,
+        name: &str,
+        activity: Option<&str>,
+    ) -> Result<Change, DbError> {
         let name = name.trim();
         if name.is_empty() {
             return invalid("A project needs a name.");
@@ -320,8 +420,13 @@ impl Db {
             return invalid(format!("There's already a project named {}.", other.name));
         }
         let mut renamed = project(&tx, id)?;
+        let activity = activity.map(str::trim).filter(|a| !a.is_empty());
+        if renamed.name == name && renamed.activity.as_deref() == activity {
+            return Ok(change);
+        }
         change.projects_before.push(renamed.clone());
         renamed.name = name.to_string();
+        renamed.activity = activity.map(str::to_string);
         upsert_project(&tx, &renamed)?;
         tx.commit()?;
         Ok(change)
@@ -343,11 +448,25 @@ impl Db {
         Ok(change)
     }
 
-    /// Deletes a project; its tasks stay, without a project.
+    /// Deletes a project; its tasks stay, without a project. Not when
+    /// time is tracked on its tasks: the time would lose its project.
     pub fn delete_project(&mut self, id: i64) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
-        change.projects_before.push(project(&tx, id)?);
+        let deleted = project(&tx, id)?;
+        let tracked: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions JOIN tasks ON tasks.id = sessions.task_id
+                WHERE tasks.project_id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if tracked {
+            return invalid(format!(
+                "{} has time tracked on it; archive it (z) instead.",
+                deleted.name
+            ));
+        }
+        change.projects_before.push(deleted);
         let mut stmt = tx.prepare(&format!(
             "SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ?1 ORDER BY id"
         ))?;
@@ -358,20 +477,190 @@ impl Db {
         Ok(change)
     }
 
-    /// Puts back what `change` touched and removes what it made.
+    /// Every session, oldest first.
+    pub fn sessions(&self) -> Result<Vec<Session>, DbError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {SESSION_COLUMNS} FROM sessions ORDER BY started_at, id"
+        ))?;
+        let rows = stmt.query_map([], read_session)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Starts work on task `id` at `now`, ending what runs, and marks the
+    /// task doing. The session's activity is the task's, else its
+    /// parent's, else its project's.
+    pub fn start_work(&mut self, id: i64, now: DateTime<Utc>) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut on = task(&tx, id)?;
+        if on.status.is_closed() {
+            return invalid(format!(
+                "{} is {}; x reopens it.",
+                on.title,
+                on.status.as_str()
+            ));
+        }
+        let parent = on.parent_id.map(|p| task(&tx, p)).transpose()?;
+        let project = match parent.as_ref().map_or(on.project_id, |p| p.project_id) {
+            Some(p) => Some(project(&tx, p)?),
+            None => None,
+        };
+        let activity = on
+            .activity
+            .clone()
+            .or_else(|| parent.and_then(|p| p.activity))
+            .or_else(|| project.and_then(|p| p.activity));
+        end_running(&tx, now, &mut change)?;
+        let session = Session {
+            id: 0,
+            started_at: now,
+            ended_at: None,
+            task_id: Some(id),
+            activity,
+            detour: None,
+            focus: None,
+        };
+        change.created_sessions.push(insert_session(&tx, &session)?);
+        if on.status == Status::Todo {
+            change.tasks_before.push(on.clone());
+            on.status = Status::Doing;
+            upsert_task(&tx, &on)?;
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Steps away from what runs into `detour`. Nothing changes when it's
+    /// that detour already; an interruption needs something to interrupt.
+    pub fn start_detour(&mut self, detour: Detour, now: DateTime<Utc>) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let current = running(&tx)?;
+        if current.as_ref().is_some_and(|s| s.detour == Some(detour)) {
+            return Ok(change);
+        }
+        if detour == Detour::Interruption && current.is_none() {
+            return invalid("Nothing is running to interrupt.");
+        }
+        end_running(&tx, now, &mut change)?;
+        let session = Session {
+            id: 0,
+            started_at: now,
+            ended_at: None,
+            task_id: None,
+            activity: None,
+            detour: Some(detour),
+            focus: None,
+        };
+        change.created_sessions.push(insert_session(&tx, &session)?);
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Ends the running session at `now`.
+    pub fn stop(&mut self, now: DateTime<Utc>) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        if !end_running(&tx, now, &mut change)? {
+            return invalid("Nothing is running.");
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Rates an ended session's focus, 1 to 3.
+    pub fn set_focus(&mut self, id: i64, focus: u8) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut rated = session(&tx, id)?;
+        if rated.ended_at.is_none() {
+            return invalid("A session is rated once it ends.");
+        }
+        change.sessions_before.push(rated.clone());
+        rated.focus = Some(focus);
+        upsert_session(&tx, &rated)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Moves the running session's start by `minutes` (started late, or
+    /// early), never past `now`. When it began as the one before ended (a
+    /// switch), that one's end moves with it, keeping a minute; after a
+    /// gap, the start stops at that end.
+    pub fn shift_start(&mut self, minutes: i64, now: DateTime<Utc>) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let Some(mut current) = running(&tx)? else {
+            return invalid("Nothing is running.");
+        };
+        let before = tx
+            .query_row(
+                &format!(
+                    "SELECT {SESSION_COLUMNS} FROM sessions WHERE id != ?1 AND started_at <= ?2
+                     ORDER BY started_at DESC, id DESC LIMIT 1"
+                ),
+                params![current.id, stamp(current.started_at)],
+                read_session,
+            )
+            .optional()?;
+        let mut start = (current.started_at + TimeDelta::minutes(minutes)).min(now);
+        let switched = before
+            .as_ref()
+            .is_some_and(|b| b.ended_at == Some(current.started_at));
+        if let Some(mut before) = before {
+            match switched {
+                true => {
+                    start = start.max(before.started_at + TimeDelta::minutes(1));
+                    change.sessions_before.push(before.clone());
+                    before.ended_at = Some(start);
+                    upsert_session(&tx, &before)?;
+                }
+                false => start = start.max(before.ended_at.unwrap_or(start)),
+            }
+        }
+        if start == current.started_at {
+            return Ok(Change::default());
+        }
+        change.sessions_before.push(current.clone());
+        current.started_at = start;
+        upsert_session(&tx, &current)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Puts back what `change` touched and removes what it made. Sessions
+    /// go first and come back last: they point at tasks.
     pub fn undo(&mut self, change: &Change) -> Result<(), DbError> {
         let tx = self.conn.transaction()?;
+        for id in &change.created_sessions {
+            tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        }
         for id in &change.created_tasks {
             tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
         }
         for project in &change.projects_before {
             upsert_project(&tx, project)?;
         }
-        // Parents before their subtasks, which point at them.
-        let mut tasks = change.tasks_before.iter().collect::<Vec<_>>();
+        // Parents before their subtasks, which point at them; not the ones
+        // the change made (a task made then started).
+        let mut tasks = change
+            .tasks_before
+            .iter()
+            .filter(|t| !change.created_tasks.contains(&t.id))
+            .collect::<Vec<_>>();
         tasks.sort_by_key(|t| t.parent_id.is_some());
         for task in tasks {
             upsert_task(&tx, task)?;
+        }
+        // The one that ran before last, so it's the one running after.
+        let mut sessions = change
+            .sessions_before
+            .iter()
+            .filter(|s| !change.created_sessions.contains(&s.id))
+            .collect::<Vec<_>>();
+        sessions.sort_by_key(|s| s.ended_at.is_none());
+        for session in sessions {
+            upsert_session(&tx, session)?;
         }
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
@@ -433,6 +722,7 @@ fn apply_draft(
     task.scheduled = draft.scheduled;
     task.estimate_minutes = draft.estimate_minutes;
     task.repeat = draft.repeat;
+    task.activity = draft.activity.clone();
     if let Some(rule) = draft.repeat
         && task.scheduled.is_none()
         && task.due.is_none()
@@ -512,8 +802,8 @@ fn project_named(conn: &Connection, name: &str) -> Result<Option<Project>, DbErr
 fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
         "INSERT INTO tasks (title, project_id, parent_id, notes, status, due, scheduled,
-                            estimate_minutes, repeat, created_at, done_at, series_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             task.title,
             task.project_id,
@@ -527,6 +817,7 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
             stamp(task.created_at),
             task.done_at.map(stamp),
             task.series_id,
+            task.activity,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -538,15 +829,15 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
 fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO tasks (id, title, project_id, parent_id, notes, status, due, scheduled,
-                            estimate_minutes, repeat, created_at, done_at, series_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
             parent_id = excluded.parent_id, notes = excluded.notes,
             status = excluded.status, due = excluded.due, scheduled = excluded.scheduled,
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
             created_at = excluded.created_at, done_at = excluded.done_at,
-            series_id = excluded.series_id",
+            series_id = excluded.series_id, activity = excluded.activity",
         params![
             task.id,
             task.title,
@@ -561,6 +852,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             stamp(task.created_at),
             task.done_at.map(stamp),
             task.series_id,
+            task.activity,
         ],
     )?;
     Ok(())
@@ -568,20 +860,107 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
 
 fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO projects (id, name, notes, created_at, archived_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO projects (id, name, notes, created_at, archived_at, activity)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, notes = excluded.notes,
-            created_at = excluded.created_at, archived_at = excluded.archived_at",
+            created_at = excluded.created_at, archived_at = excluded.archived_at,
+            activity = excluded.activity",
         params![
             project.id,
             project.name,
             project.notes,
             stamp(project.created_at),
             project.archived_at.map(stamp),
+            project.activity,
         ],
     )?;
     Ok(())
+}
+
+/// The running session, if any.
+fn running(conn: &Connection) -> Result<Option<Session>, DbError> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {SESSION_COLUMNS} FROM sessions WHERE ended_at IS NULL"),
+            [],
+            read_session,
+        )
+        .optional()?)
+}
+
+/// Ends the running session at `now`; false when none runs.
+fn end_running(
+    conn: &Connection,
+    now: DateTime<Utc>,
+    change: &mut Change,
+) -> Result<bool, DbError> {
+    let Some(mut current) = running(conn)? else {
+        return Ok(false);
+    };
+    change.sessions_before.push(current.clone());
+    current.ended_at = Some(now.max(current.started_at));
+    upsert_session(conn, &current)?;
+    Ok(true)
+}
+
+fn session(conn: &Connection, id: i64) -> Result<Session, DbError> {
+    conn.query_row(
+        &format!("SELECT {SESSION_COLUMNS} FROM sessions WHERE id = ?1"),
+        [id],
+        read_session,
+    )
+    .optional()?
+    .map_or_else(|| invalid(format!("There's no session #{id}.")), Ok)
+}
+
+fn insert_session(conn: &Connection, session: &Session) -> Result<i64, DbError> {
+    conn.execute(
+        "INSERT INTO sessions (started_at, ended_at, task_id, activity, detour, focus)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            stamp(session.started_at),
+            session.ended_at.map(stamp),
+            session.task_id,
+            session.activity,
+            session.detour.map(Detour::as_str),
+            session.focus,
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn upsert_session(conn: &Connection, session: &Session) -> Result<(), DbError> {
+    conn.execute(
+        "INSERT INTO sessions (id, started_at, ended_at, task_id, activity, detour, focus)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET
+            started_at = excluded.started_at, ended_at = excluded.ended_at,
+            task_id = excluded.task_id, activity = excluded.activity,
+            detour = excluded.detour, focus = excluded.focus",
+        params![
+            session.id,
+            stamp(session.started_at),
+            session.ended_at.map(stamp),
+            session.task_id,
+            session.activity,
+            session.detour.map(Detour::as_str),
+            session.focus,
+        ],
+    )?;
+    Ok(())
+}
+
+fn read_session(row: &Row) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get(0)?,
+        started_at: parsed(row, 1, parse_stamp)?,
+        ended_at: optional(row, 2, parse_stamp)?,
+        task_id: row.get(3)?,
+        activity: row.get(4)?,
+        detour: optional(row, 5, Detour::parse)?,
+        focus: row.get(6)?,
+    })
 }
 
 fn read_task(row: &Row) -> rusqlite::Result<Task> {
@@ -599,6 +978,7 @@ fn read_task(row: &Row) -> rusqlite::Result<Task> {
         created_at: parsed(row, 10, parse_stamp)?,
         done_at: optional(row, 11, parse_stamp)?,
         series_id: row.get(12)?,
+        activity: row.get(13)?,
     })
 }
 
@@ -609,6 +989,7 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
         notes: row.get(2)?,
         created_at: parsed(row, 3, parse_stamp)?,
         archived_at: optional(row, 4, parse_stamp)?,
+        activity: row.get(5)?,
     })
 }
 

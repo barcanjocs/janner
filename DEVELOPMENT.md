@@ -22,16 +22,20 @@ truth for state — this file plus `git log` is all that is needed to resume.
 
 ## Now
 
-- State (2026-11-22): backlog 1–4 and 4b done. Tasks and projects live
-  in the db (`src/db.rs`, migration step 1) with subtasks, repeat rules
-  (`src/repeat.rs`) and undo; quick add is `src/quick_add.rs`. The TUI
+- State (2026-11-22): backlog 1–5 and 4b done. Tasks, projects and
+  sessions live in the db (`src/db.rs`, migration step 1) with subtasks,
+  repeat rules (`src/repeat.rs`) and undo; sessions and detours are
+  `src/session.rs`; quick add is `src/quick_add.rs`. The TUI
   (`src/app/`) is three panes, foldly's way (see *Views*): `views.rs`
   decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
-- Next: backlog 5 (time tracking), designed with the maintainer
-  2026-11-22: see *Time tracking* for the schema, the keys (`w`, `W`,
-  `s`, `i` `b` `m` `r`) and the focus window.
+- Next: backlog 6 (looking back): Jiary's week and month views and
+  rewind over Janner's sessions, with interruptions per period.
+- Not yet in item 5: activity suggestions (the design says they come from
+  activities used before; Tab completing an `@` word would do), and a
+  Today view of the day's sessions in order (the details pane only shows
+  a task's own).
 - Not yet: notes are one line (`n`), wrapped in the details; a
   multi-line editor could come with item 5's session notes. A long input
   line doesn't scroll sideways. No mouse, and the pane widths are fixed
@@ -292,7 +296,7 @@ Each item should be startable from its scope note alone.
       help; then the Week calendar (tasks only until item 7).
 - [x] **4b. Panes.** The single view became sidebar, list and details,
       foldly's navigation; notes written with `n`.
-- [ ] **5. Time tracking.** Sessions as in *Time tracking*: the table
+- [x] **5. Time tracking.** Sessions as in *Time tracking*: the table
       (in migration step 1 while the maintainer's db is still disposable,
       else a new step), with `tasks.activity`, `projects.activity` and
       quick add's `@`; Jiary's `db.rs` session code and `session.rs`

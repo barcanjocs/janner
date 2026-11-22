@@ -14,6 +14,18 @@ type Group = (&'static str, &'static [(&'static str, &'static str)]);
 
 const LEFT: &[Group] = &[
     (
+        "Time",
+        &[
+            ("w", "work on it; on it, stop"),
+            ("W", "work on something new"),
+            ("s", "stop"),
+            ("i  b  m", "interruption, break, meeting"),
+            ("r", "back to the last task"),
+            ("{  }", "started 5 min earlier / later"),
+            ("1 2 3", "rate focus, just after"),
+        ],
+    ),
+    (
         "Tasks",
         &[
             ("a", "add (in this project or day)"),
@@ -21,7 +33,6 @@ const LEFT: &[Group] = &[
             ("e  Enter", "edit; rename a project"),
             ("n", "notes"),
             ("x", "done, or reopen"),
-            ("s", "doing, or not"),
             ("-", "drop, or reopen"),
             ("d", "delete"),
             ("z", "archive a project"),

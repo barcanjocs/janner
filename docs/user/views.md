@@ -12,6 +12,9 @@ Janner is made to fill the screen, in three panes:
   them. On terminals narrower than 100 columns the details are hidden
   and the list gets their room.
 
+Above the panes, a strip shows what you're working on and for how long
+(see [Tracking time](time.md)).
+
 Keys act on the focused pane, the one with the heavy, coloured border.
 Janner opens on **Today**, with the list focused.
 
@@ -28,7 +31,7 @@ too.
 
 What's on now, in up to three groups:
 
-- **Doing**: tasks you've marked doing (`s`) that have no day.
+- **Doing**: tasks you've worked on (`w`) and not finished, that have no day.
 - **Overdue**: open tasks whose scheduled day or due date has passed,
   the longest overdue first.
 - **Today**: tasks scheduled or due today.

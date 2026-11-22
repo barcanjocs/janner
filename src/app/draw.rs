@@ -8,7 +8,12 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Padding, Paragraph};
 
+use std::time::Instant;
+
+use chrono::{Local, Utc};
+
 use crate::quick_add;
+use crate::session::{Session, fmt_clock};
 use crate::task::{Status, Task};
 use crate::theme;
 
@@ -19,10 +24,12 @@ use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Place, Row, View, place, week_start};
 use super::{App, Message, Overlay, Pane, Purpose};
 
-/// The frame: the panes, the input line (while one is open) and the
-/// status line. Shared by `draw` and `cursor_position`.
-fn chrome(area: Rect, input_open: bool) -> [Rect; 3] {
+/// The frame: the strip with what's running, the panes, the input line
+/// (while one is open) and the status line. Shared by `draw` and
+/// `cursor_position`.
+fn chrome(area: Rect, input_open: bool) -> [Rect; 4] {
     Layout::vertical([
+        Constraint::Length(1),
         Constraint::Fill(1),
         Constraint::Length(u16::from(input_open)),
         Constraint::Length(1),
@@ -78,7 +85,8 @@ fn selected_style(focused: bool) -> Style {
 
 impl App {
     pub fn draw(&self, frame: &mut Frame) {
-        let [body, input, status] = chrome(frame.area(), self.input.is_some());
+        let [strip, body, input, status] = chrome(frame.area(), self.input.is_some());
+        frame.render_widget(Paragraph::new(self.strip_line()), strip);
         let (sidebar, list, details) = panes(body);
         self.draw_sidebar(frame, sidebar);
         let block = pane_block(self.list_title(), self.focus == Pane::List);
@@ -110,6 +118,57 @@ impl App {
             }
             None => {}
         }
+    }
+
+    /// What runs, as `● 0:42:07  write the release notes · janner ·
+    /// programming`; just after work ends, the focus question with a bar
+    /// that drains; with nothing running, how to start.
+    pub(super) fn strip_line(&self) -> Line<'_> {
+        if let Some(rating) = &self.rating
+            && let Some(left) = rating.until.checked_duration_since(Instant::now())
+        {
+            let name = self
+                .sessions
+                .iter()
+                .find(|s| s.id == rating.session)
+                .map_or("it".to_string(), |s| self.session_name(s));
+            let cells = (left.as_millis() as usize).div_ceil(500).min(10);
+            return Line::from(vec![
+                Span::styled(format!(" How focused was {name}?  "), theme::TITLE),
+                Span::styled("1 bad · 2 ok · 3 good  ", theme::VALUE),
+                Span::styled("▰".repeat(cells), theme::NOTICE),
+                Span::styled("▱".repeat(10 - cells), theme::DETAIL),
+            ]);
+        }
+        let Some(running) = self.running() else {
+            return Line::from(Span::styled(
+                " Not working. w works on the selected task, W on something new.",
+                theme::DETAIL,
+            ));
+        };
+        let mut spans = vec![
+            Span::styled(" ● ", theme::TITLE),
+            Span::styled(fmt_clock(running.duration(Utc::now())), theme::TITLE),
+            Span::raw("  "),
+            Span::styled(self.session_name(running), theme::VALUE),
+        ];
+        let task = running.task_id.and_then(|id| self.task(id));
+        let project = task.and_then(|t| {
+            let top = t.parent_id.and_then(|p| self.task(p)).unwrap_or(t);
+            self.project(top.project_id)
+        });
+        let mut details = Vec::new();
+        details.extend(project.map(|p| p.name.clone()));
+        details.extend(running.activity.clone());
+        if running.detour.is_some()
+            && let Some(back) = self.last_work_task()
+        {
+            details.push(format!("r goes back to {}", back.title));
+        }
+        for detail in details {
+            spans.push(Span::styled(format!(" · {detail}"), theme::DETAIL));
+        }
+        Line::from(spans)
     }
 
     /// A view's name: the sidebar's, and the list's title.
@@ -272,7 +331,7 @@ impl App {
 
         let field = |name: &'static str, value: String| {
             Line::from(vec![
-                Span::styled(format!("{name:<7}"), theme::DETAIL),
+                Span::styled(format!("{name:<10}"), theme::DETAIL),
                 Span::raw(value),
             ])
         };
@@ -285,8 +344,40 @@ impl App {
         if let Some(minutes) = task.estimate_minutes {
             lines.push(field("est", quick_add::format_estimate(minutes)));
         }
+        let spent = self.spent(task.id, Utc::now());
+        if spent.num_minutes() > 0 {
+            lines.push(field(
+                "spent",
+                quick_add::format_estimate(spent.num_minutes()),
+            ));
+        }
         if let Some(rule) = task.repeat {
             lines.push(field("every", rule.to_string()));
+        }
+        if let Some(activity) = &task.activity {
+            lines.push(field("activity", activity.clone()));
+        }
+        // Time across a repeating task's occurrences.
+        let series = task.series_id.unwrap_or(task.id);
+        let occurrences = self
+            .tasks
+            .iter()
+            .filter(|t| t.series_id == Some(series))
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
+        if occurrences.len() > 1 {
+            let total: chrono::TimeDelta = occurrences
+                .iter()
+                .map(|&id| self.spent(id, Utc::now()))
+                .sum();
+            lines.push(field(
+                "series",
+                format!(
+                    "{} over {}",
+                    quick_add::format_estimate(total.num_minutes()),
+                    plural(occurrences.len(), "time")
+                ),
+            ));
         }
         lines.push(field(
             "added",
@@ -325,9 +416,26 @@ impl App {
                 };
                 let room = width.saturating_sub(4);
                 lines.push(Line::from(vec![
-                    Span::styled(mark(sub), theme::DETAIL),
+                    self.mark_span(sub, theme::DETAIL),
                     Span::styled(truncate(&sub.title, room), style),
                 ]));
+            }
+        }
+
+        let sessions = self
+            .sessions
+            .iter()
+            .rev()
+            .filter(|s| s.task_id == Some(task.id))
+            .collect::<Vec<_>>();
+        if !sessions.is_empty() {
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled("Sessions", theme::HEADING),
+                Span::styled(format!("  {}", sessions.len()), theme::DETAIL),
+            ]));
+            for session in sessions.iter().take(5) {
+                lines.push(self.session_line(session));
             }
         }
 
@@ -347,8 +455,62 @@ impl App {
         lines
     }
 
+    /// `Sun 22 Nov 10:02–10:30  28m  F3`, today's and yesterday's by name.
+    fn session_line(&self, session: &Session) -> Line<'_> {
+        let start = session.started_at.with_timezone(&Local);
+        let end = match session.ended_at {
+            Some(end) => end.with_timezone(&Local).format("%H:%M").to_string(),
+            None => "now".to_string(),
+        };
+        let day = match (self.today - start.date_naive()).num_days() {
+            0 => "today".to_string(),
+            1 => "yesterday".to_string(),
+            _ => start.format("%a %-d %b").to_string(),
+        };
+        let mut spans = vec![
+            Span::styled(
+                format!("{day} {}–{end}", start.format("%H:%M")),
+                theme::DETAIL,
+            ),
+            Span::raw(format!(
+                "  {}",
+                quick_add::format_estimate(session.duration(Utc::now()).num_minutes())
+            )),
+        ];
+        if let Some(focus) = session.focus {
+            spans.push(Span::styled(format!("  F{focus}"), theme::DETAIL));
+        }
+        Line::from(spans)
+    }
+
+    /// What a task line says about time: spent against the estimate
+    /// (`1h10/2h`), or either alone.
+    /// Time shows from a minute on, or while it runs.
+    fn time_label(&self, task: &Task) -> Option<String> {
+        let spent = self.spent(task.id, Utc::now());
+        let estimate = task.estimate_minutes.map(quick_add::format_estimate);
+        let running = self.running().is_some_and(|s| s.task_id == Some(task.id));
+        match (spent.num_minutes() == 0 && !running, estimate) {
+            (true, estimate) => estimate,
+            (false, None) => Some(quick_add::format_estimate(spent.num_minutes())),
+            (false, Some(estimate)) => Some(format!(
+                "{}/{estimate}",
+                quick_add::format_estimate(spent.num_minutes())
+            )),
+        }
+    }
+
+    /// A task's mark; `[●] ` in the accent while it's worked on.
+    fn mark_span(&self, task: &Task, style: Style) -> Span<'static> {
+        match self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+            true => Span::styled("[●] ", theme::TITLE),
+            false => Span::styled(mark(task), style),
+        }
+    }
+
     /// What the view lists, in a few words: how many open tasks, and the
-    /// time estimated for them.
+    /// time estimated for them. Today's adds the day's work and
+    /// interruptions.
     fn view_summary(&self) -> Vec<Line<'_>> {
         let rows = match self.view {
             View::Week => self.columns.concat(),
@@ -383,6 +545,31 @@ impl App {
                     "{} estimated, for {} of them",
                     quick_add::format_estimate(total),
                     estimated.len()
+                ),
+                theme::DETAIL,
+            )));
+        }
+        if self.view == View::Today {
+            let today = self
+                .sessions
+                .iter()
+                .filter(|s| s.started_at.with_timezone(&Local).date_naive() == self.today)
+                .collect::<Vec<_>>();
+            let worked: chrono::TimeDelta = today
+                .iter()
+                .filter(|s| s.is_work())
+                .map(|s| s.duration(Utc::now()))
+                .sum();
+            let interruptions = today
+                .iter()
+                .filter(|s| s.detour == Some(crate::session::Detour::Interruption))
+                .count();
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "{} worked today, {}",
+                    quick_add::format_estimate(worked.num_minutes()),
+                    plural(interruptions, "interruption")
                 ),
                 theme::DETAIL,
             )));
@@ -474,11 +661,8 @@ impl App {
                 style,
             ));
         }
-        if let Some(minutes) = task.estimate_minutes {
-            details.push(Span::styled(
-                quick_add::format_estimate(minutes),
-                theme::DETAIL,
-            ));
+        if let Some(time) = self.time_label(task) {
+            details.push(Span::styled(time, theme::DETAIL));
         }
         if let Some(rule) = task.repeat {
             details.push(Span::styled(format!("every {rule}"), theme::DETAIL));
@@ -497,7 +681,7 @@ impl App {
         }
         let mut spans = vec![
             Span::raw(indent),
-            Span::styled(mark(task), theme::DETAIL),
+            self.mark_span(task, theme::DETAIL),
             Span::styled(task.title.as_str(), title_style),
         ];
         for (i, detail) in details.into_iter().enumerate() {
@@ -558,21 +742,21 @@ impl App {
                     return Line::default();
                 };
                 let indent = if task.parent_id.is_some() { " " } else { "" };
-                let mark = mark(task);
                 let overdue = task.parent_id.is_none() && place(task, self.today) == Place::Overdue;
                 let mark_style = match overdue {
                     true => Style::new().fg(theme::BAD),
                     false => theme::DETAIL,
                 };
+                let mark = self.mark_span(task, mark_style);
                 let title_style = match task.status {
                     _ if task.status.is_closed() => theme::CLOSED,
                     Status::Doing => theme::VALUE,
                     _ => Style::new(),
                 };
-                let room = width.saturating_sub(indent.len() + mark.chars().count());
+                let room = width.saturating_sub(indent.len() + mark.content.chars().count());
                 Line::from(vec![
                     Span::raw(indent),
-                    Span::styled(mark, mark_style),
+                    mark,
                     Span::styled(truncate(&task.title, room), title_style),
                 ])
             }
@@ -587,7 +771,7 @@ impl App {
                 let project = self.selected_project().is_some();
                 let hints = match (&self.input, &self.overlay, self.focus) {
                     (Some(input), _, _) => match input.purpose {
-                        Purpose::Add { .. } | Purpose::Edit(_) => {
+                        Purpose::Add { .. } | Purpose::Work | Purpose::Edit(_) => {
                             "Enter saves · Esc cancels · Ctrl+U clears · p: on: due: est: every: set fields"
                         }
                         Purpose::Notes(_) | Purpose::Rename(_) => {
@@ -609,9 +793,9 @@ impl App {
                     }
                     (None, None, Pane::List) => match self.selected_row() {
                         Some(Row::Task(_)) => {
-                            "a add · e edit · n notes · x done · d delete · u undo · ? help"
+                            "w work · a add · e edit · n notes · x done · d delete · u undo · ? help"
                         }
-                        _ => "a add · Tab sidebar · u undo · / commands · ? help · q quit",
+                        _ => "W work on something new · a add · u undo · / commands · ? help",
                     },
                 };
                 let week = match (self.view, &self.input, &self.overlay, self.focus) {
@@ -641,7 +825,7 @@ impl App {
     /// Where the terminal cursor belongs, if anywhere: the palette's input
     /// or the input line.
     pub fn cursor_position(&self, area: Rect) -> Option<Position> {
-        let [body, input_area, _] = chrome(area, self.input.is_some());
+        let [_, body, input_area, _] = chrome(area, self.input.is_some());
         if let Some(input) = self.palette_input(body) {
             let (_, _, input_area, _) = palette_layout(body, input.height());
             let (x, y) = input.cursor_in(input_area);

@@ -9,11 +9,14 @@
 //! `projects` and `tasks` after each change, and `rebuild` lays them out
 //! as the sidebar and the current view's rows.
 
-use chrono::{Local, NaiveDate};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::db::{Change, Db, DbError};
+use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
 use crate::quick_add;
+use crate::session::{Detour, Session};
 use crate::task::{Project, Status, Task};
 
 use palette::PaletteForm;
@@ -33,6 +36,9 @@ pub struct App {
     db: Db,
     projects: Vec<Project>,
     tasks: Vec<Task>,
+    sessions: Vec<Session>,
+    /// The few seconds after work ends, when `1`–`3` rate its focus.
+    rating: Option<Rating>,
     /// What keys act on.
     focus: Pane,
     /// The views and projects to pick from; `view` is always one of them.
@@ -75,6 +81,15 @@ struct Input {
     cursor: usize,
 }
 
+/// How long the focus rating waits after work ends: short on purpose, so
+/// the rating is the one you'd give right away (Jiary's).
+const FOCUS_WINDOW: Duration = Duration::from_secs(5);
+
+struct Rating {
+    session: i64,
+    until: Instant,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pane {
     Sidebar,
@@ -83,7 +98,11 @@ enum Pane {
 
 #[derive(Clone, Copy)]
 enum Purpose {
-    Add { parent: Option<i64> },
+    Add {
+        parent: Option<i64>,
+    },
+    /// A new task, worked on at once (`W`).
+    Work,
     Edit(i64),
     Notes(i64),
     Rename(i64),
@@ -94,6 +113,7 @@ impl Purpose {
         match self {
             Purpose::Add { parent: None } => "Add: ",
             Purpose::Add { parent: Some(_) } => "Add subtask: ",
+            Purpose::Work => "Work on: ",
             Purpose::Edit(_) => "Edit: ",
             Purpose::Notes(_) => "Notes: ",
             Purpose::Rename(_) => "Rename project: ",
@@ -118,6 +138,8 @@ impl App {
             db,
             projects: Vec::new(),
             tasks: Vec::new(),
+            sessions: Vec::new(),
+            rating: None,
             focus: Pane::List,
             sidebar: Vec::new(),
             view: View::Today,
@@ -150,6 +172,14 @@ impl App {
         self.message = None;
         if self.input.is_some() {
             self.input_key(key, ctrl);
+            return false;
+        }
+        // Just after work ends, 1–3 rate it rather than pick views.
+        if let KeyCode::Char(c @ '1'..='3') = key.code
+            && self.overlay.is_none()
+            && let Some(session) = self.rating_open()
+        {
+            self.rate(session, c as u8 - b'0');
             return false;
         }
         // Ctrl+h and Ctrl+l move between the panes, as in Neovim.
@@ -211,13 +241,21 @@ impl App {
                 self.show_closed = !self.show_closed;
                 self.rebuild(true);
             }
+            KeyCode::Char('W') => self.open_work(),
+            KeyCode::Char('s') => self.stop(),
+            KeyCode::Char('i') => self.detour(Detour::Interruption),
+            KeyCode::Char('b') => self.detour(Detour::Break),
+            KeyCode::Char('m') => self.detour(Detour::Meeting),
+            KeyCode::Char('r') => self.resume(),
+            KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
+            KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
             // The rest are for tasks, in the list.
             _ if sidebar => {}
+            KeyCode::Char('w') => self.work_on_selected(),
             KeyCode::Enter => self.open_edit(),
             KeyCode::Char('A') => self.open_add_subtask(),
             KeyCode::Char('n') => self.open_notes(),
             KeyCode::Char('x') => self.toggle_status(Status::Done),
-            KeyCode::Char('s') => self.toggle_status(Status::Doing),
             KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}
         }
@@ -361,13 +399,26 @@ impl App {
     /// the cursor before it for the title. From the sidebar, or in a
     /// project's list, that's the view's: a project, or today.
     fn open_add(&mut self) {
+        let text = self.add_context();
+        self.open(Purpose::Add { parent: None }, text, 0);
+    }
+
+    /// Like `a`'s line, and the task is worked on once it's made.
+    fn open_work(&mut self) {
+        let text = self.add_context();
+        self.open(Purpose::Work, text, 0);
+    }
+
+    /// What `a` and `W` start the line with: the `p:` or `on:` of where
+    /// the selection is.
+    fn add_context(&self) -> String {
         let heading = match (self.focus, self.view) {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(self.today)),
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
             (Pane::List, _) => self.current_heading(),
         };
-        let text = match heading {
+        match heading {
             Some(Heading::Project(id)) => match self.project(id) {
                 Some(project) if project.name.contains(' ') => format!(" p:\"{}\"", project.name),
                 Some(project) => format!(" p:{}", project.name),
@@ -379,8 +430,7 @@ impl App {
                 _ => format!(" on:{day}"),
             },
             Some(Heading::Doing | Heading::Overdue) | None => String::new(),
-        };
-        self.open(Purpose::Add { parent: None }, text, 0);
+        }
     }
 
     fn open_add_subtask(&mut self) {
@@ -404,7 +454,7 @@ impl App {
             let Some(project) = self.project(Some(id)) else {
                 return;
             };
-            let text = project.name.clone();
+            let text = quick_add::format_project(&project.name, project.activity.as_deref());
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor);
         }
@@ -486,6 +536,20 @@ impl App {
                     let (id, change) = self.db.add_task(&draft, parent, today)?;
                     Ok((Some(id), change, format!("Added {}.", draft.title)))
                 }),
+            Purpose::Work => quick_add::parse(&input.text, today)
+                .map_err(DbError::Invalid)
+                .and_then(|draft| {
+                    let (id, mut change) = self.db.add_task(&draft, None, today)?;
+                    match self.db.start_work(id, Utc::now()) {
+                        Ok(started) => change.absorb(started),
+                        Err(e) => {
+                            // Not half done: the task goes too.
+                            let _ = self.db.undo(&change);
+                            return Err(e);
+                        }
+                    }
+                    Ok((Some(id), change, format!("Working on {}.", draft.title)))
+                }),
             Purpose::Edit(id) => quick_add::parse(&input.text, today)
                 .map_err(DbError::Invalid)
                 .and_then(|draft| {
@@ -496,10 +560,12 @@ impl App {
                 .db
                 .set_notes(id, &input.text)
                 .map(|change| (Some(id), change, "Saved the notes.".to_string())),
-            Purpose::Rename(id) => self
-                .db
-                .rename_project(id, &input.text)
-                .map(|change| (None, change, "Renamed.".to_string())),
+            Purpose::Rename(id) => quick_add::parse_project(&input.text)
+                .map_err(DbError::Invalid)
+                .and_then(|(name, activity)| {
+                    let change = self.db.edit_project(id, &name, activity.as_deref())?;
+                    Ok((None, change, "Saved.".to_string()))
+                }),
         };
         match result {
             Ok((id, change, notice)) => {
@@ -554,6 +620,131 @@ impl App {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
+    }
+
+    /// `w`: work on the selected task, ending what runs; on the task that
+    /// runs, stop.
+    fn work_on_selected(&mut self) {
+        let Some(task) = self.selected_task().cloned() else {
+            return self.error("Select a task to work on, or W for something new.");
+        };
+        if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+            return self.stop();
+        }
+        match self.db.start_work(task.id, Utc::now()) {
+            Ok(change) => self.changed(change, format!("Working on {}.", task.title)),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn stop(&mut self) {
+        let Some(running) = self.running().cloned() else {
+            return self.notice("Nothing is running.");
+        };
+        let notice = format!(
+            "Stopped {} after {}.",
+            self.session_name(&running),
+            quick_add::format_estimate(running.duration(Utc::now()).num_minutes())
+        );
+        match self.db.stop(Utc::now()) {
+            Ok(change) => self.changed(change, notice),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn detour(&mut self, detour: Detour) {
+        let back = match self.last_work_task() {
+            Some(task) => format!(" r goes back to {}.", task.title),
+            None => String::new(),
+        };
+        let notice = format!("{}.{back}", detour.name());
+        match self.db.start_detour(detour, Utc::now()) {
+            Ok(change) => self.changed(change, notice),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    /// `r`: back to the task last worked on.
+    fn resume(&mut self) {
+        let Some(task) = self.last_work_task().cloned() else {
+            return self.notice("No work to go back to yet.");
+        };
+        if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+            return self.notice(format!("Already working on {}.", task.title));
+        }
+        match self.db.start_work(task.id, Utc::now()) {
+            Ok(change) => self.changed(change, format!("Back to {}.", task.title)),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn shift_start(&mut self, minutes: i64) {
+        match self.db.shift_start(minutes, Utc::now()) {
+            Ok(change) => {
+                self.changed(change, String::new());
+                if let Some(running) = self.running() {
+                    let at = running.started_at.with_timezone(&Local).format("%H:%M");
+                    self.notice(format!("Started at {at}. u undoes."));
+                }
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    /// The running session's rating window, while it's open.
+    fn rating_open(&self) -> Option<i64> {
+        self.rating
+            .as_ref()
+            .filter(|r| Instant::now() < r.until)
+            .map(|r| r.session)
+    }
+
+    /// Rates `session`'s focus; undone together with the change that
+    /// ended it.
+    fn rate(&mut self, session: i64, focus: u8) {
+        self.rating = None;
+        match self.db.set_focus(session, focus) {
+            Ok(change) => {
+                match &mut self.undo {
+                    Some(undo) => undo.absorb(change),
+                    None => self.undo = Some(change),
+                }
+                self.reload();
+                let word = ["bad", "ok", "good"][usize::from(focus - 1)];
+                self.notice(format!("Focus: {word}. u undoes."));
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn running(&self) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.ended_at.is_none())
+    }
+
+    /// The task worked on last, which `r` goes back to.
+    fn last_work_task(&self) -> Option<&Task> {
+        let session = self.sessions.iter().rev().find(|s| s.task_id.is_some())?;
+        self.task(session.task_id?)
+    }
+
+    /// A session as the strip and notices name it: its task's title, or
+    /// its detour.
+    fn session_name(&self, session: &Session) -> String {
+        match (session.detour, session.task_id.and_then(|id| self.task(id))) {
+            (Some(detour), _) => detour.name().to_string(),
+            (None, Some(task)) => task.title.clone(),
+            (None, None) => "work".to_string(),
+        }
+    }
+
+    /// Time on task `id` and its subtasks, the running session's so far.
+    fn spent(&self, id: i64, now: DateTime<Utc>) -> TimeDelta {
+        let subtask = |task_id| self.task(task_id).is_some_and(|t| t.parent_id == Some(id));
+        self.sessions
+            .iter()
+            .filter(|s| s.task_id.is_some_and(|t| t == id || subtask(t)))
+            .map(|s| s.duration(now))
+            .sum()
     }
 
     fn delete(&mut self) {
@@ -619,6 +810,7 @@ impl App {
         };
         match self.db.undo(&change) {
             Ok(()) => {
+                self.rating = None;
                 self.reload();
                 self.notice("Undone.");
             }
@@ -631,13 +823,24 @@ impl App {
 
     /// After a change: kept for undo, the views reloaded, `notice` shown
     /// (with how to undo).
+    /// Work it ended (a switch, `s`, a detour, `x`) gets the focus window.
     fn changed(&mut self, change: Change, notice: String) {
         if change.is_empty() {
             return;
         }
+        let was = self.running().cloned();
         self.undo = Some(change);
         self.reload();
         self.notice(format!("{notice} u undoes."));
+        if let Some(was) = was
+            && was.asks_focus()
+            && self.running().is_none_or(|now| now.id != was.id)
+        {
+            self.rating = Some(Rating {
+                session: was.id,
+                until: Instant::now() + FOCUS_WINDOW,
+            });
+        }
     }
 
     fn notice(&mut self, notice: impl Into<String>) {
@@ -651,10 +854,15 @@ impl App {
     /// Copies what the views show from the db.
     fn reload(&mut self) {
         self.today = Local::now().date_naive();
-        match self.db.projects().and_then(|p| Ok((p, self.db.tasks()?))) {
-            Ok((projects, tasks)) => {
+        let loaded = self
+            .db
+            .projects()
+            .and_then(|p| Ok((p, self.db.tasks()?, self.db.sessions()?)));
+        match loaded {
+            Ok((projects, tasks, sessions)) => {
                 self.projects = projects;
                 self.tasks = tasks;
+                self.sessions = sessions;
             }
             Err(e) => self.error(e.to_string()),
         }

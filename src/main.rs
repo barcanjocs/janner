@@ -4,6 +4,7 @@ mod files;
 mod lock;
 mod quick_add;
 mod repeat;
+mod session;
 mod task;
 mod theme;
 

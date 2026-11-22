@@ -4,10 +4,13 @@
 
 - a **title** (required);
 - a **project** (optional), shared by the tasks that belong together;
-- a **status**: to do `[ ]`, doing `[>]`, done `[x]` or dropped `[-]`;
+- a **status**: to do `[ ]`, doing `[>]`, done `[x]` or dropped `[-]`
+  (`[●]` while you're working on it);
 - a **scheduled day**, when you mean to do it, and a **due date**, when it
   must be done by (both optional, and separate);
 - an **estimate** (optional);
+- an **activity** (optional): what kind of work it is, such as writing
+  or programming;
 - a **repeat rule** (optional);
 - **subtasks** (optional).
 
@@ -17,7 +20,7 @@
 rest is the title:
 
 ```
-write release notes p:jiary due:fri on:mon est:1h every:week
+write release notes p:jiary due:fri on:mon est:1h every:week @writing
 ```
 
 | Prefix | Sets | Examples |
@@ -27,13 +30,14 @@ write release notes p:jiary due:fri on:mon est:1h every:week
 | `due:` | the due date | the same as `on:` |
 | `est:` | the estimate | `est:30m`, `est:1h`, `est:1h30` |
 | `every:` | the repeat rule | see *Repeating tasks* |
+| `@` | the activity | `@writing`, `@"deep work"` |
 
 - Prefixes can go anywhere in the line, in any case.
 - A weekday means the next one, never today: on a Monday, `on:mon` is
   next week's. Use `today` for today.
 - Quotes make a phrase, for project names with spaces. A word that starts
   with a quote is title text even when it looks like a prefix: `be
-  "on:call"` is titled *be on:call*.
+  "on:call"` is titled *be on:call*, and `email "@team"` keeps its `@`.
 - Words with any other prefix are title text, so links stay as they are.
 - A mistake (`due:someday`) keeps the line open, with what's wrong on the
   status line.
@@ -93,12 +97,18 @@ how many open tasks it has.
 
 - **Make** one by naming it in a task's `p:`. Names ignore case: `p:Jiary`
   and `p:jiary` are the same project.
-- **Rename** one with `e` on its heading. Its tasks follow.
+- **Rename** one with `e` on its heading. Its tasks follow. The same
+  line takes an activity, `janner @programming`: the kind of work its
+  tasks are unless they say otherwise. Deleting the `@` word clears it.
 - **Archive** one with `z` on its heading: it and its tasks leave the
   list, nothing is deleted. `.` shows archived projects again, and `z`
   unarchives. Adding a task to an archived project unarchives it.
 - **Delete** one with `d` on its heading. Its tasks are kept, without a
-  project.
+  project. A project with time tracked on its tasks can't be deleted,
+  only archived, so the time keeps its project.
+
+A task with time tracked on it can't be deleted either: drop it (`-`)
+instead. See [Tracking time](time.md).
 
 ## Where tasks show
 
@@ -109,5 +119,5 @@ red once it's past.
 ## Undo
 
 `u` undoes the last change: an add, an edit, a status change (with the
-next repeat it made), a delete (with its subtasks), or a project change.
-Only the last one.
+next repeat it made), a delete (with its subtasks), a project change, or
+starting and stopping work. Only the last one.
