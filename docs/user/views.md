@@ -95,22 +95,23 @@ Today, and how it's going:
   interruptions · focus 3.8`.
 - Today's tasks, booked or due today, those with a time first, in order,
   each with its slot (`14:00–16:00`).
-- Beside them (under them on a narrow screen) the day as a timeline, top
-  to bottom, a row per half hour of the working day, now marked `▶`, in
-  two lanes: **Booked** (filled where it's booked, the task's name where
+- Under them, the day as a timeline across the pane, top to bottom, a
+  row per half hour of the working day (an hour when there's less room),
+  now marked `▶`, in two lanes: **Booked** (filled where it's booked, the task's name where
   each booking starts) and **Worked** (what you worked on, when: work on
   a task booked today `█`, unplanned work `▓`, breaks and meetings `░`,
   an interruption `!`). Then the time booked at no set time.
 
-Each task shows its project after its title. `a` adds a task for today.
-See [Bookings](tasks.md#bookings).
+The timeline takes about half the pane; the tasks above it scroll to
+keep the selected one in view. Each task shows its project after its
+title. `a` adds a task for today. See [Bookings](tasks.md#bookings).
 
 ## Tomorrow
 
 For planning the next day the evening before:
 
 - **Tomorrow**: what's booked or due then, those with a time first, with
-  tomorrow's timeline beside them, as Today's.
+  tomorrow's timeline under them, as Today's.
 - **Left from today**: tasks booked today that are still open and not
   booked tomorrow, to carry over (`t` and `T` book today and tomorrow
   as anywhere; `o` here opens on tomorrow).

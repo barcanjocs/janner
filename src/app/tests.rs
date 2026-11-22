@@ -1980,7 +1980,7 @@ fn today_shows_how_the_day_is_going() {
     t.app.db.stop(nine + minutes(60)).unwrap();
     t.app.reload();
     t.app.rating = None;
-    let screen = t.screen_at(220, 40);
+    let screen = t.screen_at(220, 64);
     if Local::now() > nine.with_timezone(&Local) + minutes(60) {
         assert!(
             screen.contains("worked 1h of 1h booked · 15m unplanned"),
@@ -1990,4 +1990,26 @@ fn today_shows_how_the_day_is_going() {
         assert!(screen.contains("Worked  1h"), "{screen}");
         assert!(screen.contains('▓'), "{screen}");
     }
+}
+
+#[test]
+fn today_scrolls_its_tasks_above_the_timeline() {
+    let mut t = TestApp::on_today();
+    for i in 0..30 {
+        t.add(&format!("task {i:02} on:today"));
+    }
+    t.add("review on:today 9:00 1h");
+    t.keys("G");
+    let screen = t.screen_at(160, 40);
+    // The last task is in view, the first scrolled away; the timeline's
+    // under them.
+    let review = screen
+        .lines()
+        .position(|l| l.contains("[ ] review") || l.contains("[ ] task 29"));
+    let timeline = screen
+        .lines()
+        .position(|l| l.contains("Booked") && l.contains("Worked"));
+    assert!(screen.contains("task 29"), "{screen}");
+    assert!(!screen.contains("task 00"), "{screen}");
+    assert!(review.unwrap() < timeline.unwrap(), "{screen}");
 }

@@ -89,11 +89,6 @@ struct WorkedSpan {
     name: String,
 }
 
-/// How wide the timeline beside Today's and Tomorrow's tasks is: Today's
-/// has the worked lane too.
-const TIMELINE_WIDTH: u16 = 26;
-const TIMELINE_LANES_WIDTH: u16 = 44;
-
 /// Narrower than this, the details give their room to the list.
 pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
 
@@ -436,18 +431,35 @@ impl App {
     }
 
     fn draw_list(&self, frame: &mut Frame, area: Rect) {
-        // Today and Tomorrow keep room on the right for their timeline.
+        // Today and Tomorrow: the day's timeline at the bottom, the full
+        // width, about half the height (at most what a row a half hour
+        // needs); the tasks above it scroll on their own.
         let timeline_day = match self.view {
             View::Today => Some(self.today),
             View::Tomorrow => Some(self.today + chrono::Days::new(1)),
             _ => None,
+        }
+        .filter(|_| !self.tasks.is_empty());
+        let (area, timeline) = match timeline_day {
+            Some(day) => {
+                let hours = (self.settings.day_end - self.settings.day_start) as u16;
+                let tall = (hours * 2 + 2)
+                    .min(area.height / 2)
+                    .max(hours.min(area.height / 2));
+                let [tasks, _, below] = Layout::vertical([
+                    Constraint::Fill(1),
+                    Constraint::Length(1),
+                    Constraint::Length(tall),
+                ])
+                .areas(area);
+                (tasks, Some((day, below)))
+            }
+            None => (area, None),
         };
-        let side = self.timeline_width();
-        let beside = timeline_day.is_some() && !self.tasks.is_empty() && area.width >= side + 44;
-        let tasks_width = match beside {
-            true => area.width.saturating_sub(side + 2),
-            false => area.width,
-        };
+        if let Some((day, below)) = timeline {
+            self.draw_timeline(frame, day, below, self.view == View::Today);
+            self.hits.borrow_mut().list = area;
+        }
         // A blank line before each heading but the first, so the groups
         // stand apart; each line knows its row, for the mouse. Before them,
         // the view's own lines (the Overview's summary, Today's).
@@ -460,7 +472,7 @@ impl App {
             if matches!(row, Row::Heading(_)) && i > 0 {
                 drawn.push((None, Line::default()));
             }
-            drawn.push((Some(i), self.list_row_line(i, usize::from(tasks_width))));
+            drawn.push((Some(i), self.list_row_line(i, usize::from(area.width))));
         }
         // Scrolled just enough to keep the selection in view (its heading
         // shows with it whenever they fit together).
@@ -482,35 +494,8 @@ impl App {
         }
         // So the mouse finds them; only the hint below them wraps.
         self.hits.borrow_mut().list_rows = rows;
-        // Today and Tomorrow: the day's booked time as a timeline, beside
-        // the tasks when there's room, else under them.
-        let timeline_day = match self.view {
-            View::Today => Some(self.today),
-            View::Tomorrow => Some(self.today + chrono::Days::new(1)),
-            _ => None,
-        };
-        if let Some(day) = timeline_day
-            && !self.tasks.is_empty()
-        {
-            if beside {
-                let [tasks, _, side] = Layout::horizontal([
-                    Constraint::Fill(1),
-                    Constraint::Length(2),
-                    Constraint::Length(side),
-                ])
-                .areas(area);
-                self.draw_timeline(frame, day, side, self.view == View::Today);
-                self.hits.borrow_mut().list = tasks;
-                return frame.render_widget(Paragraph::new(lines), tasks);
-            }
-            let [tasks, _, below] = Layout::vertical([
-                Constraint::Length(lines.len() as u16),
-                Constraint::Length(1),
-                Constraint::Fill(1),
-            ])
-            .areas(area);
-            self.draw_timeline(frame, day, below, self.view == View::Today);
-            return frame.render_widget(Paragraph::new(lines), tasks);
+        if timeline.is_some() {
+            return frame.render_widget(Paragraph::new(lines), area);
         }
         if self.tasks.is_empty() {
             lines.push(Line::from(Span::styled(
@@ -1612,13 +1597,6 @@ impl App {
                     Span::styled(truncate(&task.title, room), title_style),
                 ])
             }
-        }
-    }
-
-    fn timeline_width(&self) -> u16 {
-        match self.view {
-            View::Today => TIMELINE_LANES_WIDTH,
-            _ => TIMELINE_WIDTH,
         }
     }
 
