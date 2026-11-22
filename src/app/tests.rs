@@ -335,11 +335,11 @@ fn the_cursor_sits_in_the_input_line() {
 }
 
 #[test]
-fn a_fresh_app_opens_on_today() {
+fn a_fresh_app_opens_on_the_inbox() {
     let dir = std::env::temp_dir().join(format!("janner-app-fresh-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let app = App::new(Db::open_at(&dir.join("janner.db")).unwrap());
-    assert_eq!(app.view, View::Today);
+    assert_eq!(app.view, View::INBOX);
     drop(app);
     let _ = std::fs::remove_dir_all(&dir);
 }

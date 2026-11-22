@@ -207,7 +207,8 @@ impl App {
             new_note: None,
             details_shown: Cell::new(true),
             sidebar: Vec::new(),
-            view: View::Today,
+            // The Inbox first: what's new, before what's planned.
+            view: View::INBOX,
             rows: Vec::new(),
             columns: Vec::new(),
             week_day: 0,

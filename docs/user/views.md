@@ -17,7 +17,7 @@ Above the panes, a strip shows what you're working on and for how long
 (see [Tracking time](time.md)).
 
 Keys act on the focused pane, the one with the heavy, coloured border.
-Janner opens on **Today**, with the list focused.
+Janner opens on the **Inbox**, with the list focused.
 
 - `Ctrl+H` and `Ctrl+L` move one pane left and right, as between Neovim
   windows. `Tab` goes round them, sidebar, list, details;
