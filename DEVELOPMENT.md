@@ -28,8 +28,7 @@ truth for state — this file plus `git log` is all that is needed to resume.
   is one plain list of every task by project (`src/app/`), there to try
   the db on until the views replace it. User docs in `docs/user/`.
 - Next, in order: backlog 4 (views: the list's keys carry over; add `?`
-  help and the `/` palette from Jiary), then 5 (Jiary handoff, once
-  Jiary's backlog L is released).
+  help and the `/` palette from Jiary), then 5 (time tracking).
 - Not yet: a task's notes have a column but no way to edit them (item 4,
   likely a multi-line modal like Jiary's notes); a long input line
   doesn't scroll sideways.
@@ -38,61 +37,56 @@ truth for state — this file plus `git log` is all that is needed to resume.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating
   tasks are in the first version (see *Tasks*). Tags stay a later
   addition (see *Growing the schema*).
+- Decided 2026-11-22: **Janner tracks time itself** instead of handing
+  off to Jiary (see *What it is* and *Time tracking*). Jiary stays a
+  standalone app with no knowledge of Janner.
 
 ## Design
 
 ### What it is
 
-A ratatui TUI for tasks and a calendar, the counterpart of
-[Jiary](../jiary) (`~/dev/jiary`): Janner holds what you mean to do,
-Jiary records what happened. Each works alone; together, `j` on a task
-starts a Jiary session on it, and Janner shows the time Jiary logged
-against it.
+A ratatui TUI for planning and doing: tasks, projects and a calendar,
+with time tracking on the tasks, for people who need both. Its time
+tracking is the core of [Jiary](../jiary) (`~/dev/jiary`), built in.
 
-### Working with Jiary
+The two apps are independent (decided 2026-11-22). Jiary stays a
+standalone time tracker, for people who already have their own way of
+managing work. Janner doesn't run, read or depend on it, and Jiary
+doesn't know about Janner. Janner's code starts as a copy of Jiary's
+where it fits (sessions, forms, period views, search, theme, palette)
+and is free to diverge; fixes are ported by hand when they matter to
+both. There's no import from a Jiary db.
 
-- **One contract: Jiary's command line.** Neither app opens the other's
-  database. Jiary's side is its backlog item L, done on Jiary's `main` for
-  1.2.0 (not yet released); `~/dev/jiary/docs/dev/cli.md` is the
-  reference, stable within Jiary 1.x from 1.2.0. Commands Janner uses:
-  - `jiary start --activity A --project P --task T --ref janner:<id>
-    --json`: ends the running session and starts this one, with or
-    without a running Jiary (it writes the db only), or leaves an
-    identical one running; prints `{"started": bool, "session": {…}}`.
-  - `jiary status --json`: what's running.
-  - `jiary log --ref janner:<id> --json`: the sessions for a task.
-- **`j` on a task:** if no Jiary runs (its lock, `jiary.lock` in Jiary's
-  data dir, isn't held), run `jiary start …`, then suspend Janner's TUI
-  and run `jiary` in the same terminal, resuming when it quits (like `git
-  commit` opening an editor). If one runs, `jiary start …` alone; the
-  running Jiary reloads when its db changes. Without `jiary` on the PATH,
-  `j` is hidden.
-- **The link is the ref**, `janner:<task id>`, stored on Jiary's session.
-  Project and task names are passed too, for Jiary's own views, but
-  Janner never matches on them: Jiary's `/rename` can change them.
-- **Time spent:** `jiary log --ref …` per task gives actual time against
-  the estimate. Cached in memory, refreshed when a task's view opens.
-- **Projects are Janner's table, Jiary's text** (2026-11-22). Janner
-  passes a project's current name as `--project`, and its task's title as
-  `--task`; for a subtask, the subtask's title, its ref its own id.
-  Nothing on Janner's side reads those names back, so:
-  - A project's time is the sum over its tasks' refs, from one `jiary
-    log --json` grouped by ref, not `log --project`, which a rename or a
-    name typed differently in Jiary would split. A task's time includes
-    its subtasks'.
-  - Renaming a project or a task in Janner leaves Jiary's past sessions
-    under the old name, so Jiary's own views show two names. Fine for
-    Janner; for Jiary, its backlog N: `jiary rename --project FROM TO`,
-    and `--task TO --ref janner:<id>` for a task (by ref, since titles
-    repeat across a series), which Janner runs after a rename when the
-    Jiary it finds has it. Until then, Jiary's `/rename` by hand.
-  - Sessions started in Jiary itself have no ref, so Janner doesn't count
-    them. Deliberate: matching on names is the fragile link the ref
-    avoids.
-  - Each repeat occurrence is its own task and ref; a series' time is
-    the sum over the refs of the tasks sharing its `series_id`.
-- **Versioning:** Janner checks `jiary --version` and needs the version
-  that shipped L; an older Jiary means no `j`, with a hint why.
+### Time tracking
+
+What Janner takes from Jiary, adapted to sessions that belong to tasks:
+
+- **Sessions:** `sessions(id, started_at, ended_at, activity, task_id,
+  project_id, notes, focus, interruptions)`, with at most one running
+  (a trigger, as in Jiary). The activity is free text, as in Jiary
+  (Programming, Meeting, Break, Disruption…).
+- **What a session is on:** a task (its project is the task's, now: time
+  follows a task that moves), or only a project (a project meeting), or
+  neither (a break). Never both a task and a project: a check constraint.
+- **Starting work on a task** starts a session on it and marks it doing.
+  Marking it done ends its running session. Jiary's other ways in carry
+  over: the start form for a session not on a task, and detours
+  (break, meeting, disruption) with `r` to resume the last work session,
+  on the same task.
+- **During and after:** notes, an interruption count, a 1–3 focus rating
+  right after a session ends, and undo of the last start or end, all as
+  in Jiary.
+- **Time spent**, by summing sessions: per task (with its subtasks)
+  against its estimate, per project, and per repeat series (the tasks
+  sharing a `series_id`).
+- **Time is never lost to a delete:** a task or project with sessions
+  can't be deleted, only dropped or archived. Without sessions, deletes
+  work as now.
+- **Looking back:** Jiary's week and month views and its `/rewind`
+  search over past days, with Janner's tasks and projects in place of
+  Jiary's free-text names.
+- **Left out for now:** the Pomodoro, sleep and mood, and the cat. Any of
+  them can be copied over later.
 
 ### Tasks
 
@@ -107,7 +101,7 @@ against it.
   tasks from the views without deleting anything. Deleting a project
   keeps its tasks, without a project. Quick add's `p:name` picks the
   project by name and creates it when there's none (unarchiving an
-  archived one). Jiary still gets the name as text.
+  archived one).
 - **Subtasks, one level** (decided 2026-11-22): a subtask has a
   `parent_id` and no subtasks of its own. It's always in its parent's
   project (moving the parent moves them) and can't repeat. Deleting a
@@ -123,14 +117,14 @@ against it.
   also after today (so a late finish doesn't pile up past occurrences);
   due keeps its distance from scheduled. The finished one keeps its id
   and loses its rule, so reopening it doesn't fork the series. Each
-  occurrence is its own task (and Jiary ref); `series_id`, the first
+  occurrence is its own task; `series_id`, the first
   occurrence's id, ties them together (set on the first when the second
   is made; not a foreign key, so deleting the first keeps the series).
   Each subtask is a series of its own the same way. Monthly on the 31st falls
   back to the month's last day and stays there.
 - **Undo** reverts the last change, like Jiary's `u`: the db layer
-  returns what each change touched, and undo writes it back (task ids
-  included, so refs stay valid).
+  returns what each change touched, and undo writes it back, task ids
+  included.
 - Quick add, in the style of Jiary's `/rewind` search, so the two read
   alike: `write release notes p:jiary due:fri on:mon est:1h every:week`.
   Words with a prefix set fields; the rest is the title. Quotes make a
@@ -144,10 +138,11 @@ against it.
 - **Upcoming:** by day, the next weeks.
 - **Week:** a calendar of events and scheduled tasks.
 - **Projects:** tasks by project.
-- Shared with Jiary in look and keys: the theme, the `/` palette, modals,
-  status-line hints, `?` help. Copied from Jiary at first; a shared crate
-  only once both apps change the same pieces the same way (then a git
-  dependency at a pinned version).
+- The running session, once there is time tracking, in every view's
+  header, as on Jiary's main screen.
+- Jiary's look and keys where they fit: the theme, the `/` palette,
+  modals, status-line hints, `?` help. Copied, not shared (see *What it
+  is*).
 
 ### Calendars
 
@@ -166,16 +161,15 @@ The maintainer's calendars are Google and Outlook.
    no simpler middle step for these two. Only if reading falls short.
 
 Janner touches the network only for calendars, and only when one is
-configured. Jiary stays offline.
+configured.
 
 ### Syncing between machines
 
 The maintainer moves between two machines with `jsync` (`~/dev/jsync`),
 a personal script outside both apps: quit, `jsync offload`, then on the
-other machine `jsync pull`. It dumps Jiary's and Janner's databases as
-SQL into one git commit, since Jiary's sessions point at Janner's tasks
-and the two must move together. Janner has no sync of its own, but keeps
-its data dir easy to sync:
+other machine `jsync pull`. It dumps the apps' databases as SQL into a
+git commit. Janner has no sync of its own, but keeps its data dir easy
+to sync:
 
 - **Secrets in a file of their own**, `secrets.conf` in the data dir: ICS
   "secret address" URLs and, later, OAuth tokens. Never in the settings
@@ -204,19 +198,16 @@ addable without disturbing what's there:
 - Each later feature is an addition: tags a `task_tags(task_id, tag)`
   table, say. (Subtasks, `parent_id`, and repeating tasks, `repeat`, were
   pulled into step 1 before any release.)
-- Task ids are permanent (never reused or renumbered): Jiary's sessions
-  point at them as `janner:<id>`.
+- Task ids are permanent (never reused or renumbered): sessions point at
+  them, and a reused id would hand one task's time to another.
 - Quick add grows by new prefixes (`#tag`) without changing the existing
   ones.
 
 ### Repos
 
-Separate from Jiary: own version, tags, release workflow and install line,
-so neither release can break the other. Same layout as Jiary: `src/`,
-`docs/user/`, `docs/dev/`, `./check`, `install.sh`,
-`.github/workflows/release.yml`. Testing the handoff: a fake `jiary`
-script in tests records the commands it gets; a manual run against the
-real `jiary` before each release.
+Separate from Jiary: own version, tags, release workflow and install line.
+Same layout as Jiary: `src/`, `docs/user/`, `docs/dev/`, `./check`,
+`install.sh`, `.github/workflows/release.yml`.
 
 ## Backlog
 
@@ -242,10 +233,18 @@ Each item should be startable from its scope note alone.
       repeats as in *Tasks*.
 - [ ] **4. Views.** Today, Upcoming and Projects, with the palette and
       help; then the Week calendar (tasks only until item 7).
-- [ ] **5. Jiary handoff.** Needs Jiary 1.2.0 (L is done on Jiary's
-      `main`; until it's released, test against a `cargo build` of it). `j` as above; the
-      fake `jiary` in tests.
-- [ ] **6. Time spent.** Actual against estimate per task, from `jiary log`.
+- [ ] **5. Time tracking.** Sessions as in *Time tracking*: the table
+      (in migration step 1 while the maintainer's db is still disposable,
+      else a new step), with Jiary's `db.rs` session code, `session.rs`
+      and the start form copied over and adapted. Starting work on a task,
+      the start form, detours and resume, notes, interruptions, focus,
+      undo; the running session in the header; time spent against the
+      estimate on tasks, projects and series. Tasks and projects with
+      sessions can't be deleted.
+- [ ] **6. Looking back.** Jiary's week and month views and `/rewind`
+      (`period.rs`, `summary.rs`, `search.rs`, `app/period_view.rs`,
+      `app/rewind.rs`, `app/graphs.rs`), copied and adapted to tasks and
+      projects.
 - [ ] **7. ICS calendars.** URLs in `secrets.conf` (the maintainer's:
       Google and Outlook), fetched and cached in `cache/`; events in Today
       and Week;

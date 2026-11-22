@@ -19,8 +19,8 @@ use crate::task::{Draft, Project, Status, Task};
 /// a step never changes once released.
 const MIGRATIONS: &[&str] = &[
     // 1: projects, and tasks with their subtasks and repeat rules.
-    // AUTOINCREMENT so an id is never reused, even after a delete: Jiary's
-    // sessions point at tasks by id. series_id ties a repeating task's
+    // AUTOINCREMENT so an id is never reused, even after a delete: time
+    // tracked on a task will point at it by id. series_id ties a repeating task's
     // occurrences together: the first one's id, set when the first next
     // one is made. Not a foreign key, so deleting the first occurrence
     // doesn't break up the series.

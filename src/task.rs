@@ -45,8 +45,8 @@ pub struct Project {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
-    /// Permanent: never reused or renumbered, since Jiary's sessions point
-    /// at it as `janner:<id>`.
+    /// Permanent: never reused or renumbered, since time tracked on a task
+    /// will point at it by id.
     pub id: i64,
     pub title: String,
     pub project_id: Option<i64>,
