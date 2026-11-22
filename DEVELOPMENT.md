@@ -30,6 +30,10 @@ truth for state — this file plus `git log` is all that is needed to resume.
   decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
+- `cargo run -- --demo` (debug builds only, `src/demo.rs`) fills an
+  empty db with made-up projects, tasks, bookings, sessions and notes,
+  today's laid out around now, to try the views on (and, later, for
+  screenshots). It refuses a db that has tasks.
 - Next: a view of how the day is actually going (the maintainer's, to
   plan: sessions against the day's bookings as it happens). Then
   backlog 6 (looking back): Jiary's week and month views and rewind over

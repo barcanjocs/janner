@@ -1,5 +1,7 @@
 mod app;
 mod db;
+#[cfg(debug_assertions)]
+mod demo;
 mod files;
 mod lock;
 mod quick_add;
@@ -26,6 +28,37 @@ fn main() {
         }
         Some("--help" | "-h") => {
             println!("{USAGE}");
+            return;
+        }
+        // Made-up data to try Janner on, into an empty db; not in a
+        // release build.
+        #[cfg(debug_assertions)]
+        Some("--demo") => {
+            let Some(dir) = files::data_dir() else {
+                eprintln!("janner: could not determine the application data directory");
+                std::process::exit(1);
+            };
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("janner: could not create {}: {e}", dir.display());
+                std::process::exit(1);
+            }
+            let _lock = match lock::acquire(&dir.join(files::LOCK)) {
+                Ok(lock) => lock,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            };
+            let result = db::Db::open_at(&dir.join(files::DB))
+                .and_then(|mut db| demo::fill(&mut db))
+                .map_err(|e| e.to_string());
+            match result {
+                Ok(made) => println!("{made}"),
+                Err(e) => {
+                    eprintln!("janner: {e}");
+                    std::process::exit(1);
+                }
+            }
             return;
         }
         Some(other) => {
