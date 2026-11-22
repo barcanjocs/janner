@@ -239,6 +239,10 @@ impl App {
                 }
             }
             Target::Row(row) => {
+                // A heading isn't picked.
+                if !matches!(self.rows.get(row), Some(super::views::Row::Task(_))) {
+                    return;
+                }
                 self.focus = Pane::List;
                 self.selected = row;
                 if double {

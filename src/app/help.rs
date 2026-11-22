@@ -78,6 +78,7 @@ const RIGHT: &[Group] = &[
         &[
             ("/", "command palette"),
             ("?", "this help"),
+            ("H", "hints on / off"),
             ("q  Ctrl+C", "quit"),
         ],
     ),

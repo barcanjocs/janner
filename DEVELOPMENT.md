@@ -146,6 +146,12 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   3×5 block font), time against the estimate, the task, and its notes
   in the rest, by day, newest first. Only
   the session's keys work there, on the running task; `f`/`Esc` leave.
+- Clarity (asked for 2026-11-22): headings can't be picked in the lists
+  (`move_by` steps over them; a day stays pickable in the calendars);
+  groups have a rule and a blank line before them; a task's details are
+  right-aligned (`list_row_line`), the title keeping 20 columns before
+  they're cut. `H` toggles the explanations (`settings.hints`). The
+  details show only set fields until focused, sections ruled.
 - Behind any box or picker (the input box, the palette, the project
   picker, the booking picker, help), Janner fades as it does behind the
   focus view (`draw::dim`), so only the box stands out.

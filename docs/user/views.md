@@ -30,6 +30,16 @@ Janner opens on the **Inbox**, with the list focused.
 Switching keeps the selected task selected when the new view lists it
 too.
 
+In the list, each group has a heading with a rule after it and a blank
+line before it; a task's details (project, times, due date, estimate)
+sit on the right, so titles line up on the left and details on the
+right. Only tasks are picked: `j` `k` step over the headings. Projects
+are renamed, archived and deleted from their entries in the sidebar.
+
+`H` turns the explanations off (what headings mean, the key hints on
+the status line, the hints in boxes) and on again; Janner remembers.
+With them off, `?` still shows every key.
+
 ### The mouse
 
 - A click selects what's under it, in the sidebar, the list (a week's

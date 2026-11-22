@@ -58,6 +58,7 @@ the other task keys need the list.
 | `<` / `>` | Move the focused pane's border left / right (remembered) |
 | `/` | Command palette |
 | `?` | All keys |
+| `H` | Hints (explanations, key hints) on or off, remembered |
 | `q` or `Ctrl+C` | Quit |
 
 See [Views](views.md).

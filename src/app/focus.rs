@@ -250,7 +250,15 @@ impl App {
         lines.push(Line::from(Span::styled(heading, theme::HEADING)).left_aligned());
         if notes.is_empty() {
             lines.push(
-                Line::from(Span::styled("None yet: n writes one.", theme::NONE)).left_aligned(),
+                Line::from(Span::styled(
+                    if self.settings.hints {
+                        "None yet: n writes one."
+                    } else {
+                        "None yet."
+                    },
+                    theme::NONE,
+                ))
+                .left_aligned(),
             );
         }
         let mut day = None;

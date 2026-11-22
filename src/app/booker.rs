@@ -438,11 +438,13 @@ impl App {
             },
             hits,
         ));
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            "j k move · type 930 to go · J K length · h l day · g n free",
-            theme::HINT,
-        )));
+        if self.settings.hints {
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled(
+                "j k move · type 930 to go · J K length · h l day · g n free",
+                theme::HINT,
+            )));
+        }
         frame.render_widget(Paragraph::new(lines), inner);
     }
 

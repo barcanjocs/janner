@@ -27,6 +27,8 @@ pub struct Settings {
     /// The working day, in whole hours: from `day_start` to `day_end`.
     pub day_start: u32,
     pub day_end: u32,
+    /// The explanations: key hints, what headings mean (`H`).
+    pub hints: bool,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             details_percent: DETAILS_DEFAULT,
             day_start: DAY_DEFAULT.0,
             day_end: DAY_DEFAULT.1,
+            hints: true,
         }
     }
 }
@@ -73,6 +76,11 @@ impl Settings {
                         settings.details_percent = p;
                     }
                 }
+                "hints" => match value {
+                    "on" => settings.hints = true,
+                    "off" => settings.hints = false,
+                    _ => {}
+                },
                 "day_start" => {
                     if let Ok(hour) = value.parse::<u32>()
                         && hour < 24
@@ -105,8 +113,14 @@ impl Settings {
              details_width={}\n\
              # the working day, in hours, that booked time shows against\n\
              day_start={}\n\
-             day_end={}\n",
-            self.sidebar_percent, self.details_percent, self.day_start, self.day_end,
+             day_end={}\n\
+             # key hints and what headings mean: on or off (H)\n\
+             hints={}\n",
+            self.sidebar_percent,
+            self.details_percent,
+            self.day_start,
+            self.day_end,
+            if self.hints { "on" } else { "off" },
         )
     }
 
@@ -170,6 +184,7 @@ mod tests {
             details_percent: 40,
             day_start: 9,
             day_end: 17,
+            hints: false,
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
         let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";

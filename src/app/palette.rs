@@ -77,6 +77,7 @@ pub(super) const COMMANDS: &[Command] = &[
     command("undo", "undo the last change", 'u'),
     command("closed", "show or hide closed", '.'),
     command("help", "show all keys", '?'),
+    command("hints", "explanations on or off", 'H'),
     command("quit", "quit Janner", 'q'),
 ];
 

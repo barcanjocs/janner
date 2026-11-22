@@ -244,10 +244,11 @@ impl App {
             return Line::from(spans);
         }
         let Some(running) = self.running() else {
-            return Line::from(Span::styled(
-                " Not working. w works on the selected task, W on something new.",
-                theme::DETAIL,
-            ));
+            let text = match self.settings.hints {
+                true => " Not working. w works on the selected task, W on something new.",
+                false => " Not working.",
+            };
+            return Line::from(Span::styled(text, theme::DETAIL));
         };
         let mut spans = vec![
             Span::styled(" ● ", theme::TITLE),
@@ -415,21 +416,47 @@ impl App {
     }
 
     fn draw_list(&self, frame: &mut Frame, area: Rect) {
-        let mut lines = Vec::new();
-        // Scrolled just enough to keep the selection in view.
+        // Today and Tomorrow keep room on the right for their timeline.
+        let timeline_day = match self.view {
+            View::Today => Some(self.today),
+            View::Tomorrow => Some(self.today + chrono::Days::new(1)),
+            _ => None,
+        };
+        let beside =
+            timeline_day.is_some() && !self.tasks.is_empty() && area.width >= TIMELINE_BESIDE;
+        let tasks_width = match beside {
+            true => area.width.saturating_sub(TIMELINE_WIDTH + 2),
+            false => area.width,
+        };
+        // A blank line before each heading but the first, so the groups
+        // stand apart; each line knows its row, for the mouse.
+        let mut drawn: Vec<(Option<usize>, Line)> = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            if matches!(row, Row::Heading(_)) && i > 0 {
+                drawn.push((None, Line::default()));
+            }
+            drawn.push((Some(i), self.list_row_line(i, usize::from(tasks_width))));
+        }
+        // Scrolled just enough to keep the selection in view (its heading
+        // shows with it whenever they fit together).
         let height = usize::from(area.height).max(1);
-        let first = self.selected.saturating_sub(height - 1);
+        let at = drawn
+            .iter()
+            .position(|(row, _)| *row == Some(self.selected))
+            .unwrap_or(0);
+        let first = at.saturating_sub(height - 1);
         let style = selected_style(self.focus == Pane::List);
-        for i in (0..self.rows.len()).skip(first).take(height) {
-            let line = self.list_line(i);
-            lines.push(match i == self.selected {
+        let mut rows = Vec::new();
+        let mut lines = Vec::new();
+        for (row, line) in drawn.into_iter().skip(first).take(height) {
+            rows.push(row);
+            lines.push(match row == Some(self.selected) {
                 true => line.style(style),
                 false => line,
             });
         }
-        // A line a row, so the mouse finds them; only the hint below them
-        // wraps.
-        self.hits.borrow_mut().list_rows = (first..self.rows.len()).map(Some).collect();
+        // So the mouse finds them; only the hint below them wraps.
+        self.hits.borrow_mut().list_rows = rows;
         // Today and Tomorrow: the day's booked time as a timeline, beside
         // the tasks when there's room, else under them.
         let timeline_day = match self.view {
@@ -540,7 +567,7 @@ impl App {
     ) -> Vec<(Line<'a>, Option<Item>)> {
         let title_style = match task.status.is_closed() {
             true => theme::CLOSED,
-            false => theme::VALUE,
+            false => theme::TITLE,
         };
         let mut lines = wrap_text(&task.title, width)
             .into_iter()
@@ -587,6 +614,10 @@ impl App {
                 Field::Repeat => task.repeat.map(|r| r.to_string()),
                 Field::Activity => task.activity.clone(),
             };
+            // Unfocused, only what's set; focused, every field, to edit.
+            if value.is_none() && self.focus != Pane::Details {
+                continue;
+            }
             lines.push((row(field.name(), value), Some(Item::Field(field))));
         }
         let spent = self.spent(task.id, Utc::now());
@@ -633,13 +664,8 @@ impl App {
         if !subtasks.is_empty() {
             let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
             lines.push((Line::default(), None));
-            lines.push((
-                Line::from(vec![
-                    Span::styled("Subtasks", theme::HEADING),
-                    Span::styled(format!("  {done}/{}", subtasks.len()), theme::DETAIL),
-                ]),
-                None,
-            ));
+            let count = format!("{done}/{}", subtasks.len());
+            lines.push((section("Subtasks", &count, width), None));
             for sub in subtasks {
                 let style = match sub.status.is_closed() {
                     true => theme::CLOSED,
@@ -658,13 +684,8 @@ impl App {
         let bookings = self.bookings_of(task.id).collect::<Vec<_>>();
         if !bookings.is_empty() {
             lines.push((Line::default(), None));
-            lines.push((
-                Line::from(vec![
-                    Span::styled("Bookings", theme::HEADING),
-                    Span::styled(format!("  {}", bookings.len()), theme::DETAIL),
-                ]),
-                None,
-            ));
+            let count = bookings.len().to_string();
+            lines.push((section("Bookings", &count, width), None));
             for booking in bookings.iter().rev() {
                 let worked = self.worked_on(task.id, booking.day).num_minutes();
                 let length = quick_add::format_estimate(booking.minutes);
@@ -709,13 +730,8 @@ impl App {
             .collect::<Vec<_>>();
         if !sessions.is_empty() {
             lines.push((Line::default(), None));
-            lines.push((
-                Line::from(vec![
-                    Span::styled("Sessions", theme::HEADING),
-                    Span::styled(format!("  {}", sessions.len()), theme::DETAIL),
-                ]),
-                None,
-            ));
+            let count = sessions.len().to_string();
+            lines.push((section("Sessions", &count, width), None));
             let mut day = None;
             for session in sessions {
                 let on = session.started_at.with_timezone(&Local).date_naive();
@@ -731,22 +747,17 @@ impl App {
         // written, wrapped beside it.
         let notes = self.task_notes(task.id).collect::<Vec<_>>();
         lines.push((Line::default(), None));
-        lines.push((
-            Line::from(vec![
-                Span::styled("Notes", theme::HEADING),
-                Span::styled(
-                    match notes.len() {
-                        0 => String::new(),
-                        n => format!("  {n}"),
-                    },
-                    theme::DETAIL,
-                ),
-            ]),
-            None,
-        ));
+        let count = match notes.len() {
+            0 => String::new(),
+            n => n.to_string(),
+        };
+        lines.push((section("Notes", &count, width), None));
         if notes.is_empty() {
-            let none = Span::styled("None yet: n writes one.", theme::NONE);
-            lines.push((Line::from(none), None));
+            let text = match self.settings.hints {
+                true => "None yet: n writes one.",
+                false => "None yet.",
+            };
+            lines.push((Line::from(Span::styled(text, theme::NONE)), None));
         }
         let mut day = None;
         for note in notes {
@@ -915,8 +926,10 @@ impl App {
         lines
     }
 
-    /// The list's row `index`, as drawn: a task says what it is under its
-    /// heading (its slot under a day, what it missed under Missed).
+    /// The list's row `index` as text, for tests: a task says what it is
+    /// under its heading (its slot under a day, what it missed under
+    /// Missed), its halves joined; drawn, see `list_row_line`.
+    #[cfg(test)]
     pub(super) fn list_line(&self, index: usize) -> Line<'_> {
         let Some(row) = self.rows.get(index) else {
             return Line::default();
@@ -955,27 +968,21 @@ impl App {
             }
             Heading::Doing => Line::from(Span::styled("In progress", theme::HEADING)),
             Heading::Overdue => Line::from(Span::styled("Overdue", theme::OVERDUE)),
-            Heading::Missed => Line::from(vec![
+            Heading::Missed => self.explained(
                 Span::styled(
                     "Missed",
                     Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    "  booked, not worked on; t books today, z lets go",
-                    theme::DETAIL,
-                ),
-            ]),
-            Heading::LeftFromToday => Line::from(vec![
+                "booked, not worked on; t books today, z lets go",
+            ),
+            Heading::LeftFromToday => self.explained(
                 Span::styled("Left from today", theme::HEADING),
-                Span::styled(
-                    "  booked today, still open; t books tomorrow too",
-                    theme::DETAIL,
-                ),
-            ]),
-            Heading::NeedsBooking => Line::from(vec![
+                "booked today, still open; t books tomorrow too",
+            ),
+            Heading::NeedsBooking => self.explained(
                 Span::styled("Needs booking", theme::HEADING),
-                Span::styled("  due, with less booked than left to do", theme::DETAIL),
-            ]),
+                "due, with less booked than left to do",
+            ),
             Heading::Day(day) => {
                 let mut spans = vec![Span::styled(day_heading(day, self.today), theme::HEADING)];
                 // Today and Tomorrow say which day they are too.
@@ -994,9 +1001,26 @@ impl App {
     /// 1/3`. The date views name the project. Under a day, a task says its
     /// slot that day; under Missed, what it missed; under Needs booking,
     /// what's left to book; elsewhere, its next booking.
+    #[cfg(test)]
     fn task_line<'a>(&'a self, task: &'a Task, under: Option<Heading>) -> Line<'a> {
+        let (mut left, right) = self.task_parts(task, under);
+        if !right.is_empty() {
+            left.push(Span::raw("  "));
+            left.extend(right);
+        }
+        Line::from(left)
+    }
+
+    /// A task line's two halves: its mark and title, and what's said
+    /// about it (` · ` between), for the list to set right-aligned.
+    fn task_parts<'a>(
+        &'a self,
+        task: &'a Task,
+        under: Option<Heading>,
+    ) -> (Vec<Span<'a>>, Vec<Span<'a>>) {
+        // A subtask hangs off its task.
         let indent = match task.parent_id {
-            Some(_) => "    ",
+            Some(_) => "  └ ",
             None => "  ",
         };
         let title_style = match task.status {
@@ -1083,19 +1107,77 @@ impl App {
                 theme::DETAIL,
             ));
         }
-        let mut spans = vec![
-            Span::raw(indent),
+        let left = vec![
+            Span::styled(indent, theme::BORDER),
             self.mark_span(task, theme::DETAIL),
             Span::styled(task.title.as_str(), title_style),
         ];
+        let mut right = Vec::new();
         for (i, detail) in details.into_iter().enumerate() {
-            spans.push(Span::styled(
-                if i == 0 { "  " } else { " · " },
-                theme::DETAIL,
-            ));
-            spans.push(detail);
+            if i > 0 {
+                right.push(Span::styled(" · ", theme::DETAIL));
+            }
+            right.push(detail);
         }
-        Line::from(spans)
+        (left, right)
+    }
+
+    /// The list's row `index` as drawn `width` wide: a heading with a rule
+    /// after it; a task with its details right-aligned, its title cut
+    /// first when they don't both fit.
+    fn list_row_line(&self, index: usize, width: usize) -> Line<'_> {
+        let Some(row) = self.rows.get(index) else {
+            return Line::default();
+        };
+        let under = self.rows[..index].iter().rev().find_map(|row| match row {
+            Row::Heading(heading) => Some(*heading),
+            Row::Task(_) => None,
+        });
+        let length = |spans: &[Span]| {
+            spans
+                .iter()
+                .map(|s| s.content.chars().count())
+                .sum::<usize>()
+        };
+        match row {
+            Row::Heading(heading) => {
+                let mut line = self.heading_line(*heading);
+                let used = length(&line.spans);
+                if used + 2 < width {
+                    line.spans.push(Span::styled(
+                        format!(" {}", "─".repeat(width - used - 1)),
+                        theme::BORDER,
+                    ));
+                }
+                line
+            }
+            Row::Task(id) => {
+                let Some(task) = self.task(*id) else {
+                    return Line::default();
+                };
+                let (mut left, mut right) = self.task_parts(task, under);
+                // The title (the last span on the left) keeps up to
+                // `TITLE_KEPT` columns; the details give way from their end
+                // first, then the title.
+                let lead = length(&left[..left.len() - 1]);
+                let title_len = left.last().map_or(0, |t| t.content.chars().count());
+                let kept = title_len.min(TITLE_KEPT);
+                let for_right = width.saturating_sub(lead + kept + 2);
+                if length(&right) > for_right {
+                    right = cut_spans(right, for_right);
+                }
+                let room = width.saturating_sub(length(&right) + 2);
+                if let Some(title) = left.last_mut() {
+                    let fit = room.saturating_sub(lead);
+                    title.content = truncate(&title.content, fit).into();
+                }
+                let right_width = length(&right);
+                let gap = width.saturating_sub(length(&left) + right_width);
+                left.push(Span::raw(" ".repeat(gap.max(2))));
+                left.extend(right);
+                Line::from(left)
+            }
+        }
     }
 
     /// A column a day (the title says which week).
@@ -1405,10 +1487,25 @@ impl App {
         }
     }
 
+    /// A heading and, with hints on, what it means after it.
+    fn explained(&self, heading: Span<'static>, meaning: &'static str) -> Line<'static> {
+        let mut spans = vec![heading];
+        if self.settings.hints {
+            spans.push(Span::styled(format!("  {meaning}"), theme::DETAIL));
+        }
+        Line::from(spans)
+    }
+
+    /// What happened, the error, or (with hints on) the keys that fit.
+    /// With hints off, only `?` is offered.
     pub(super) fn status_line(&self) -> Line<'_> {
         match &self.message {
             Some(Message::Error(e)) => Line::from(Span::styled(e.as_str(), theme::ERROR)),
             Some(Message::Notice(n)) => Line::from(Span::styled(n.as_str(), theme::NOTICE)),
+            None if !self.settings.hints => match self.input.is_some() || self.overlay.is_some() {
+                true => Line::default(),
+                false => Line::from(Span::styled("? keys", theme::HINT)),
+            },
             None => {
                 let project = self.selected_project().is_some();
                 let hints = match (&self.input, &self.overlay, self.focus) {
@@ -1526,6 +1623,49 @@ pub(super) fn focus_choices() -> String {
         .map(|(i, word)| format!("{} {word}", i + 1))
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// A section's heading in the details: its name, a count, and a rule to
+/// `width`.
+fn section(name: &'static str, count: &str, width: usize) -> Line<'static> {
+    let used = name.chars().count() + count.chars().count() + 3;
+    Line::from(vec![
+        Span::styled(name, theme::HEADING),
+        Span::styled(
+            match count.is_empty() {
+                true => String::new(),
+                false => format!("  {count}"),
+            },
+            theme::DETAIL,
+        ),
+        Span::styled(
+            format!(" {}", "─".repeat(width.saturating_sub(used))),
+            theme::BORDER,
+        ),
+    ])
+}
+
+/// How much of a title the list keeps before a task's details are cut.
+const TITLE_KEPT: usize = 20;
+
+/// `spans` cut to `width` columns, `…` at the cut.
+fn cut_spans(spans: Vec<Span<'_>>, width: usize) -> Vec<Span<'_>> {
+    let mut out = Vec::new();
+    let mut used = 0;
+    for span in spans {
+        let len = span.content.chars().count();
+        if used + len <= width {
+            used += len;
+            out.push(span);
+            continue;
+        }
+        let rest = width.saturating_sub(used);
+        if rest > 0 {
+            out.push(Span::styled(truncate(&span.content, rest), span.style));
+        }
+        break;
+    }
+    out
 }
 
 /// A booking as a task line shows it: `14:00–14:45`, or its length when

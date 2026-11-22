@@ -282,6 +282,20 @@ impl App {
         }
     }
 
+    /// `H`: the explanations on or off, remembered.
+    fn toggle_hints(&mut self) {
+        self.settings.hints = !self.settings.hints;
+        if let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            return self.error(format!("Couldn't save the settings: {e}"));
+        }
+        match self.settings.hints {
+            true => self.notice("Hints on. H hides them."),
+            false => self.notice("Hints off. H shows them; ? shows every key."),
+        }
+    }
+
     /// `<` and `>`: the divider to the right of the focused pane (the
     /// details': on their left) a step left or right.
     fn nudge_divider(&mut self, right: bool) {
@@ -404,8 +418,8 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') if month => self.move_in_month(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
-            KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
-            KeyCode::End | KeyCode::Char('G') => self.selected = self.row_count().saturating_sub(1),
+            KeyCode::Home | KeyCode::Char('g') => self.select_end(false),
+            KeyCode::End | KeyCode::Char('G') => self.select_end(true),
             KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
                 self.move_day(-1);
             }
@@ -427,6 +441,7 @@ impl App {
             }
             KeyCode::Char('W') => self.open_work(),
             KeyCode::Char('f') => self.open_focus(),
+            KeyCode::Char('H') => self.toggle_hints(),
             KeyCode::Char('<') => self.nudge_divider(false),
             KeyCode::Char('>') => self.nudge_divider(true),
             KeyCode::Char('s') => self.stop(),
@@ -497,8 +512,9 @@ impl App {
         self.selected = 0;
         self.rows = self.build_rows(view);
         self.columns = self.build_grid();
-        if let Some(id) = self.view_task {
-            self.select(Row::Task(id), false);
+        match self.view_task {
+            Some(id) => self.select(Row::Task(id), false),
+            None => self.move_by(0),
         }
     }
 
@@ -563,9 +579,50 @@ impl App {
         self.current_rows().len()
     }
 
+    /// Moves the selection `delta` rows. In the lists only tasks are
+    /// picked: headings are stepped over, and a selection left on one
+    /// (after a change, a switch) goes to the nearest task. In the
+    /// calendars a day's heading is the day, and stays pickable.
     fn move_by(&mut self, delta: isize) {
         let last = self.row_count().saturating_sub(1);
-        self.selected = self.selected.saturating_add_signed(delta).min(last);
+        if self.view.is_grid() {
+            self.selected = self.selected.saturating_add_signed(delta).min(last);
+            return;
+        }
+        let is_task = |app: &Self, i: usize| matches!(app.rows.get(i), Some(Row::Task(_)));
+        let mut at = self.selected.min(last);
+        for _ in 0..delta.unsigned_abs() {
+            let next = match delta > 0 {
+                true => (at + 1..=last).find(|&i| is_task(self, i)),
+                false => (0..at).rev().find(|&i| is_task(self, i)),
+            };
+            match next {
+                Some(i) => at = i,
+                None => break,
+            }
+        }
+        // Not on a task: the next one down, else up.
+        if !is_task(self, at) {
+            at = (at..=last)
+                .find(|&i| is_task(self, i))
+                .or_else(|| (0..at).rev().find(|&i| is_task(self, i)))
+                .unwrap_or(at);
+        }
+        self.selected = at;
+    }
+
+    /// `g` and `G`: the first and last task (in a calendar day, row).
+    fn select_end(&mut self, last: bool) {
+        self.selected = match last {
+            true => self.row_count().saturating_sub(1),
+            false => 0,
+        };
+        let back = if last { -1 } else { 1 };
+        self.move_by(0);
+        // move_by(0) goes down first: from the end, go up instead.
+        if last && !self.view.is_grid() && !matches!(self.selected_row(), Some(Row::Task(_))) {
+            self.move_by(back);
+        }
     }
 
     fn selected_row(&self) -> Option<Row> {
@@ -1332,7 +1389,10 @@ impl App {
                 self.selected = index;
             }
             None if keep_index => self.move_by(0),
-            None => self.selected = 0,
+            None => {
+                self.selected = 0;
+                self.move_by(0);
+            }
         }
     }
 }

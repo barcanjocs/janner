@@ -278,8 +278,8 @@ fn subtasks_sit_under_their_task() {
         [
             "jiary  1 open",
             "  [ ] release  1/2",
-            "    [x] notes",
-            "    [ ] tag",
+            "  └ [x] notes",
+            "  └ [ ] tag",
         ]
     );
     // A subtask edits without p:, its task's project being its own.
@@ -379,7 +379,8 @@ fn adding_under_a_day_schedules_it_there() {
 
     t.keys("4");
     assert_eq!(t.app.view, View::Upcoming);
-    // The next seven days always show, so each has a heading to add to.
+    // The next seven days always show, empty ones too, to see the week
+    // ahead.
     assert_eq!(t.rows().len(), 7);
     assert_eq!(
         t.rows()[0],
@@ -388,14 +389,34 @@ fn adding_under_a_day_schedules_it_there() {
             (t.app.today + chrono::Days::new(1)).format("%a %-d %b")
         )
     );
-    t.keys("jj").keys("a");
+    // Headings aren't picked; under a task, a adds on its day.
+    t.add(&format!("dentist on:{}", t.day(3)));
+    t.select("dentist").keys("a");
     assert_eq!(
         t.app.input.as_ref().unwrap().text,
         format!(" on:{}", t.day(3))
     );
     t.keys("call mum").key(KeyCode::Enter);
-    assert_eq!(t.rows()[3], "  [ ] call mum  30m");
-    assert_eq!(t.app.selected, 3);
+    assert_eq!(t.rows()[4], "  [ ] call mum  30m");
+    assert_eq!(t.app.selected, 4);
+}
+
+#[test]
+fn headings_arent_picked() {
+    let mut t = TestApp::new();
+    t.add("a").add("b p:home").add("c p:home");
+    // Projects: Inbox, a, home, b, c.
+    t.keys("g");
+    assert_eq!(t.app.selected_task().unwrap().title, "a");
+    t.keys("j");
+    assert_eq!(t.app.selected_task().unwrap().title, "b");
+    t.keys("k");
+    assert_eq!(t.app.selected_task().unwrap().title, "a");
+    t.keys("G");
+    assert_eq!(t.app.selected_task().unwrap().title, "c");
+    // Past the ends, it stays.
+    t.keys("j");
+    assert_eq!(t.app.selected_task().unwrap().title, "c");
 }
 
 #[test]
@@ -650,7 +671,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("34 commands"),
+        t.screen_at(80, 24).contains("35 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -966,14 +987,14 @@ fn ctrl_d_and_ctrl_u_scroll_the_details() {
     };
     // The list focused: the top shows, then half a page at a time.
     let top = t.screen_at(120, 24);
-    assert!(top.contains("activity"), "{top}");
+    assert!(top.contains("added"), "{top}");
     ctrl(&mut t, 'd');
     ctrl(&mut t, 'd');
     let down = t.screen_at(120, 24);
-    assert!(!down.contains("activity"), "{down}");
+    assert!(!down.contains("added"), "{down}");
     ctrl(&mut t, 'u');
     ctrl(&mut t, 'u');
-    assert!(t.screen_at(120, 24).contains("activity"));
+    assert!(t.screen_at(120, 24).contains("added"));
     // Newest first; focused, G goes to the oldest and scrolls to it.
     let newest = top.find("note 29");
     assert!(newest.is_some_and(|at| top.find("note 28").is_none_or(|next| at < next)));
@@ -1243,7 +1264,9 @@ fn a_click_selects_and_a_double_click_opens() {
     click(&mut t, x, y, now + Duration::from_secs(3));
     assert!(t.app.input.is_none());
 
-    // The details: a click picks a field, a double click edits it.
+    // The details (every field shows once they're focused): a click
+    // picks a field, a double click edits it.
+    t.key(KeyCode::Tab);
     let (x, y) = find(&t, "est ");
     click(&mut t, x, y, now + Duration::from_secs(4));
     assert_eq!(t.app.focus, Pane::Details);
@@ -1830,4 +1853,64 @@ fn tomorrow_plans_the_next_day() {
         "{}",
         t.status()
     );
+}
+
+#[test]
+fn the_list_sets_details_right_and_groups_apart() {
+    let mut t = TestApp::new();
+    t.add("a short one p:home est:1h")
+        .add("a much longer title here p:home est:30m")
+        .add("loose");
+    let screen = t.screen_at(140, 20);
+    // The details end at the same column, whatever the title.
+    let ends = screen
+        .lines()
+        .filter(|l| l.contains("est") || l.contains("1h ") || l.contains("30m"))
+        .filter(|l| l.contains("[ ]"))
+        .map(|l| {
+            let list = l.split('┃').nth(1).unwrap_or("");
+            list.trim_end().chars().count()
+        })
+        .collect::<Vec<_>>();
+    assert!(ends.len() == 2 && ends[0] == ends[1], "{ends:?}\n{screen}");
+    // A blank line before each group but the first, and a rule after its
+    // heading.
+    let list = screen
+        .lines()
+        .map(|l| l.split('┃').nth(1).unwrap_or("").trim().to_string())
+        .collect::<Vec<_>>();
+    let home = list.iter().position(|l| l.starts_with("home")).unwrap();
+    assert_eq!(list[home - 1], "");
+    assert!(list[home].contains('─'), "{screen}");
+}
+
+#[test]
+fn h_turns_the_hints_off_and_on() {
+    let mut t = TestApp::on_today();
+    t.add(&format!("x on:{}", t.app.today - chrono::Days::new(1)));
+    assert!(t.rows().iter().any(|r| r.contains("booked, not worked on")));
+    t.keys("H");
+    assert_eq!(t.status(), "Hints off. H shows them; ? shows every key.");
+    t.keys("j");
+    assert_eq!(t.status(), "? keys");
+    assert!(!t.rows().iter().any(|r| r.contains("booked, not worked on")));
+    t.keys("H");
+    assert!(t.app.settings.hints);
+}
+
+#[test]
+fn the_details_show_whats_set_until_focused() {
+    let mut t = TestApp::new();
+    t.add("report est:2h").select("report");
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("est       2h"), "{screen}");
+    assert!(!screen.contains("every     —"), "{screen}");
+    // Focused, every field, to edit.
+    t.key(KeyCode::Tab);
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("every     —"), "{screen}");
+    // Sections are headed with a rule.
+    t.keys("n").keys("hello").key(KeyCode::Enter);
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("Notes  1 ──"), "{screen}");
 }
