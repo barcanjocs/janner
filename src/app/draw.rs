@@ -296,6 +296,7 @@ impl App {
     pub(super) fn view_name(&self, view: View) -> &str {
         match view {
             View::Today => "Today",
+            View::Tomorrow => "Tomorrow",
             View::Upcoming => "Upcoming",
             View::Week => "Week",
             View::Month => "Month",
@@ -429,9 +430,16 @@ impl App {
         // A line a row, so the mouse finds them; only the hint below them
         // wraps.
         self.hits.borrow_mut().list_rows = (first..self.rows.len()).map(Some).collect();
-        // Today: the day's booked time as a timeline, beside the tasks
-        // when there's room, else under them.
-        if self.view == View::Today && !self.tasks.is_empty() {
+        // Today and Tomorrow: the day's booked time as a timeline, beside
+        // the tasks when there's room, else under them.
+        let timeline_day = match self.view {
+            View::Today => Some(self.today),
+            View::Tomorrow => Some(self.today + chrono::Days::new(1)),
+            _ => None,
+        };
+        if let Some(day) = timeline_day
+            && !self.tasks.is_empty()
+        {
             if area.width >= TIMELINE_BESIDE {
                 let [tasks, _, side] = Layout::horizontal([
                     Constraint::Fill(1),
@@ -439,7 +447,7 @@ impl App {
                     Constraint::Length(TIMELINE_WIDTH),
                 ])
                 .areas(area);
-                self.draw_timeline(frame, self.today, side);
+                self.draw_timeline(frame, day, side);
                 self.hits.borrow_mut().list = tasks;
                 return frame.render_widget(Paragraph::new(lines), tasks);
             }
@@ -449,7 +457,7 @@ impl App {
                 Constraint::Fill(1),
             ])
             .areas(area);
-            self.draw_timeline(frame, self.today, below);
+            self.draw_timeline(frame, day, below);
             return frame.render_widget(Paragraph::new(lines), tasks);
         }
         if self.tasks.is_empty() {
@@ -954,6 +962,13 @@ impl App {
                 ),
                 Span::styled(
                     "  booked, not worked on; t books today, z lets go",
+                    theme::DETAIL,
+                ),
+            ]),
+            Heading::LeftFromToday => Line::from(vec![
+                Span::styled("Left from today", theme::HEADING),
+                Span::styled(
+                    "  booked today, still open; t books tomorrow too",
                     theme::DETAIL,
                 ),
             ]),

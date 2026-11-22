@@ -142,18 +142,27 @@ impl App {
         }
     }
 
-    /// `o`: the picker for the selected task, on today (tomorrow once the
-    /// working day's over), the slot at the next free time it fits.
+    /// The day the view plans: tomorrow in Tomorrow, else today.
+    fn planned_day(&self) -> NaiveDate {
+        match self.view {
+            super::views::View::Tomorrow => self.today + Days::new(1),
+            _ => self.today,
+        }
+    }
+
+    /// `o`: the picker for the selected task, on the day the view plans
+    /// (the next once its working day's over), the slot at the next free
+    /// time it fits.
     pub(super) fn open_booker(&mut self) {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.");
         };
         let id = task.id;
         let minutes = self.slot_length(id);
-        let mut day = self.today;
+        let mut day = self.planned_day();
         let mut start = self.next_free(day, self.earliest(day), minutes);
         if start.is_none() {
-            day = self.today + Days::new(1);
+            day = day + Days::new(1);
             start = self.next_free(day, self.earliest(day), minutes);
         }
         let start = start.unwrap_or_else(|| self.earliest(day));
@@ -167,19 +176,22 @@ impl App {
         }));
     }
 
-    /// `O`: books the selected task at the soonest free time today, as
-    /// long as the picker would start it.
+    /// `O`: books the selected task at the soonest free time on the day
+    /// the view plans (today, or tomorrow in Tomorrow), as long as the
+    /// picker would start it.
     pub(super) fn book_next_free(&mut self) {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.");
         };
         let id = task.id;
         let minutes = self.slot_length(id);
-        match self.next_free(self.today, self.earliest(self.today), minutes) {
-            Some(start) => self.book(id, self.today, start, minutes),
+        let day = self.planned_day();
+        match self.next_free(day, self.earliest(day), minutes) {
+            Some(start) => self.book(id, day, start, minutes),
             None => self.error(format!(
-                "No free {} left today; o picks another day.",
-                quick_add::format_estimate(minutes)
+                "No free {} left {}; o picks another day.",
+                quick_add::format_estimate(minutes),
+                fmt_day(day, self.today)
             )),
         }
     }

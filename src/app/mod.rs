@@ -376,7 +376,7 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='6') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='7') => self.show_view(View::FIXED[c as usize - '1' as usize]),
             // Sidebar → list → details (when shown), and round.
             KeyCode::Tab => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
@@ -643,6 +643,8 @@ impl App {
     fn add_context(&self) -> String {
         let heading = match (self.focus, self.view) {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(self.today)),
+            // Planning tomorrow: what's added is for then.
+            (_, View::Tomorrow) => Some(Heading::Day(self.today + chrono::Days::new(1))),
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
             (Pane::List | Pane::Details, _) => self.current_heading(),
@@ -658,7 +660,13 @@ impl App {
                 1 => " on:tomorrow".to_string(),
                 _ => format!(" on:{day}"),
             },
-            Some(Heading::Doing | Heading::Overdue | Heading::Missed | Heading::NeedsBooking)
+            Some(
+                Heading::Doing
+                | Heading::Overdue
+                | Heading::Missed
+                | Heading::NeedsBooking
+                | Heading::LeftFromToday,
+            )
             | None => String::new(),
         }
     }

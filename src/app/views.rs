@@ -18,6 +18,8 @@ use super::App;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
     Today,
+    /// Tomorrow, to plan it the evening before.
+    Tomorrow,
     Upcoming,
     Week,
     /// A box a day, a row a week.
@@ -34,10 +36,11 @@ impl View {
     /// they say.
     pub(super) const INBOX: View = View::Project(None);
 
-    /// The sidebar's first entries, always there; `1`–`6` pick them.
-    pub(super) const FIXED: [View; 6] = [
+    /// The sidebar's first entries, always there; `1`–`7` pick them.
+    pub(super) const FIXED: [View; 7] = [
         View::INBOX,
         View::Today,
+        View::Tomorrow,
         View::Upcoming,
         View::Week,
         View::Month,
@@ -48,7 +51,7 @@ impl View {
     pub(super) fn by_day(self) -> bool {
         matches!(
             self,
-            View::Today | View::Upcoming | View::Week | View::Month
+            View::Today | View::Tomorrow | View::Upcoming | View::Week | View::Month
         )
     }
 
@@ -84,8 +87,11 @@ pub(super) enum Heading {
     /// not booked again (Today).
     Missed,
     /// Open tasks with a due date and less booked from today than they
-    /// still need (Today).
+    /// still need (Today, Tomorrow).
     NeedsBooking,
+    /// Open tasks booked today and not tomorrow: what's left to carry over
+    /// (Tomorrow).
+    LeftFromToday,
     Day(NaiveDate),
 }
 
@@ -376,6 +382,27 @@ impl App {
                     .iter()
                     .copied()
                     .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
+                    .collect::<Vec<_>>();
+                if !unbooked.is_empty() {
+                    self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
+                }
+            }
+            View::Tomorrow => {
+                let tomorrow = today + Days::new(1);
+                self.push_group(&mut rows, Heading::Day(tomorrow), on(tomorrow));
+                let left = on(today)
+                    .into_iter()
+                    .filter(|t| !t.status.is_closed() && !self.days_of(t).contains(&tomorrow))
+                    .filter(|t| !overdue(t, now))
+                    .collect::<Vec<_>>();
+                if !left.is_empty() {
+                    self.push_group(&mut rows, Heading::LeftFromToday, left);
+                }
+                let unbooked = top
+                    .iter()
+                    .copied()
+                    .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
+                    .filter(|t| !self.days_of(t).contains(&tomorrow))
                     .collect::<Vec<_>>();
                 if !unbooked.is_empty() {
                     self.push_group(&mut rows, Heading::NeedsBooking, unbooked);

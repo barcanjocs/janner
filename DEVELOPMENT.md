@@ -253,6 +253,9 @@ to work on it, as a task may take several sittings before it's done.
 
 - **Today:** doing (with no day), overdue, and today's tasks; today's
   calendar events with item 7.
+- **Tomorrow** (asked for 2026-11-22: the maintainer plans the next day
+  at the end of the one before): tomorrow's tasks and timeline, what's
+  left from today, what needs booking; `a`, `o`, `O` plan for tomorrow.
 - **Upcoming:** by day, the next seven always, then later days with tasks.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
 - **Month** (asked for 2026-11-22): a box a day, 4–6 weeks of them

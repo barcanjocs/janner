@@ -132,9 +132,9 @@ fn line_text(line: &Line) -> String {
 #[test]
 fn an_empty_planner_says_how_to_start() {
     let t = TestApp::on_today();
-    let screen = t.screen();
+    let screen = t.screen_at(80, 16);
     assert!(screen.contains("Janner"), "{screen}");
-    for view in ["Today", "Upcoming", "Week", "Projects"] {
+    for view in ["Today", "Tomorrow", "Upcoming", "Week", "Projects"] {
         assert!(screen.contains(view), "{screen}");
     }
     assert!(screen.contains("No tasks yet. a adds one"), "{screen}");
@@ -377,7 +377,7 @@ fn adding_under_a_day_schedules_it_there() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
     t.key(KeyCode::Esc);
 
-    t.keys("3");
+    t.keys("4");
     assert_eq!(t.app.view, View::Upcoming);
     // The next seven days always show, so each has a heading to add to.
     assert_eq!(t.rows().len(), 7);
@@ -401,7 +401,7 @@ fn adding_under_a_day_schedules_it_there() {
 #[test]
 fn upcoming_shows_later_days_that_have_tasks() {
     let mut t = TestApp::on_today();
-    t.add(&format!("dentist on:{}", t.day(20))).keys("3");
+    t.add(&format!("dentist on:{}", t.day(20))).keys("4");
     let rows = t.rows();
     assert_eq!(rows.len(), 9);
     assert_eq!(rows[8], "  [ ] dentist  30m");
@@ -430,13 +430,13 @@ fn the_week_is_a_column_a_day() {
     let monday = week_start(t.app.today, 0);
     t.add(&format!("plan on:{monday}"))
         .add(&format!("review on:{}", monday + chrono::Days::new(4)));
-    t.keys("4");
+    t.keys("5");
     assert_eq!(t.app.view, View::Week);
     // Opens on the selected task's day (the one just added); with no
     // task to follow, on today's.
     assert_eq!(t.app.week_day, 4);
     let mut fresh = TestApp::on_today();
-    fresh.keys("4");
+    fresh.keys("5");
     assert_eq!(
         fresh.app.week_day,
         (fresh.app.today - monday).num_days() as usize
@@ -487,6 +487,7 @@ fn the_sidebar_picks_what_the_list_shows() {
         [
             "Inbox 2",
             "Today 1",
+            "Tomorrow 1",
             "Upcoming 0",
             "Week 1",
             "Month 1",
@@ -499,7 +500,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     // goes.
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
-    t.keys("jjjj");
+    t.keys("jjjjj");
     assert_eq!(t.app.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
@@ -541,7 +542,7 @@ fn the_sidebar_picks_what_the_list_shows() {
 fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
-    t.key(KeyCode::BackTab).keys("2jjjjjj");
+    t.key(KeyCode::BackTab).keys("2jjjjjjj");
     assert_eq!(t.app.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
@@ -576,11 +577,11 @@ fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
     t.add("water plants on:today");
     t.select("water");
-    t.keys("6");
+    t.keys("7");
     assert_eq!(t.app.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     // Through a view that doesn't list it, and back.
-    t.keys("3");
+    t.keys("4");
     t.keys("2");
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
 }
@@ -649,7 +650,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("33 commands"),
+        t.screen_at(80, 24).contains("34 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1118,7 +1119,7 @@ fn p_moves_a_task_to_a_project() {
     // Out of the Inbox, which is now empty.
     assert!(t.rows().is_empty());
     // A name no project has makes one.
-    t.keys("6")
+    t.keys("7")
         .select("an idea")
         .keys("p")
         .keys("garden")
@@ -1350,7 +1351,7 @@ fn the_month_is_a_box_a_day() {
     let mut t = TestApp::on_today();
     let today = t.app.today;
     t.add("water plants on:today").add("plan on:today");
-    t.keys("5");
+    t.keys("6");
     assert_eq!(t.app.view, View::Month);
     // A whole number of weeks, Monday first, with today's month in it.
     let (first, start, weeks) = super::views::month_grid(today, 0);
@@ -1486,7 +1487,7 @@ fn the_days_booked_time_shows_under_its_tasks() {
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
     // The week: a bar of the working day under each day's tasks.
-    t.keys("4");
+    t.keys("5");
     let week = t.screen_at(160, 30);
     assert!(week.contains("3h30"), "{week}");
     assert!(week.contains('█'), "{week}");
@@ -1531,7 +1532,7 @@ fn the_sidebar_marks_the_view_the_list_shows() {
     assert_eq!(marked.len(), 1, "{screen}");
     assert!(marked[0].contains("Today"), "{screen}");
     // It follows the view.
-    t.keys("6");
+    t.keys("7");
     let screen = t.screen_at(120, 20);
     let marked = screen
         .lines()
@@ -1636,7 +1637,7 @@ fn capital_o_books_the_soonest_free_time_today() {
 fn dragging_on_a_timeline_books_the_selected_task() {
     use crossterm::event::{MouseButton, MouseEventKind};
     let mut t = TestApp::new();
-    t.add("review on:tomorrow").keys("4");
+    t.add("review on:tomorrow").keys("5");
     // Tomorrow is in this week unless today is Sunday; then next week's.
     let tomorrow = t.app.today + chrono::Days::new(1);
     if week_start(tomorrow, 0) != week_start(t.app.today, 0) {
@@ -1781,4 +1782,52 @@ fn behind_a_box_or_a_picker_it_fades() {
     assert_eq!(inbox_fg(&t), faded);
     t.key(KeyCode::Esc);
     assert_ne!(inbox_fg(&t), faded);
+}
+
+#[test]
+fn tomorrow_plans_the_next_day() {
+    let mut t = TestApp::on_today();
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    t.add("standup on:tomorrow 9:00")
+        .add("unfinished on:today")
+        .add("carried on:today on:tomorrow")
+        .add("report due:fri est:2h");
+    t.keys("3");
+    assert_eq!(t.app.view, View::Tomorrow);
+    let rows = t.rows();
+    assert_eq!(
+        rows[0],
+        format!("Tomorrow  {}", tomorrow.format("%a %-d %b"))
+    );
+    // Tomorrow's, timed first; then what today left; then what needs
+    // booking.
+    assert_eq!(rows[1], "  [ ] standup  09:00–09:30");
+    assert_eq!(rows[2], "  [ ] carried  30m");
+    let left = rows
+        .iter()
+        .position(|r| r.starts_with("Left from today"))
+        .unwrap();
+    assert_eq!(rows[left + 1], "  [ ] unfinished  on today 30m");
+    assert!(
+        !rows[left..].iter().any(|r| r.contains("carried")),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|r| r.starts_with("Needs booking")),
+        "{rows:?}"
+    );
+    // Tomorrow's timeline beside it.
+    let screen = t.screen_at(140, 40);
+    assert!(screen.contains("09 █ standup"), "{screen}");
+    // a adds for tomorrow; o and O book tomorrow.
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");
+    t.key(KeyCode::Esc).select("unfinished").keys("o");
+    assert_eq!(slot(&t).0, tomorrow);
+    t.key(KeyCode::Esc).keys("O");
+    assert!(
+        t.status().starts_with("Booked unfinished for tomorrow"),
+        "{}",
+        t.status()
+    );
 }

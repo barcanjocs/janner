@@ -24,8 +24,8 @@ Janner opens on the **Inbox**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `6` jump to the Inbox, Today, Upcoming, Week, Month and
-  Projects from anywhere.
+- `1` to `7` jump to the Inbox, Today, Tomorrow, Upcoming, Week, Month
+  and Projects from anywhere.
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -76,6 +76,20 @@ now marked `▶`; then the time booked at no set time.
 
 Each task shows its project after its title. `a` adds a task for today.
 See [Bookings](tasks.md#bookings).
+
+## Tomorrow
+
+For planning the next day the evening before:
+
+- **Tomorrow**: what's booked or due then, those with a time first, with
+  tomorrow's timeline beside them, as Today's.
+- **Left from today**: tasks booked today that are still open and not
+  booked tomorrow, to carry over (`t` and `T` book today and tomorrow
+  as anywhere; `o` here opens on tomorrow).
+- **Needs booking**: as in Today.
+
+Here `a` adds a task for tomorrow, `o` opens the booking picker on
+tomorrow, and `O` books tomorrow's first free time.
 
 ## Upcoming
 
