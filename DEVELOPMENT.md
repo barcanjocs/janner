@@ -29,12 +29,9 @@ truth for state — this file plus `git log` is all that is needed to resume.
   decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
-- Next: backlog 5 (time tracking). Watch the keys: Jiary rates focus with
-  `1`–`3` just after a session ends, and those pick views here; the
-  rating wants its own prompt (or other keys). And `s` is "doing" now;
-  starting work should take it over (a session marks the task doing).
-  The session's history goes in the details pane, and the running
-  session in a strip above the panes.
+- Next: backlog 5 (time tracking), designed with the maintainer
+  2026-11-22: see *Time tracking* for the schema, the keys (`w`, `W`,
+  `s`, `i` `b` `m` `r`) and the focus window.
 - Not yet: notes are one line (`n`), wrapped in the details; a
   multi-line editor could come with item 5's session notes. A long input
   line doesn't scroll sideways. No mouse, and the pane widths are fixed
@@ -66,34 +63,73 @@ both. There's no import from a Jiary db.
 
 ### Time tracking
 
-What Janner takes from Jiary, adapted to sessions that belong to tasks:
+What Janner takes from Jiary, adapted to sessions that belong to tasks
+(settled with the maintainer 2026-11-22):
 
-- **Sessions:** `sessions(id, started_at, ended_at, activity, task_id,
-  project_id, notes, focus, interruptions)`, with at most one running
-  (a trigger, as in Jiary). The activity is free text, as in Jiary
-  (Programming, Meeting, Break, Disruption…).
-- **What a session is on:** a task (its project is the task's, now: time
-  follows a task that moves), or only a project (a project meeting), or
-  neither (a break). Never both a task and a project: a check constraint.
-- **Starting work on a task** starts a session on it and marks it doing.
-  Marking it done ends its running session. Jiary's other ways in carry
-  over: the start form for a session not on a task, and detours
-  (break, meeting, disruption) with `r` to resume the last work session,
-  on the same task.
-- **During and after:** notes, an interruption count, a 1–3 focus rating
-  right after a session ends, and undo of the last start or end, all as
-  in Jiary.
+- **Sessions:** `sessions(id, started_at, ended_at, task_id, activity,
+  detour, focus)`, with at most one running (a trigger, as in Jiary).
+  A session is either **work**, on a task, or a **detour**:
+  `detour` is `interruption`, `break` or `meeting`, with no task and no
+  activity. A check constraint keeps them apart (`task_id IS NULL` exactly
+  when `detour IS NOT NULL`), so `detour` can't turn into a second
+  activity field: it only says which kind of step away it was. A work
+  session's project is its task's, read through the task, so time
+  follows a task that moves.
+- **Activities** are free text, as in Jiary, and optional (nullable)
+  everywhere. A task has one (`tasks.activity`), set with quick add's
+  `@writing`; a project can have a default (`projects.activity`, set on
+  its rename line, `janner @programming`). A work session copies its
+  activity when it starts, from the task, else its parent, else its
+  project, else none; so changing a task's activity later doesn't
+  rewrite its history. Suggestions come from activities used before.
+  Looking back shows sessions without one as "no activity".
+- **Keys:**
+  - `w` on a task starts work on it and marks it doing. Pressed while
+    something else runs, it ends that and starts this (chaining, with
+    the focus window for the one ended); on the task that's running,
+    it stops.
+  - `W` anywhere opens a `Work on:` line, quick add's: `fix the printer
+    p:home @admin` makes the task and starts on it at once, ending what
+    was running. There's no session without a task; impromptu work is a
+    task too, so it's there afterwards in its project. (`w` on a heading
+    does nothing: one key, one meaning.)
+  - `s` stops the running session, from anywhere. Marking doing by hand
+    goes: starting work does it.
+  - `x` on the running task marks it done and stops.
+  - `i`, `b`, `m`: an interruption, a break, a meeting (detours), each
+    ending what runs; `r` resumes the last work session's task. Jiary's
+    interruption counter (its `i`) and its Disruption are gone: an
+    interruption is a detour, and counting them is counting those.
+  - `[` `]` (moving the running session's start) clash with the week's;
+    `{` `}` instead, unless something better comes up.
+- **Focus:** a 1–3 rating in the 5 seconds after a work session ends,
+  shown as a draining bar in the strip. During that window `1`–`3` rate
+  and don't pick views (decided 2026-11-22); after it, they pick views
+  again.
+- **Notes are the task's**, nothing per session (decided 2026-11-22):
+  `n` writes them, during a session on the task or any time. They are
+  one line now; a multi-line editor is worth it once they're the
+  working notes too.
+- **Undo** is the one `u`, for task and session changes alike.
+- **Shown:** a strip above the panes with the running session
+  (`● 0:42  write the release notes · janner · Programming`), then the
+  focus bar; a `●` on the running task in the list; time spent beside
+  the estimate (`1h10/2h`); the task's sessions and totals in the
+  details pane.
 - **Time spent**, by summing sessions: per task (with its subtasks)
   against its estimate, per project, and per repeat series (the tasks
   sharing a `series_id`).
+- **Interruptions** are counted and timed per day, week and month in
+  looking back, from the interruption detours; not per task.
 - **Time is never lost to a delete:** a task or project with sessions
   can't be deleted, only dropped or archived. Without sessions, deletes
   work as now.
 - **Looking back:** Jiary's week and month views and its `/rewind`
   search over past days, with Janner's tasks and projects in place of
   Jiary's free-text names.
-- **Left out for now:** the Pomodoro, sleep and mood, and the cat. Any of
-  them can be copied over later.
+- **Left out for now:** the Pomodoro, sleep and mood, the cat, and
+  Jiary's question after time away from the keyboard. Any of them can be
+  copied over later.
 
 ### Tasks
 
@@ -258,12 +294,12 @@ Each item should be startable from its scope note alone.
       foldly's navigation; notes written with `n`.
 - [ ] **5. Time tracking.** Sessions as in *Time tracking*: the table
       (in migration step 1 while the maintainer's db is still disposable,
-      else a new step), with Jiary's `db.rs` session code, `session.rs`
-      and the start form copied over and adapted. Starting work on a task,
-      the start form, detours and resume, notes, interruptions, focus,
-      undo; the running session in the header; time spent against the
-      estimate on tasks, projects and series. Tasks and projects with
-      sessions can't be deleted.
+      else a new step), with `tasks.activity`, `projects.activity` and
+      quick add's `@`; Jiary's `db.rs` session code and `session.rs`
+      copied over and adapted (its start form isn't needed). `w`, `W`,
+      `s`, detours and resume, focus, undo; the strip above the panes;
+      time spent against the estimate on tasks, projects and series.
+      Tasks and projects with sessions can't be deleted.
 - [ ] **6. Looking back.** Jiary's week and month views and `/rewind`
       (`period.rs`, `summary.rs`, `search.rs`, `app/period_view.rs`,
       `app/rewind.rs`, `app/graphs.rs`), copied and adapted to tasks and
