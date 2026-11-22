@@ -1,6 +1,10 @@
 mod app;
+mod db;
 mod files;
 mod lock;
+mod quick_add;
+mod repeat;
+mod task;
 mod theme;
 
 use std::io::{self, IsTerminal};
@@ -50,6 +54,14 @@ fn main() {
         }
     };
 
+    let db = match db::Db::open_at(&dir.join(files::DB)) {
+        Ok(db) => db,
+        Err(e) => {
+            eprintln!("janner: {e}");
+            std::process::exit(1);
+        }
+    };
+
     // try_init() enters raw mode and the alternate screen, and installs a
     // panic hook that restores the terminal; ours chains onto it to also
     // show the cursor (hidden outside input lines). restore() covers every
@@ -67,7 +79,7 @@ fn main() {
         restore_hook(info);
     }));
 
-    let mut app = app::App::new();
+    let mut app = app::App::new(db);
     let result = run(&mut terminal, &mut app);
     let _ = terminal.show_cursor();
     ratatui::restore();

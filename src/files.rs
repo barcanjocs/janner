@@ -12,6 +12,7 @@
 
 use std::path::PathBuf;
 
+pub const DB: &str = "janner.db";
 pub const LOCK: &str = "janner.lock";
 
 /// The data dir, or `None` when the system has no place for app data.

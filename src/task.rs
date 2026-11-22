@@ -1,0 +1,77 @@
+//! Tasks and projects as the app sees them (see DEVELOPMENT.md, *Tasks*).
+
+use chrono::{DateTime, NaiveDate, Utc};
+
+use crate::repeat::Repeat;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Todo,
+    Doing,
+    Done,
+    Dropped,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Todo => "todo",
+            Status::Doing => "doing",
+            Status::Done => "done",
+            Status::Dropped => "dropped",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Status::Todo, Status::Doing, Status::Done, Status::Dropped]
+            .into_iter()
+            .find(|s| s.as_str() == text)
+    }
+
+    /// Done or dropped: nothing left to do.
+    pub fn is_closed(self) -> bool {
+        matches!(self, Status::Done | Status::Dropped)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub archived_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Task {
+    /// Permanent: never reused or renumbered, since Jiary's sessions point
+    /// at it as `janner:<id>`.
+    pub id: i64,
+    pub title: String,
+    pub project_id: Option<i64>,
+    /// Set on subtasks, which have no subtasks of their own.
+    pub parent_id: Option<i64>,
+    pub notes: Option<String>,
+    pub status: Status,
+    pub due: Option<NaiveDate>,
+    /// The day you mean to do it.
+    pub scheduled: Option<NaiveDate>,
+    pub estimate_minutes: Option<i64>,
+    pub repeat: Option<Repeat>,
+    pub created_at: DateTime<Utc>,
+    /// When it was done or dropped.
+    pub done_at: Option<DateTime<Utc>>,
+}
+
+/// What quick add sets on a task: the fields a line of text can carry.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Draft {
+    pub title: String,
+    /// A project's name, created if there's none by that name.
+    pub project: Option<String>,
+    pub due: Option<NaiveDate>,
+    pub scheduled: Option<NaiveDate>,
+    pub estimate_minutes: Option<i64>,
+    pub repeat: Option<Repeat>,
+}

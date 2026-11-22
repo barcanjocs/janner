@@ -1,0 +1,399 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::*;
+
+static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// A db in a throwaway dir. `db` is declared first so its connection
+/// closes before the dir is removed.
+struct TmpDb {
+    db: Db,
+    dir: PathBuf,
+}
+
+impl TmpDb {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "janner-db-test-{}-{}",
+            std::process::id(),
+            TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open_at(&dir.join("janner.db")).unwrap();
+        Self { db, dir }
+    }
+
+    fn add(&mut self, draft: Draft) -> i64 {
+        self.db.add_task(&draft, None, today()).unwrap().0
+    }
+
+    fn task(&self, id: i64) -> Task {
+        self.db
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.id == id)
+            .unwrap()
+    }
+}
+
+impl Drop for TmpDb {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A Sunday.
+fn today() -> NaiveDate {
+    date("2026-11-22")
+}
+
+fn date(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+fn draft(title: &str) -> Draft {
+    Draft {
+        title: title.to_string(),
+        ..Draft::default()
+    }
+}
+
+fn in_project(title: &str, project: &str) -> Draft {
+    Draft {
+        project: Some(project.to_string()),
+        ..draft(title)
+    }
+}
+
+fn user_version(db: &Db) -> i64 {
+    db.conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn migrations_run_once_and_a_newer_db_is_refused() {
+    let mut tmp = TmpDb::new();
+    assert_eq!(user_version(&tmp.db), MIGRATIONS.len() as i64);
+    let id = tmp.add(draft("survives a reopen"));
+
+    let path = tmp.dir.join("janner.db");
+    let reopened = Db::open_at(&path).unwrap();
+    assert_eq!(reopened.tasks().unwrap()[0].id, id);
+
+    reopened
+        .conn
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    drop(reopened);
+    assert!(matches!(Db::open_at(&path), Err(DbError::TooNew(99))));
+}
+
+#[test]
+fn the_db_stays_one_plain_file() {
+    let tmp = TmpDb::new();
+    let mode: String = tmp
+        .db
+        .conn
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+}
+
+#[test]
+fn ids_are_never_reused() {
+    let mut tmp = TmpDb::new();
+    let first = tmp.add(draft("one"));
+    tmp.db.delete_task(first).unwrap();
+    let second = tmp.add(draft("two"));
+    assert!(second > first);
+
+    let (third, change) = tmp.db.add_task(&draft("three"), None, today()).unwrap();
+    tmp.db.undo(&change).unwrap();
+    assert!(tmp.add(draft("four")) > third);
+}
+
+#[test]
+fn a_new_task_is_todo_with_what_the_draft_says() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        title: "  write notes ".to_string(),
+        due: Some(date("2026-11-27")),
+        scheduled: Some(date("2026-11-23")),
+        estimate_minutes: Some(90),
+        ..Draft::default()
+    });
+    let task = tmp.task(id);
+    assert_eq!(task.title, "write notes");
+    assert_eq!(task.status, Status::Todo);
+    assert_eq!(task.due, Some(date("2026-11-27")));
+    assert_eq!(task.scheduled, Some(date("2026-11-23")));
+    assert_eq!(task.estimate_minutes, Some(90));
+    assert_eq!(task.done_at, None);
+
+    let empty = tmp.db.add_task(&draft("  "), None, today());
+    assert!(matches!(empty, Err(DbError::Invalid(_))));
+}
+
+#[test]
+fn projects_are_found_by_name_in_any_case_or_made() {
+    let mut tmp = TmpDb::new();
+    let a = tmp.add(in_project("a", "Jiary"));
+    let b = tmp.add(in_project("b", "jiary"));
+    let projects = tmp.db.projects().unwrap();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].name, "Jiary");
+    assert_eq!(tmp.task(a).project_id, Some(projects[0].id));
+    assert_eq!(tmp.task(b).project_id, Some(projects[0].id));
+}
+
+#[test]
+fn undoing_an_add_removes_the_project_it_made() {
+    let mut tmp = TmpDb::new();
+    let (_, change) = tmp
+        .db
+        .add_task(&in_project("a", "new"), None, today())
+        .unwrap();
+    tmp.db.undo(&change).unwrap();
+    assert!(tmp.db.tasks().unwrap().is_empty());
+    assert!(tmp.db.projects().unwrap().is_empty());
+}
+
+#[test]
+fn an_archived_project_comes_back_when_a_task_names_it() {
+    let mut tmp = TmpDb::new();
+    tmp.add(in_project("a", "old"));
+    let id = tmp.db.projects().unwrap()[0].id;
+    tmp.db.set_archived(id, true).unwrap();
+    assert!(tmp.db.projects().unwrap()[0].archived_at.is_some());
+
+    let (_, change) = tmp
+        .db
+        .add_task(&in_project("b", "OLD"), None, today())
+        .unwrap();
+    assert!(tmp.db.projects().unwrap()[0].archived_at.is_none());
+    tmp.db.undo(&change).unwrap();
+    assert!(tmp.db.projects().unwrap()[0].archived_at.is_some());
+}
+
+#[test]
+fn subtasks_follow_their_task() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(in_project("release", "jiary"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("notes"), Some(parent), today())
+        .unwrap();
+    let project = tmp.task(parent).project_id;
+    assert_eq!(tmp.task(sub).parent_id, Some(parent));
+    assert_eq!(tmp.task(sub).project_id, project);
+
+    // Moving the task moves its subtasks; undo moves them back.
+    let change = tmp
+        .db
+        .edit_task(parent, &in_project("release", "janner"), today())
+        .unwrap();
+    assert_ne!(tmp.task(parent).project_id, project);
+    assert_eq!(tmp.task(sub).project_id, tmp.task(parent).project_id);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.task(sub).project_id, project);
+    assert_eq!(tmp.db.projects().unwrap().len(), 1);
+}
+
+#[test]
+fn subtasks_are_one_level_and_dont_repeat() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(draft("parent"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("sub"), Some(parent), today())
+        .unwrap();
+    for (draft, parent) in [
+        (draft("subsub"), sub),
+        (in_project("elsewhere", "x"), parent),
+        (
+            Draft {
+                repeat: Repeat::parse("week"),
+                ..draft("weekly")
+            },
+            parent,
+        ),
+    ] {
+        let result = tmp.db.add_task(&draft, Some(parent), today());
+        assert!(matches!(result, Err(DbError::Invalid(_))), "{draft:?}");
+    }
+    assert_eq!(tmp.db.tasks().unwrap().len(), 2);
+}
+
+#[test]
+fn deleting_a_task_takes_its_subtasks_and_undo_brings_them_back() {
+    let mut tmp = TmpDb::new();
+    let parent = tmp.add(draft("parent"));
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("sub"), Some(parent), today())
+        .unwrap();
+    let before = tmp.db.tasks().unwrap();
+
+    let change = tmp.db.delete_task(parent).unwrap();
+    assert!(tmp.db.tasks().unwrap().is_empty());
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.db.tasks().unwrap(), before);
+    assert_eq!(tmp.task(sub).parent_id, Some(parent));
+}
+
+#[test]
+fn status_changes_set_done_at() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    tmp.db.set_status(id, Status::Doing, today()).unwrap();
+    assert_eq!(tmp.task(id).done_at, None);
+    tmp.db.set_status(id, Status::Done, today()).unwrap();
+    assert!(tmp.task(id).done_at.is_some());
+    let change = tmp.db.set_status(id, Status::Todo, today()).unwrap();
+    assert_eq!(tmp.task(id).done_at, None);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.task(id).status, Status::Done);
+
+    assert!(
+        tmp.db
+            .set_status(id, Status::Done, today())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_repeating_task_without_a_day_is_scheduled() {
+    let mut tmp = TmpDb::new();
+    let weekly = tmp.add(Draft {
+        repeat: Repeat::parse("week"),
+        ..draft("plan the week")
+    });
+    assert_eq!(tmp.task(weekly).scheduled, Some(today()));
+    let mondays = tmp.add(Draft {
+        repeat: Repeat::parse("mon"),
+        ..draft("standup")
+    });
+    assert_eq!(tmp.task(mondays).scheduled, Some(date("2026-11-23")));
+    let due = tmp.add(Draft {
+        due: Some(date("2026-11-30")),
+        repeat: Repeat::parse("month"),
+        ..draft("invoice")
+    });
+    assert_eq!(tmp.task(due).scheduled, None);
+}
+
+#[test]
+fn finishing_a_repeating_task_makes_the_next_one() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        project: Some("home".to_string()),
+        scheduled: Some(date("2026-11-16")),
+        due: Some(date("2026-11-18")),
+        estimate_minutes: Some(30),
+        repeat: Repeat::parse("week"),
+        ..draft("plan the week")
+    });
+    let (sub, _) = tmp
+        .db
+        .add_task(&draft("check the calendar"), Some(id), today())
+        .unwrap();
+    tmp.db.set_status(sub, Status::Done, today()).unwrap();
+
+    // Done a week late: the next one is still to come.
+    tmp.db.set_status(id, Status::Done, today()).unwrap();
+    let done = tmp.task(id);
+    assert_eq!(done.status, Status::Done);
+    assert_eq!(done.repeat, None);
+    let tasks = tmp.db.tasks().unwrap();
+    let next = tasks
+        .iter()
+        .find(|t| t.parent_id.is_none() && t.id != id)
+        .unwrap();
+    assert_eq!(next.title, "plan the week");
+    assert_eq!(next.status, Status::Todo);
+    assert_eq!(next.project_id, done.project_id);
+    assert_eq!(next.estimate_minutes, Some(30));
+    assert_eq!(next.repeat, Repeat::parse("week"));
+    assert_eq!(next.scheduled, Some(date("2026-11-23")));
+    assert_eq!(next.due, Some(date("2026-11-25")));
+    let copy = tasks.iter().find(|t| t.parent_id == Some(next.id)).unwrap();
+    assert_eq!(copy.title, "check the calendar");
+    assert_eq!(copy.status, Status::Todo);
+
+    // Reopening the finished one doesn't fork the series.
+    tmp.db.set_status(id, Status::Todo, today()).unwrap();
+    tmp.db.set_status(id, Status::Done, today()).unwrap();
+    assert_eq!(tmp.db.tasks().unwrap().len(), 4);
+}
+
+#[test]
+fn dropping_a_repeating_task_skips_one() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        repeat: Repeat::parse("day"),
+        ..draft("water the plants")
+    });
+    tmp.db.set_status(id, Status::Dropped, today()).unwrap();
+    let next = tmp.db.tasks().unwrap().pop().unwrap();
+    assert_ne!(next.id, id);
+    assert_eq!(next.scheduled, Some(date("2026-11-23")));
+}
+
+#[test]
+fn undoing_a_repeat_restores_the_series() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        repeat: Repeat::parse("week"),
+        ..draft("plan the week")
+    });
+    tmp.db.add_task(&draft("sub"), Some(id), today()).unwrap();
+    let before = tmp.db.tasks().unwrap();
+    let change = tmp.db.set_status(id, Status::Done, today()).unwrap();
+    assert_eq!(tmp.db.tasks().unwrap().len(), 4);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.db.tasks().unwrap(), before);
+}
+
+#[test]
+fn renaming_a_project() {
+    let mut tmp = TmpDb::new();
+    tmp.add(in_project("a", "jiary"));
+    tmp.add(in_project("b", "janner"));
+    let jiary = tmp.db.projects().unwrap()[1].clone();
+    assert_eq!(jiary.name, "jiary");
+
+    let taken = tmp.db.rename_project(jiary.id, "JANNER");
+    assert!(matches!(taken, Err(DbError::Invalid(_))));
+    // Its own name in another case is fine.
+    tmp.db.rename_project(jiary.id, "Jiary").unwrap();
+    let change = tmp.db.rename_project(jiary.id, " diary ").unwrap();
+    let names = |db: &Db| {
+        db.projects()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&tmp.db), ["diary", "janner"]);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(names(&tmp.db), ["janner", "Jiary"]);
+}
+
+#[test]
+fn deleting_a_project_keeps_its_tasks() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(in_project("a", "jiary"));
+    let before = tmp.db.tasks().unwrap();
+    let project = tmp.db.projects().unwrap()[0].id;
+
+    let change = tmp.db.delete_project(project).unwrap();
+    assert!(tmp.db.projects().unwrap().is_empty());
+    assert_eq!(tmp.task(id).project_id, None);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.db.projects().unwrap()[0].id, project);
+    assert_eq!(tmp.db.tasks().unwrap(), before);
+}
