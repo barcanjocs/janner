@@ -195,8 +195,11 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   as the maintainer does between Neovim windows (in raw mode crossterm
   reads Ctrl+H as itself, not Backspace); `Tab` switches, `Enter` opens
   the sidebar's entry, `Backspace` goes back. The focused pane has the
-  heavy accent border. The details only show; editing happens
-  through the input line.
+  heavy accent border. The details are focusable too (asked for
+  2026-11-22): `j` `k` pick a field (`app/details.rs`), `e` edits it
+  alone on the input line, empty clears it; a field is saved through
+  `edit_task` with the rest of the task as it was. They can't be
+  focused while hidden (`draw` records whether they were shown).
 - The date views place a top-level task on the earlier of its scheduled
   day and due date (`views::place`); subtasks show under their task.
 - The running session, once there is time tracking, in a strip above

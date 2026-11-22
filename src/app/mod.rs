@@ -3,12 +3,14 @@
 //!
 //! The screen is foldly's: a sidebar of views and projects, the list of
 //! whichever is selected there, and the selected task's details. Keys act
-//! on the focused pane, the sidebar or the list; the details only show.
+//! on the focused pane; in the details they pick and edit fields
+//! (details.rs).
 //!
 //! Draw never queries the db: `reload` copies what the views show into
 //! `projects` and `tasks` after each change, and `rebuild` lays them out
 //! as the sidebar and the current view's rows.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
@@ -19,10 +21,12 @@ use crate::quick_add;
 use crate::session::{Detour, FOCUS, Session};
 use crate::task::{Project, Status, Task};
 
+use details::Field;
 use palette::PaletteForm;
 use text::fmt_day;
 use views::{Entry, Heading, Row, View, week_start};
 
+mod details;
 mod draw;
 mod help;
 mod modal;
@@ -41,6 +45,12 @@ pub struct App {
     rating: Option<Rating>,
     /// What keys act on.
     focus: Pane,
+    /// The details pane's selected field, an index into the task's
+    /// `details::fields`.
+    detail_field: usize,
+    /// Whether the last frame had room for the details (set by `draw`):
+    /// they can't be focused when they're hidden.
+    details_shown: Cell<bool>,
     /// The views and projects to pick from; `view` is always one of them.
     sidebar: Vec<Entry>,
     view: View,
@@ -107,6 +117,7 @@ struct Rating {
 enum Pane {
     Sidebar,
     List,
+    Details,
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +129,8 @@ enum Purpose {
     Work,
     Edit(i64),
     Notes(i64),
+    /// One field of a task, from the details.
+    Field(i64, Field),
     Rename(i64),
 }
 
@@ -129,6 +142,7 @@ impl Purpose {
             Purpose::Work => "Work on: ",
             Purpose::Edit(_) => "Edit: ",
             Purpose::Notes(_) => "Notes: ",
+            Purpose::Field(_, field) => field.label(),
             Purpose::Rename(_) => "Rename project: ",
         }
     }
@@ -154,6 +168,8 @@ impl App {
             sessions: Vec::new(),
             rating: None,
             focus: Pane::List,
+            detail_field: 0,
+            details_shown: Cell::new(true),
             sidebar: Vec::new(),
             view: View::Today,
             rows: Vec::new(),
@@ -195,11 +211,17 @@ impl App {
             self.rate(session, c as u8 - b'0');
             return false;
         }
+        // Hidden (a narrow screen), the details give focus back.
+        if self.focus == Pane::Details && !self.details_shown.get() {
+            self.focus = Pane::List;
+        }
         // Ctrl+h and Ctrl+l move between the panes, as in Neovim.
         if ctrl && self.overlay.is_none() {
-            match key.code {
-                KeyCode::Char('h') => self.focus = Pane::Sidebar,
-                KeyCode::Char('l') => self.focus = Pane::List,
+            match (key.code, self.focus) {
+                (KeyCode::Char('h'), Pane::Details) => self.focus = Pane::List,
+                (KeyCode::Char('h'), _) => self.focus = Pane::Sidebar,
+                (KeyCode::Char('l'), Pane::Sidebar) => self.focus = Pane::List,
+                (KeyCode::Char('l'), _) => self.focus_details(),
                 _ => {}
             }
             return false;
@@ -220,29 +242,45 @@ impl App {
     fn list_key(&mut self, code: KeyCode) -> bool {
         let week = self.view == View::Week;
         let sidebar = self.focus == Pane::Sidebar;
+        let details = self.focus == Pane::Details;
         match code {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
             KeyCode::Char(c @ '1'..='4') => self.show_view(View::FIXED[c as usize - '1' as usize]),
-            KeyCode::Tab | KeyCode::BackTab => {
-                self.focus = match self.focus {
-                    Pane::Sidebar => Pane::List,
-                    Pane::List => Pane::Sidebar,
-                }
-            }
+            // Sidebar → list → details (when shown), and round.
+            KeyCode::Tab => match self.focus {
+                Pane::Sidebar => self.focus = Pane::List,
+                Pane::List if self.details_shown.get() => self.focus = Pane::Details,
+                Pane::List | Pane::Details => self.focus = Pane::Sidebar,
+            },
+            KeyCode::BackTab => match self.focus {
+                Pane::Sidebar if self.details_shown.get() => self.focus = Pane::Details,
+                Pane::Sidebar | Pane::Details => self.focus = Pane::List,
+                Pane::List => self.focus = Pane::Sidebar,
+            },
+            KeyCode::Esc if details => self.focus = Pane::List,
             KeyCode::Backspace => self.focus = Pane::Sidebar,
             KeyCode::Down | KeyCode::Char('j') if sidebar => self.move_in_sidebar(1),
             KeyCode::Up | KeyCode::Char('k') if sidebar => self.move_in_sidebar(-1),
             KeyCode::Home | KeyCode::Char('g') if sidebar => self.move_in_sidebar(isize::MIN),
             KeyCode::End | KeyCode::Char('G') if sidebar => self.move_in_sidebar(isize::MAX),
             KeyCode::Enter if sidebar => self.focus = Pane::List,
+            KeyCode::Down | KeyCode::Char('j') if details => self.move_field(1),
+            KeyCode::Up | KeyCode::Char('k') if details => self.move_field(-1),
+            KeyCode::Home | KeyCode::Char('g') if details => self.move_field(isize::MIN),
+            KeyCode::End | KeyCode::Char('G') if details => self.move_field(isize::MAX),
+            KeyCode::Enter | KeyCode::Char('e') if details => self.open_field(),
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.selected = self.row_count().saturating_sub(1),
-            KeyCode::Left | KeyCode::Char('h') if week && !sidebar => self.move_day(-1),
-            KeyCode::Right | KeyCode::Char('l') if week && !sidebar => self.move_day(1),
+            KeyCode::Left | KeyCode::Char('h') if week && self.focus == Pane::List => {
+                self.move_day(-1);
+            }
+            KeyCode::Right | KeyCode::Char('l') if week && self.focus == Pane::List => {
+                self.move_day(1);
+            }
             KeyCode::Char('[') if week => self.move_week(-1),
             KeyCode::Char(']') if week => self.move_week(1),
             KeyCode::Char('a') => self.open_add(),
@@ -262,7 +300,7 @@ impl App {
             KeyCode::Char('r') => self.resume(),
             KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
             KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
-            // The rest are for tasks, in the list.
+            // The rest are for tasks, in the list or its details.
             _ if sidebar => {}
             KeyCode::Char('w') => self.work_on_selected(),
             KeyCode::Enter => self.open_edit(),
@@ -385,6 +423,7 @@ impl App {
                 Row::Heading(Heading::Project(id)) => id,
                 _ => None,
             },
+            Pane::Details => None,
         }
     }
 
@@ -430,7 +469,7 @@ impl App {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(self.today)),
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
-            (Pane::List, _) => self.current_heading(),
+            (Pane::List | Pane::Details, _) => self.current_heading(),
         };
         match heading {
             Some(Heading::Project(id)) => match self.project(id) {
@@ -472,7 +511,7 @@ impl App {
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor);
         }
-        if self.focus == Pane::List
+        if self.focus != Pane::Sidebar
             && let Some(Row::Task(id)) = self.selected_row()
         {
             let Some(task) = self.task(id) else { return };
@@ -549,11 +588,20 @@ impl App {
         let Some(input) = self.input.as_mut() else {
             return;
         };
-        if matches!(input.purpose, Purpose::Notes(_)) {
+        if matches!(
+            input.purpose,
+            Purpose::Notes(_) | Purpose::Field(_, Field::Title | Field::Notes)
+        ) {
             return;
         }
+        // The activity field is all activity, written without its `@`.
+        let whole = matches!(input.purpose, Purpose::Field(_, Field::Activity));
         let (start, typed, next) = match input.completion.take() {
             Some(c) if c.end == input.cursor => (c.start, c.typed, c.next),
+            _ if whole => {
+                let typed = input.text.chars().take(input.cursor).collect::<String>();
+                (0, typed.trim_start_matches('@').to_string(), 0)
+            }
             _ => match quick_add::activity_at(&input.text, input.cursor) {
                 Some((start, typed)) => (start, typed, 0),
                 None => return,
@@ -569,7 +617,11 @@ impl App {
             let typed = format!("@{typed}");
             return self.error(format!("No activity used yet matches {typed}."));
         }
-        let word = quick_add::format_activity(&matches[next % matches.len()]);
+        let pick = &matches[next % matches.len()];
+        let word = match whole {
+            true => pick.clone(),
+            false => quick_add::format_activity(pick),
+        };
         let chars = input.text.chars().collect::<Vec<_>>();
         let mut text = chars[..start].iter().collect::<String>();
         text.push_str(&word);
@@ -640,6 +692,11 @@ impl App {
                 .db
                 .set_notes(id, &input.text)
                 .map(|change| (Some(id), change, "Saved the notes.".to_string())),
+            Purpose::Field(id, field) => {
+                let text = input.text.clone();
+                self.save_field(id, field, &text)
+                    .map(|change| (Some(id), change, "Saved.".to_string()))
+            }
             Purpose::Rename(id) => quick_add::parse_project(&input.text)
                 .map_err(DbError::Invalid)
                 .and_then(|(name, activity)| {
@@ -843,7 +900,7 @@ impl App {
             return;
         }
         let result = match self.selected_row() {
-            Some(Row::Task(id)) if self.focus == Pane::List => {
+            Some(Row::Task(id)) if self.focus != Pane::Sidebar => {
                 let Some(task) = self.task(id) else { return };
                 let subtasks = self
                     .tasks

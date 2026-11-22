@@ -490,8 +490,9 @@ fn the_sidebar_picks_what_the_list_shows() {
             "No project 2",
         ]
     );
-    // Tab focuses the sidebar; moving in it shows each entry as it goes.
-    t.key(KeyCode::Tab);
+    // Shift+Tab focuses the sidebar; moving in it shows each entry as it
+    // goes.
+    t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
     t.keys("jjj");
     assert_eq!(t.app.view, View::Projects);
@@ -529,7 +530,7 @@ fn the_sidebar_picks_what_the_list_shows() {
 fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
-    t.key(KeyCode::Tab).keys("1jjjjj");
+    t.key(KeyCode::BackTab).keys("1jjjjj");
     assert_eq!(t.app.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
@@ -600,12 +601,12 @@ fn the_details_show_the_selected_task_on_a_wide_screen() {
         .key(KeyCode::Enter);
     let wide = t.screen_at(120, 20);
     assert!(wide.contains("Details"), "{wide}");
-    assert!(wide.contains("jiary · todo"), "{wide}");
+    assert!(wide.contains("project   jiary"), "{wide}");
     assert!(wide.contains("due       tomorrow"), "{wide}");
     assert!(wide.contains("Subtasks  0/1"), "{wide}");
     assert!(wide.contains("mention the week"), "{wide}");
     // From the sidebar, a summary of the view.
-    t.key(KeyCode::Tab);
+    t.key(KeyCode::BackTab);
     let wide = t.screen_at(120, 20);
     assert!(wide.contains("1 task open"), "{wide}");
     assert!(wide.contains("2h estimated, for 1 of them"), "{wide}");
@@ -814,4 +815,95 @@ fn tab_completes_activities_used_before() {
     t.ctrl_u().keys("@zz").key(KeyCode::Tab);
     assert_eq!(t.status(), "No activity used yet matches @zz.");
     assert_eq!(t.app.input.as_ref().unwrap().text, "@zz");
+}
+
+#[test]
+fn the_details_edit_a_tasks_fields() {
+    let mut t = TestApp::new();
+    t.add("release p:jiary est:2h @writing").select("release");
+    // Tab goes on from the list to the details; Esc comes back.
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.focus, Pane::Details);
+    t.key(KeyCode::Esc);
+    assert_eq!(t.app.focus, Pane::List);
+    let ctrl = |t: &mut TestApp, c| {
+        t.app
+            .handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    };
+    ctrl(&mut t, 'l');
+    assert_eq!(t.app.focus, Pane::Details);
+    assert_eq!(t.app.selected_field(), Some(Field::Title));
+
+    // j to due, e opens it alone.
+    t.keys("jjje");
+    let input = t.app.input.as_ref().unwrap();
+    assert_eq!((input.purpose.label(), input.text.as_str()), ("Due: ", ""));
+    t.keys("fri").key(KeyCode::Enter);
+    assert_eq!(t.status(), "Saved. u undoes.");
+    assert!(t.app.tasks[0].due.is_some());
+    // The rest is as it was.
+    assert_eq!(t.app.tasks[0].estimate_minutes, Some(120));
+    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("writing"));
+    // Empty clears; a mistake keeps the line open.
+    t.keys("j").key(KeyCode::Enter);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "2h");
+    t.ctrl_u().keys("lots").key(KeyCode::Enter);
+    assert!(
+        t.status().starts_with("lots isn't an estimate"),
+        "{}",
+        t.status()
+    );
+    t.ctrl_u().key(KeyCode::Enter);
+    assert_eq!(t.app.tasks[0].estimate_minutes, None);
+
+    // The activity completes whole, without its @.
+    t.keys("jj").keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "writing");
+    t.ctrl_u().keys("wr").key(KeyCode::Tab).key(KeyCode::Enter);
+    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("writing"));
+    t.keys("e")
+        .ctrl_u()
+        .keys("@\"deep work\"")
+        .key(KeyCode::Enter);
+    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("deep work"));
+
+    // Notes are the last field, on their line.
+    t.keys("G").key(KeyCode::Enter);
+    assert_eq!(t.app.input.as_ref().unwrap().purpose.label(), "Notes: ");
+    t.keys("tag it").key(KeyCode::Enter);
+    assert_eq!(t.app.tasks[0].notes.as_deref(), Some("tag it"));
+    // Task keys still work here.
+    t.keys("x");
+    assert!(t.app.tasks[0].status.is_closed());
+}
+
+#[test]
+fn a_subtask_has_no_project_or_repeat_to_edit() {
+    let mut t = TestApp::new();
+    t.add("release p:jiary")
+        .select("release")
+        .keys("A")
+        .keys("notes")
+        .key(KeyCode::Enter);
+    let sub = t.app.selected_task().unwrap();
+    let fields = details::fields(sub);
+    assert!(!fields.contains(&Field::Project));
+    assert!(!fields.contains(&Field::Repeat));
+    assert_eq!(fields.len(), 6);
+}
+
+#[test]
+fn hidden_details_cant_be_focused() {
+    let mut t = TestApp::new();
+    t.add("a").select("a");
+    t.screen();
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    // Focused, then the screen narrows: back to the list.
+    t.screen_at(120, 20);
+    t.key(KeyCode::Tab).key(KeyCode::Tab);
+    assert_eq!(t.app.focus, Pane::Details);
+    t.screen();
+    t.keys("j");
+    assert_eq!(t.app.focus, Pane::List);
 }

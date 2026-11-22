@@ -39,8 +39,8 @@ the other task keys need the list.
 
 | Key | Action |
 |-----|--------|
-| `Ctrl+H` / `Ctrl+L` | Sidebar / list, as between Neovim windows |
-| `Tab` | Switch between the sidebar and the list |
+| `Ctrl+H` / `Ctrl+L` | One pane left / right, as between Neovim windows |
+| `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
 | `Enter` | Sidebar: go to its tasks |
 | `Backspace` | Back to the sidebar |
 | `1` `2` `3` `4` | Today, Upcoming, Week, Projects |
@@ -54,6 +54,14 @@ the other task keys need the list.
 | `q` or `Ctrl+C` | Quit |
 
 See [Views](views.md).
+
+## In the details
+
+| Key | Action |
+|-----|--------|
+| `j` `k` or `↓` `↑` | Pick a field |
+| `e` or `Enter` | Edit it (empty clears it) |
+| `Esc` | Back to the list |
 
 ## Typing a line
 

@@ -7,7 +7,8 @@ Janner is made to fill the screen, in three panes:
   Tasks without a project get a *No project* entry.
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
-  subtasks and its notes. With the sidebar focused, a summary of what's
+  subtasks and its notes, where its fields are edited one at a time (see
+  *Editing in the details* below). With the sidebar focused, a summary of what's
   selected there: how many tasks are open and the time estimated for
   them. On terminals narrower than 100 columns the details are hidden
   and the list gets their room.
@@ -18,8 +19,9 @@ Above the panes, a strip shows what you're working on and for how long
 Keys act on the focused pane, the one with the heavy, coloured border.
 Janner opens on **Today**, with the list focused.
 
-- `Ctrl+H` and `Ctrl+L` go to the sidebar and the list, as between
-  Neovim windows; `Tab` switches between them.
+- `Ctrl+H` and `Ctrl+L` move one pane left and right, as between Neovim
+  windows. `Tab` goes round them, sidebar, list, details;
+  `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
 - `1` to `4` jump to Today, Upcoming, Week and Projects from anywhere.
@@ -76,10 +78,24 @@ due. Subtasks always show under their task, wherever that is.
 When you add a task the current view doesn't list (say, one for next week
 from Today), the status line says where it went.
 
+## Editing in the details
+
+Focus the details (`Tab` or `Ctrl+L` from the list) and each of the
+task's fields is a row: title, project, on, due, est, every, activity
+and notes, with `—` for those it hasn't set. A subtask's project and
+repeat are its task's, so it has neither.
+
+- `j` `k` pick a field, `g` `G` the first and last.
+- `e` or `Enter` opens it on its own line, filled in. Days and estimates
+  are written as in quick add (`fri`, `2026-12-01`, `1h30`); `Tab`
+  completes an activity. Saving it empty clears the field.
+- `Esc` goes back to the list. The task keys (`x`, `w`, `n`, `d` and the
+  rest) work here too.
+
 ## Notes
 
-`n` writes the selected task's notes, shown in the details. Saving it
-blank clears them.
+`n` writes the selected task's notes, from the list or the details.
+Saving it blank clears them.
 
 ## Order and closed tasks
 

@@ -221,7 +221,7 @@ fn activity(word: &Word) -> Option<&str> {
     word.text.strip_prefix('@').filter(|a| !a.trim().is_empty())
 }
 
-fn parse_date(value: &str, today: NaiveDate) -> Result<NaiveDate, String> {
+pub fn parse_date(value: &str, today: NaiveDate) -> Result<NaiveDate, String> {
     let lower = value.to_lowercase();
     let day = match lower.as_str() {
         "today" => Some(today),
@@ -245,7 +245,7 @@ fn parse_date(value: &str, today: NaiveDate) -> Result<NaiveDate, String> {
     })
 }
 
-fn parse_estimate(value: &str) -> Result<i64, String> {
+pub fn parse_estimate(value: &str) -> Result<i64, String> {
     let lower = value.to_lowercase();
     let number = |text: &str| text.parse::<i64>().ok();
     let minutes = match lower.split_once('h') {

@@ -54,8 +54,9 @@ const RIGHT: &[Group] = &[
     (
         "Panes",
         &[
-            ("Ctrl+H  Ctrl+L", "sidebar / list"),
-            ("Tab", "the other pane"),
+            ("Ctrl+H  Ctrl+L", "pane left / right"),
+            ("Tab  Shift+Tab", "next / previous pane"),
+            ("e  Enter", "details: edit the field"),
             ("Enter", "sidebar: open the list"),
             ("Backspace", "back to the sidebar"),
             ("↑↓  j k", "move"),

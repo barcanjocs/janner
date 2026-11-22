@@ -17,6 +17,7 @@ use crate::session::{FOCUS, Session, fmt_clock};
 use crate::task::{Status, Task};
 use crate::theme;
 
+use super::details::{self, Field};
 use super::help::draw_help;
 use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
 use super::palette::draw_palette;
@@ -96,8 +97,9 @@ impl App {
             View::Week => self.draw_week(frame, inner),
             _ => self.draw_list(frame, inner),
         }
-        if let Some(area) = details {
-            self.draw_details(frame, area);
+        match details {
+            Some(area) => self.draw_details(frame, area),
+            None => self.details_shown.set(false),
         }
         if let Some(line) = &self.input {
             frame.render_widget(
@@ -290,72 +292,89 @@ impl App {
     /// estimate and repeat, its subtasks and its notes. With the sidebar
     /// focused, or nothing selected, a summary of the view instead.
     fn draw_details(&self, frame: &mut Frame, area: Rect) {
-        let block = pane_block(Line::from(" Details "), false);
+        self.details_shown.set(true);
+        let focused = self.focus == Pane::Details;
+        let block = pane_block(Line::from(" Details "), focused);
         let inner = block.inner(area);
         frame.render_widget(block, area);
         let width = usize::from(inner.width);
         let task = match self.focus {
-            Pane::List => self.selected_task(),
+            Pane::List | Pane::Details => self.selected_task(),
             Pane::Sidebar => None,
         };
-        let lines = match task {
-            Some(task) => self.task_details(task, width),
-            None => self.view_summary(),
+        let Some(task) = task else {
+            return frame.render_widget(Paragraph::new(self.view_summary()), inner);
         };
-        frame.render_widget(Paragraph::new(lines), inner);
+        // The selected field highlighted while the pane is focused, and
+        // scrolled into view.
+        let selected = self.selected_field().filter(|_| focused);
+        let rows = self.task_details(task, width);
+        let height = usize::from(inner.height).max(1);
+        let last = rows
+            .iter()
+            .rposition(|(_, f)| f.is_some() && *f == selected);
+        let first = last.map_or(0, |last| (last + 1).saturating_sub(height));
+        let lines = rows
+            .into_iter()
+            .map(|(line, field)| match field.is_some() && field == selected {
+                true => line.style(theme::SELECTED),
+                false => line,
+            })
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
     }
 
-    pub(super) fn task_details<'a>(&'a self, task: &'a Task, width: usize) -> Vec<Line<'a>> {
+    /// The selected task, all of it, a line each, with the field each
+    /// line shows, if any: title, status, its fields (`—` for those it
+    /// hasn't set), the time on it, its subtasks, sessions and notes.
+    pub(super) fn task_details<'a>(
+        &'a self,
+        task: &'a Task,
+        width: usize,
+    ) -> Vec<(Line<'a>, Option<Field>)> {
+        let title_style = match task.status.is_closed() {
+            true => theme::CLOSED,
+            false => theme::VALUE,
+        };
         let mut lines = wrap_text(&task.title, width)
             .into_iter()
             .map(|row| {
-                let style = match task.status.is_closed() {
-                    true => theme::CLOSED,
-                    false => theme::VALUE,
-                };
-                Line::from(Span::styled(row.trim_end().to_string(), style))
+                let line = Line::from(Span::styled(row.trim_end().to_string(), title_style));
+                (line, Some(Field::Title))
             })
             .collect::<Vec<_>>();
-        let parent = task.parent_id.and_then(|id| self.task(id));
-        let project = match parent {
-            Some(parent) => format!("subtask of {}", parent.title),
-            None => self
-                .project(task.project_id)
-                .map_or("no project".to_string(), |p| p.name.clone()),
+        let status = match task.parent_id.and_then(|id| self.task(id)) {
+            Some(parent) => format!("subtask of {} · {}", parent.title, task.status.as_str()),
+            None => task.status.as_str().to_string(),
         };
-        lines.push(Line::from(Span::styled(
-            format!("{project} · {}", task.status.as_str()),
-            theme::DETAIL,
-        )));
-        lines.push(Line::default());
+        lines.push((Line::from(Span::styled(status, theme::DETAIL)), None));
+        lines.push((Line::default(), None));
 
-        let field = |name: &'static str, value: String| {
+        let row = |name: &'static str, value: Option<String>| {
             Line::from(vec![
                 Span::styled(format!("{name:<10}"), theme::DETAIL),
-                Span::raw(value),
+                match value {
+                    Some(value) => Span::raw(value),
+                    None => Span::styled("—", theme::NONE),
+                },
             ])
         };
-        if let Some(day) = task.scheduled {
-            lines.push(field("on", fmt_day(day, self.today)));
-        }
-        if let Some(day) = task.due {
-            lines.push(field("due", fmt_day(day, self.today)));
-        }
-        if let Some(minutes) = task.estimate_minutes {
-            lines.push(field("est", quick_add::format_estimate(minutes)));
+        for field in details::fields(task) {
+            let value = match field {
+                Field::Title | Field::Notes => continue,
+                Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
+                Field::Scheduled => task.scheduled.map(|d| fmt_day(d, self.today)),
+                Field::Due => task.due.map(|d| fmt_day(d, self.today)),
+                Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
+                Field::Repeat => task.repeat.map(|r| r.to_string()),
+                Field::Activity => task.activity.clone(),
+            };
+            lines.push((row(field.name(), value), Some(field)));
         }
         let spent = self.spent(task.id, Utc::now());
         if spent.num_minutes() > 0 {
-            lines.push(field(
-                "spent",
-                quick_add::format_estimate(spent.num_minutes()),
-            ));
-        }
-        if let Some(rule) = task.repeat {
-            lines.push(field("every", rule.to_string()));
-        }
-        if let Some(activity) = &task.activity {
-            lines.push(field("activity", activity.clone()));
+            let spent = quick_add::format_estimate(spent.num_minutes());
+            lines.push((row("spent", Some(spent)), None));
         }
         // Time across a repeating task's occurrences.
         let series = task.series_id.unwrap_or(task.id);
@@ -370,31 +389,22 @@ impl App {
                 .iter()
                 .map(|&id| self.spent(id, Utc::now()))
                 .sum();
-            lines.push(field(
-                "series",
-                format!(
-                    "{} over {}",
-                    quick_add::format_estimate(total.num_minutes()),
-                    plural(occurrences.len(), "time")
-                ),
-            ));
+            let value = format!(
+                "{} over {}",
+                quick_add::format_estimate(total.num_minutes()),
+                plural(occurrences.len(), "time")
+            );
+            lines.push((row("series", Some(value)), None));
         }
-        lines.push(field(
-            "added",
-            fmt_day(
-                task.created_at.with_timezone(&chrono::Local).date_naive(),
-                self.today,
-            ),
-        ));
+        let day =
+            |at: chrono::DateTime<Utc>| fmt_day(at.with_timezone(&Local).date_naive(), self.today);
+        lines.push((row("added", Some(day(task.created_at))), None));
         if let Some(done) = task.done_at {
             let name = match task.status {
-                crate::task::Status::Dropped => "dropped",
+                Status::Dropped => "dropped",
                 _ => "done",
             };
-            lines.push(field(
-                name,
-                fmt_day(done.with_timezone(&chrono::Local).date_naive(), self.today),
-            ));
+            lines.push((row(name, Some(day(done))), None));
         }
 
         let subtasks = self
@@ -404,21 +414,25 @@ impl App {
             .collect::<Vec<_>>();
         if !subtasks.is_empty() {
             let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled("Subtasks", theme::HEADING),
-                Span::styled(format!("  {done}/{}", subtasks.len()), theme::DETAIL),
-            ]));
+            lines.push((Line::default(), None));
+            lines.push((
+                Line::from(vec![
+                    Span::styled("Subtasks", theme::HEADING),
+                    Span::styled(format!("  {done}/{}", subtasks.len()), theme::DETAIL),
+                ]),
+                None,
+            ));
             for sub in subtasks {
                 let style = match sub.status.is_closed() {
                     true => theme::CLOSED,
                     false => Style::new(),
                 };
                 let room = width.saturating_sub(4);
-                lines.push(Line::from(vec![
+                let line = Line::from(vec![
                     self.mark_span(sub, theme::DETAIL),
                     Span::styled(truncate(&sub.title, room), style),
-                ]));
+                ]);
+                lines.push((line, None));
             }
         }
 
@@ -429,28 +443,32 @@ impl App {
             .filter(|s| s.task_id == Some(task.id))
             .collect::<Vec<_>>();
         if !sessions.is_empty() {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled("Sessions", theme::HEADING),
-                Span::styled(format!("  {}", sessions.len()), theme::DETAIL),
-            ]));
+            lines.push((Line::default(), None));
+            lines.push((
+                Line::from(vec![
+                    Span::styled("Sessions", theme::HEADING),
+                    Span::styled(format!("  {}", sessions.len()), theme::DETAIL),
+                ]),
+                None,
+            ));
             for session in sessions.iter().take(5) {
-                lines.push(self.session_line(session));
+                lines.push((self.session_line(session), None));
             }
         }
 
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled("Notes", theme::HEADING)));
+        lines.push((Line::default(), None));
+        let notes = Some(Field::Notes);
+        lines.push((Line::from(Span::styled("Notes", theme::HEADING)), notes));
         match &task.notes {
-            Some(notes) => lines.extend(
-                wrap_text(notes, width)
+            Some(text) => lines.extend(
+                wrap_text(text, width)
                     .into_iter()
-                    .map(|row| Line::from(row.trim_end().to_string())),
+                    .map(|row| (Line::from(row.trim_end().to_string()), notes)),
             ),
-            None => lines.push(Line::from(Span::styled(
-                "None yet: n writes some.",
-                theme::NONE,
-            ))),
+            None => lines.push((
+                Line::from(Span::styled("None yet: n writes some.", theme::NONE)),
+                notes,
+            )),
         }
         lines
     }
@@ -778,6 +796,13 @@ impl App {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
                         Purpose::Notes(_) => "Enter saves · Esc cancels · Ctrl+U clears",
+                        Purpose::Field(_, Field::Activity) => {
+                            "Enter saves · Esc cancels · empty clears · Tab completes"
+                        }
+                        Purpose::Field(_, Field::Scheduled | Field::Due) => {
+                            "Enter saves · Esc cancels · empty clears · today, tomorrow, fri, 2026-12-01"
+                        }
+                        Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
                     },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
                     (None, Some(Overlay::Palette(_)), _) => {
@@ -788,6 +813,9 @@ impl App {
                     }
                     (None, None, Pane::Sidebar) => {
                         "j k pick · Enter its tasks · a add · u undo · / commands · ? help · q quit"
+                    }
+                    (None, None, Pane::Details) => {
+                        "j k field · e edit · n notes · x done · w work · Esc list · u undo · ? help"
                     }
                     (None, None, Pane::List) if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
