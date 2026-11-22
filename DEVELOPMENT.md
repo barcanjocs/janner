@@ -82,9 +82,10 @@ against it.
     its subtasks'.
   - Renaming a project or a task in Janner leaves Jiary's past sessions
     under the old name, so Jiary's own views show two names. Fine for
-    Janner; for Jiary, a proposed `jiary rename --project OLD NEW` (an
-    addition, allowed within 1.x) that Janner runs after a rename when
-    the Jiary it finds has it. Until then, Jiary's `/rename` by hand.
+    Janner; for Jiary, its backlog N: `jiary rename --project FROM TO`,
+    and `--task TO --ref janner:<id>` for a task (by ref, since titles
+    repeat across a series), which Janner runs after a rename when the
+    Jiary it finds has it. Until then, Jiary's `/rename` by hand.
   - Sessions started in Jiary itself have no ref, so Janner doesn't count
     them. Deliberate: matching on names is the fragile link the ref
     avoids.
