@@ -63,7 +63,7 @@ const RIGHT: &[Group] = &[
             ("Backspace", "back to the sidebar"),
             ("↑↓  j k", "move"),
             ("Home End  g G", "first / last"),
-            ("1 2 3 4", "Today … Projects"),
+            ("1 … 5", "Inbox, Today … Projects"),
             ("←→  h l", "day (week)"),
             ("[  ]", "week before / after"),
             (".", "show closed and archived"),

@@ -10,6 +10,7 @@ mod theme;
 
 use std::io::{self, IsTerminal};
 
+use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use crossterm::{cursor::Show, event, event::Event, execute};
 use ratatui::DefaultTerminal;
 
@@ -96,20 +97,15 @@ const USAGE: &str = "Usage: janner [--version | --help]
 Run without arguments to open the planner.";
 
 fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
-    // Hidden at startup; cursor_position() says where the cursor belongs
-    // each frame (only input lines show it).
-    terminal.hide_cursor()?;
     loop {
+        // The frame says where the cursor goes (only input boxes show it),
+        // so ratatui shows or hides it once per frame; hiding it here and
+        // showing it again after made it flicker. A synchronized update
+        // has the terminal show the frame at once, so the cursor doesn't
+        // jump to the clock and back each second.
+        execute!(terminal.backend_mut(), BeginSynchronizedUpdate)?;
         terminal.draw(|frame| app.draw(frame))?;
-        // set_cursor_position moves the cursor but does not show it, so
-        // show it explicitly.
-        match app.cursor_position(terminal.size()?.into()) {
-            Some(pos) => {
-                terminal.show_cursor()?;
-                terminal.set_cursor_position(pos)?;
-            }
-            None => terminal.hide_cursor()?,
-        }
+        execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
 
         if event::poll(std::time::Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?

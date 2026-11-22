@@ -34,10 +34,13 @@ truth for state — this file plus `git log` is all that is needed to resume.
   rewind over Janner's sessions, with interruptions per period.
 - Not yet in item 5: a Today view of the day's sessions in order (the
   details pane only shows a task's own).
-- Not yet: a note is one line as it's typed (wrapped in the details);
-  a multi-line editor could come later. A long input
-  line doesn't scroll sideways. No mouse, and the pane widths are fixed
-  (foldly's `<` `>` and dragging would carry over, with `settings.conf`).
+- Typing happens in a box in the top half of the screen (asked for
+  2026-11-22), wrapped to up to 6 rows, its hints and errors at its
+  foot; the frame sets the cursor, which stopped it flickering.
+- Not yet: a note is one line as it's typed (wrapped in the box and the
+  details); a multi-line editor could come later. No mouse, and the
+  pane widths are fixed (foldly's `<` `>` and dragging would carry over,
+  with `settings.conf`).
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating
@@ -194,6 +197,9 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   calendar events with item 7.
 - **Upcoming:** by day, the next seven always, then later days with tasks.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
+- **Inbox** (asked for 2026-11-22): the tasks with no project yet,
+  `View::INBOX` (`Project(None)`), first in the sidebar and `1`. New
+  tasks land there unless they say `p:`. Janner still opens on Today.
 - **Projects:** tasks by project; each project has its own entry too.
 - **Panes** (decided 2026-11-22, Janner being made for a full screen),
   copied from foldly (`~/dev/foldly`): a sidebar of the views and the

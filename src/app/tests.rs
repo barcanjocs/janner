@@ -158,7 +158,7 @@ fn quick_add_groups_tasks_by_project() {
     assert_eq!(
         t.rows(),
         [
-            "No project  1 open",
+            "Inbox  1 open",
             "  [ ] buy milk",
             "jiary  1 open",
             "  [ ] write release notes  1h30",
@@ -223,9 +223,9 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
     let mut t = TestApp::new();
     t.add("a").add("b").select("a").keys("x");
     assert_eq!(t.status(), "Done: a. u undoes.");
-    assert_eq!(t.rows(), ["No project  1 open", "  [ ] b"]);
+    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] b"]);
     t.keys(".");
-    assert_eq!(t.rows(), ["No project  1 open", "  [ ] b", "  [x] a"]);
+    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] b", "  [x] a"]);
     t.keys(".u");
     assert_eq!(t.status(), "Undone.");
     assert_eq!(t.rows().len(), 3);
@@ -314,7 +314,7 @@ fn projects_rename_archive_and_delete() {
     assert_eq!(t.rows()[0], "Jiary  1 open");
 
     t.select("Jiary").keys("d");
-    assert_eq!(t.rows(), ["No project  1 open", "  [ ] a"]);
+    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] a"]);
     t.keys("u");
     assert_eq!(t.rows()[0], "Jiary  1 open");
 }
@@ -325,9 +325,13 @@ fn the_cursor_sits_in_the_input_line() {
     let area = Rect::new(0, 0, 80, 12);
     assert_eq!(t.app.cursor_position(area), None);
     t.keys("aab");
-    assert_eq!(t.app.cursor_position(area), Some(Position::new(7, 10)));
+    // In the box, after the prompt and what's typed; moving it moves it.
+    assert_eq!(t.app.cursor_position(area), Some(Position::new(22, 3)));
+    t.key(KeyCode::Left);
+    assert_eq!(t.app.cursor_position(area), Some(Position::new(21, 3)));
     let screen = t.screen();
-    assert!(screen.contains("Add: ab"), "{screen}");
+    assert!(screen.contains("Add a task"), "{screen}");
+    assert!(screen.contains("› ab"), "{screen}");
 }
 
 #[test]
@@ -371,7 +375,7 @@ fn adding_under_a_day_schedules_it_there() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
     t.key(KeyCode::Esc);
 
-    t.keys("2");
+    t.keys("3");
     assert_eq!(t.app.view, View::Upcoming);
     // The next seven days always show, so each has a heading to add to.
     assert_eq!(t.rows().len(), 7);
@@ -395,7 +399,7 @@ fn adding_under_a_day_schedules_it_there() {
 #[test]
 fn upcoming_shows_later_days_that_have_tasks() {
     let mut t = TestApp::on_today();
-    t.add(&format!("dentist on:{}", t.day(20))).keys("2");
+    t.add(&format!("dentist on:{}", t.day(20))).keys("3");
     let rows = t.rows();
     assert_eq!(rows.len(), 9);
     assert_eq!(rows[8], "  [ ] dentist");
@@ -412,10 +416,7 @@ fn adding_something_the_view_doesnt_list_says_where_it_went() {
     assert_eq!(t.status(), "Added tidy up. u undoes.");
     t.keys("a").ctrl_u();
     t.keys("someday").key(KeyCode::Enter);
-    assert_eq!(
-        t.status(),
-        "Added someday. It's with no day or project. u undoes."
-    );
+    assert_eq!(t.status(), "Added someday. It's in the Inbox. u undoes.");
     t.keys("a").ctrl_u();
     t.keys("pack on:tomorrow").key(KeyCode::Enter);
     assert_eq!(t.status(), "Added pack. It's for tomorrow. u undoes.");
@@ -427,13 +428,13 @@ fn the_week_is_a_column_a_day() {
     let monday = week_start(t.app.today, 0);
     t.add(&format!("plan on:{monday}"))
         .add(&format!("review on:{}", monday + chrono::Days::new(4)));
-    t.keys("3");
+    t.keys("4");
     assert_eq!(t.app.view, View::Week);
     // Opens on the selected task's day (the one just added); with no
     // task to follow, on today's.
     assert_eq!(t.app.week_day, 4);
     let mut fresh = TestApp::on_today();
-    fresh.keys("3");
+    fresh.keys("4");
     assert_eq!(
         fresh.app.week_day,
         (fresh.app.today - monday).num_days() as usize
@@ -482,13 +483,13 @@ fn the_sidebar_picks_what_the_list_shows() {
     assert_eq!(
         names(&t),
         [
+            "Inbox 2",
             "Today 1",
             "Upcoming 0",
             "Week 1",
             "Projects 4",
             "home 1",
             "jiary 1",
-            "No project 2",
         ]
     );
     // Shift+Tab focuses the sidebar; moving in it shows each entry as it
@@ -500,9 +501,8 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
     t.keys("G");
-    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
+    assert_eq!(t.rows(), ["  [ ] release"]);
     // a adds in the project shown; Enter goes to its tasks.
-    t.keys("k");
     t.keys("a");
     assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
     t.key(KeyCode::Esc).key(KeyCode::Enter);
@@ -522,8 +522,12 @@ fn the_sidebar_picks_what_the_list_shows() {
     assert_eq!(t.app.focus, Pane::List);
     ctrl(&mut t, 'h');
     assert_eq!(t.app.focus, Pane::Sidebar);
-    // The number keys still jump to the fixed views.
+    // The number keys still jump to the fixed views; 1 is the Inbox,
+    // the tasks with no project yet.
     t.keys("1");
+    assert_eq!(t.app.view, View::INBOX);
+    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
+    t.keys("2");
     assert_eq!(t.app.view, View::Today);
 }
 
@@ -531,7 +535,7 @@ fn the_sidebar_picks_what_the_list_shows() {
 fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
-    t.key(KeyCode::BackTab).keys("1jjjjj");
+    t.key(KeyCode::BackTab).keys("2jjjjj");
     assert_eq!(t.app.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
@@ -566,12 +570,12 @@ fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
     t.add("water plants on:today");
     t.select("water");
-    t.keys("4");
+    t.keys("5");
     assert_eq!(t.app.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     // Through a view that doesn't list it, and back.
+    t.keys("3");
     t.keys("2");
-    t.keys("1");
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
 }
 
@@ -639,7 +643,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("26 commands"),
+        t.screen_at(80, 24).contains("27 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -710,7 +714,7 @@ fn w_works_switches_and_stops() {
     t.keys("w");
     assert!(t.app.running().is_none());
     t.app.rating.as_mut().unwrap().until = Instant::now();
-    t.keys("1");
+    t.keys("2");
     assert_eq!(t.app.view, View::Today);
 }
 
@@ -857,7 +861,10 @@ fn the_details_edit_a_tasks_fields() {
     // j to due, e opens it alone.
     t.keys("jjje");
     let input = t.app.input.as_ref().unwrap();
-    assert_eq!((input.purpose.label(), input.text.as_str()), ("Due: ", ""));
+    assert_eq!(
+        (input.purpose.title(), input.text.as_str()),
+        ("Due date".to_string(), "")
+    );
     t.keys("fri").key(KeyCode::Enter);
     assert_eq!(t.status(), "Saved. u undoes.");
     assert!(t.app.tasks[0].due.is_some());
@@ -1009,4 +1016,35 @@ fn the_focus_view_shows_the_session_alone() {
     assert_eq!(t.app.sessions[0].focus, Some(4));
     t.keys("f");
     assert!(!t.app.focus_view);
+}
+
+#[test]
+fn the_input_box_says_whats_wrong_in_it() {
+    let mut t = TestApp::new();
+    t.keys("a")
+        .ctrl_u()
+        .keys("pay rent due:someday")
+        .key(KeyCode::Enter);
+    let screen = t.screen_at(100, 24);
+    assert!(screen.contains("› pay rent due:someday"), "{screen}");
+    assert!(screen.contains("someday isn't a date"), "{screen}");
+    // The status line at the bottom is empty while the box is open.
+    assert_eq!(screen.split('\n').next_back(), Some(""));
+}
+
+#[test]
+fn new_tasks_go_to_the_inbox() {
+    let mut t = TestApp::new();
+    t.add("an idea").add("tidy p:home");
+    let inbox = t.app.sidebar[0];
+    assert_eq!((inbox.view, inbox.open), (View::INBOX, 1));
+    t.keys("1");
+    assert_eq!(t.rows(), ["  [ ] an idea"]);
+    // Given a project, it leaves.
+    t.select("an idea")
+        .keys("e")
+        .keys(" p:home")
+        .key(KeyCode::Enter);
+    assert!(t.rows().is_empty());
+    assert_eq!(t.app.sidebar[0].open, 0);
 }

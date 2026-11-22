@@ -16,8 +16,8 @@
 
 ## Quick add
 
-`a` opens a line to type a task in. Words with a prefix set fields; the
-rest is the title:
+`a` opens a box in the top half of the screen to type a task in. Words
+with a prefix set fields; the rest is the title:
 
 ```
 write release notes p:jiary due:fri on:mon est:1h every:week @writing
@@ -39,8 +39,9 @@ write release notes p:jiary due:fri on:mon est:1h every:week @writing
   with a quote is title text even when it looks like a prefix: `be
   "on:call"` is titled *be on:call*, and `email "@team"` keeps its `@`.
 - Words with any other prefix are title text, so links stay as they are.
-- A mistake (`due:someday`) keeps the line open, with what's wrong on the
-  status line.
+- A mistake (`due:someday`) keeps the box open, with what's wrong at
+  its foot.
+- With no `p:`, the task goes to the Inbox (see [Views](views.md#inbox)).
 - `Tab` on an `@` word completes it from the activities you've used
   before; again for the next one.
 

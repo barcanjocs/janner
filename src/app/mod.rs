@@ -97,7 +97,7 @@ pub struct App {
     today: NaiveDate,
 }
 
-struct Input {
+pub(super) struct Input {
     purpose: Purpose,
     text: String,
     /// In chars, from the start.
@@ -151,15 +151,29 @@ enum Purpose {
 }
 
 impl Purpose {
-    fn label(self) -> &'static str {
+    /// The input box's title.
+    fn title(self) -> String {
         match self {
-            Purpose::Add { parent: None } => "Add: ",
-            Purpose::Add { parent: Some(_) } => "Add subtask: ",
-            Purpose::Work => "Work on: ",
-            Purpose::Edit(_) => "Edit: ",
-            Purpose::Note(_) | Purpose::EditNote(_) => "Note: ",
-            Purpose::Field(_, field) => field.label(),
-            Purpose::Rename(_) => "Rename project: ",
+            Purpose::Add { parent: None } => "Add a task".to_string(),
+            Purpose::Add { parent: Some(_) } => "Add a subtask".to_string(),
+            Purpose::Work => "Work on something new".to_string(),
+            Purpose::Edit(_) => "Edit the task".to_string(),
+            Purpose::Note(_) => "New note".to_string(),
+            Purpose::EditNote(_) => "Edit the note".to_string(),
+            Purpose::Field(_, field) => field.title().to_string(),
+            Purpose::Rename(_) => "Edit the project".to_string(),
+        }
+    }
+
+    /// What the empty box suggests.
+    fn placeholder(self) -> &'static str {
+        match self {
+            Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
+            Purpose::Note(_) => "what you did, tried, or learned",
+            Purpose::Field(_, Field::Scheduled | Field::Due) => "today, tomorrow, fri, 2026-12-01",
+            Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
+            Purpose::Field(_, Field::Repeat) => "day, weekday, week, month, mon,thu, 2w",
+            _ => "",
         }
     }
 }
@@ -273,7 +287,7 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='4') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='5') => self.show_view(View::FIXED[c as usize - '1' as usize]),
             // Sidebar → list → details (when shown), and round.
             KeyCode::Tab => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
@@ -778,7 +792,7 @@ impl App {
                         Some(day) => format!("for {}", fmt_day(day, self.today)),
                         None => match self.project(task.project_id) {
                             Some(project) => format!("with no day, in {}", project.name),
-                            None => "with no day or project".to_string(),
+                            None => "in the Inbox".to_string(),
                         },
                     };
                     self.notice(format!("{notice} It's {where_to}. u undoes."));

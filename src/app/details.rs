@@ -42,16 +42,16 @@ impl Field {
         }
     }
 
-    /// The input line's label while it's edited.
-    pub(super) fn label(self) -> &'static str {
+    /// The input box's title while it's edited.
+    pub(super) fn title(self) -> &'static str {
         match self {
-            Field::Title => "Title: ",
-            Field::Project => "Project: ",
-            Field::Scheduled => "On: ",
-            Field::Due => "Due: ",
-            Field::Estimate => "Estimate: ",
-            Field::Repeat => "Every: ",
-            Field::Activity => "Activity: ",
+            Field::Title => "Title",
+            Field::Project => "Project",
+            Field::Scheduled => "Scheduled day",
+            Field::Due => "Due date",
+            Field::Estimate => "Estimate",
+            Field::Repeat => "Repeat",
+            Field::Activity => "Activity",
         }
     }
 }

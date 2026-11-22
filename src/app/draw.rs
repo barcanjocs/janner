@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use std::time::Instant;
 
@@ -23,20 +23,60 @@ use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layo
 use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Place, Row, View, place, week_start};
-use super::{App, Message, Overlay, Pane, Purpose};
+use super::{App, Input, Message, Overlay, Pane, Purpose};
 
-/// The frame: the strip with what's running, the panes, the input line
-/// (while one is open) and the status line. Shared by `draw` and
-/// `cursor_position`.
-fn chrome(area: Rect, input_open: bool) -> [Rect; 4] {
+/// The frame: the strip with what's running, the panes and the status
+/// line. Shared by `draw` and `cursor_position`.
+fn chrome(area: Rect) -> [Rect; 3] {
     Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
-        Constraint::Length(u16::from(input_open)),
         Constraint::Length(1),
     ])
     .areas(area)
 }
+
+/// The input box: centred across, in the top half of `area`, a fifth
+/// down; wide enough for a long line, up to `INPUT_MAX_ROWS` of it.
+/// Returns the box, where the text goes and where the hint goes, and the
+/// text wrapped to fit. Shared by `draw` and `cursor_position`.
+fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
+    let width = (area.width * 6 / 10).clamp(40, 90).min(area.width);
+    // Border and a column of padding each side.
+    let text_width = width.saturating_sub(4);
+    let wrapped = WrappedInput::with_cursor(
+        &input.text,
+        input.purpose.placeholder(),
+        text_width,
+        INPUT_MAX_ROWS,
+        input.cursor,
+    );
+    // The text, a gap, the hint, inside the border.
+    let height = (wrapped.height() + 4).min(area.height);
+    let modal = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + area.height / 5,
+        width,
+        height,
+    }
+    .intersection(area);
+    let inner = Block::bordered().inner(modal);
+    let inner = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    let [text, _, hint] = Layout::vertical([
+        Constraint::Length(wrapped.height()),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    (modal, text, hint, wrapped)
+}
+
+/// How tall the input box's text gets before it scrolls.
+const INPUT_MAX_ROWS: u16 = 6;
 
 /// Narrower than this, the details give their room to the list.
 pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
@@ -86,7 +126,7 @@ fn selected_style(focused: bool) -> Style {
 
 impl App {
     pub fn draw(&self, frame: &mut Frame) {
-        let [strip, body, input, status] = chrome(frame.area(), self.input.is_some());
+        let [strip, body, status] = chrome(frame.area());
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
         let (sidebar, list, details) = panes(body);
         self.draw_sidebar(frame, sidebar);
@@ -108,16 +148,40 @@ impl App {
             };
             self.draw_focus(frame, behind);
         }
-        if let Some(line) = &self.input {
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled(line.purpose.label(), theme::TITLE),
-                    Span::raw(line.text.as_str()),
-                ])),
-                input,
-            );
+        // While a line is typed, its hints and errors are in its box.
+        match &self.input {
+            Some(input) => {
+                let above = Rect {
+                    height: strip.height + body.height,
+                    ..strip
+                };
+                let (modal, text, hint, wrapped) = input_layout(above, input);
+                frame.render_widget(Clear, modal);
+                frame.render_widget(
+                    Block::bordered()
+                        .border_type(BorderType::Rounded)
+                        .border_style(theme::FOCUS)
+                        .title(
+                            Line::from(format!(" {} ", input.purpose.title())).style(theme::FOCUS),
+                        ),
+                    modal,
+                );
+                frame.render_widget(wrapped.paragraph(), text);
+                let width = usize::from(hint.width);
+                let line = self.status_line();
+                let line = Line::from(
+                    line.spans
+                        .into_iter()
+                        .map(|s| Span::styled(truncate(&s.content, width), s.style))
+                        .collect::<Vec<_>>(),
+                );
+                frame.render_widget(Paragraph::new(line), hint);
+            }
+            None => frame.render_widget(Paragraph::new(self.status_line()), status),
         }
-        frame.render_widget(Paragraph::new(self.status_line()), status);
+        if let Some(position) = self.cursor_position(frame.area()) {
+            frame.set_cursor_position(position);
+        }
         match &self.overlay {
             Some(Overlay::Help) => draw_help(frame, body),
             Some(Overlay::Palette(form)) => {
@@ -187,7 +251,7 @@ impl App {
             View::Upcoming => "Upcoming",
             View::Week => "Week",
             View::Projects => "Projects",
-            View::Project(id) => self.project(id).map_or("No project", |p| p.name.as_str()),
+            View::Project(id) => self.project(id).map_or("Inbox", |p| p.name.as_str()),
         }
     }
 
@@ -233,12 +297,12 @@ impl App {
         frame.render_widget(block, area);
         let width = usize::from(inner.width);
         let mut lines = Vec::new();
+        // A gap after the Inbox and before Projects.
         for entry in &self.sidebar {
-            if entry.view == View::Projects {
+            if matches!(entry.view, View::Today | View::Projects) {
                 lines.push(Line::default());
             }
             let (indent, style) = match entry.view {
-                View::Project(None) => ("  ", theme::NONE),
                 View::Project(Some(_)) => ("  ", Style::new()),
                 _ => ("", theme::HEADING),
             };
@@ -260,9 +324,10 @@ impl App {
                 false => line,
             });
         }
-        // Scrolled just enough to keep the selection in view (the gap
-        // counts as a row).
-        let gap = usize::from(self.sidebar_index() >= View::FIXED.len() - 1);
+        // Scrolled just enough to keep the selection in view (the gaps
+        // count as rows).
+        let index = self.sidebar_index();
+        let gap = usize::from(index >= 1) + usize::from(index >= View::FIXED.len() - 1);
         let height = usize::from(inner.height).max(1);
         let first = (self.sidebar_index() + gap).saturating_sub(height - 1);
         frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
@@ -677,7 +742,7 @@ impl App {
                     .count();
                 let mut spans = match self.project(id) {
                     Some(project) => vec![Span::styled(project.name.as_str(), theme::HEADING)],
-                    None => vec![Span::styled("No project", theme::NONE)],
+                    None => vec![Span::styled("Inbox", theme::HEADING)],
                 };
                 spans.push(Span::styled(format!("  {open} open"), theme::DETAIL));
                 if self.project(id).is_some_and(|p| p.archived_at.is_some()) {
@@ -851,7 +916,7 @@ impl App {
                 let hints = match (&self.input, &self.overlay, self.focus) {
                     (Some(input), _, _) => match input.purpose {
                         Purpose::Add { .. } | Purpose::Work | Purpose::Edit(_) => {
-                            "Enter saves · Esc cancels · p: on: due: est: every: @ set fields · Tab completes @"
+                            "Enter saves · Esc cancels · p: on: due: est: every: @ · Tab completes"
                         }
                         Purpose::Rename(_) => {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
@@ -925,18 +990,20 @@ impl App {
     /// Where the terminal cursor belongs, if anywhere: the palette's input
     /// or the input line.
     pub fn cursor_position(&self, area: Rect) -> Option<Position> {
-        let [_, body, input_area, _] = chrome(area, self.input.is_some());
+        let [strip, body, _] = chrome(area);
         if let Some(input) = self.palette_input(body) {
             let (_, _, input_area, _) = palette_layout(body, input.height());
             let (x, y) = input.cursor_in(input_area);
             return Some(Position::new(x, y));
         }
         let input = self.input.as_ref()?;
-        let x = input.purpose.label().chars().count() + input.cursor;
-        let x = u16::try_from(x)
-            .unwrap_or(u16::MAX)
-            .min(area.width.saturating_sub(1));
-        Some(Position::new(input_area.x + x, input_area.y))
+        let above = Rect {
+            height: strip.height + body.height,
+            ..strip
+        };
+        let (_, text, _, wrapped) = input_layout(above, input);
+        let (x, y) = wrapped.cursor_in(text);
+        Some(Position::new(x, y))
     }
 }
 

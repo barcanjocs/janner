@@ -21,13 +21,24 @@ pub(super) enum View {
     Week,
     /// Every task, by project.
     Projects,
-    /// One project's tasks, or (`None`) the tasks without one.
+    /// One project's tasks, or (`None`) the Inbox: the tasks without one,
+    /// not yet sorted into a project.
     Project(Option<i64>),
 }
 
 impl View {
-    /// The sidebar's first entries, always there; `1`–`4` pick them.
-    pub(super) const FIXED: [View; 4] = [View::Today, View::Upcoming, View::Week, View::Projects];
+    /// The Inbox, the tasks with no project yet; where new tasks go unless
+    /// they say.
+    pub(super) const INBOX: View = View::Project(None);
+
+    /// The sidebar's first entries, always there; `1`–`5` pick them.
+    pub(super) const FIXED: [View; 5] = [
+        View::INBOX,
+        View::Today,
+        View::Upcoming,
+        View::Week,
+        View::Projects,
+    ];
 
     /// Ordered by day rather than by project.
     pub(super) fn by_day(self) -> bool {
@@ -156,22 +167,16 @@ impl App {
     }
 
     /// The sidebar: the fixed views, then the projects (archived ones
-    /// with `.`), then the tasks without a project when there are some.
+    /// with `.`).
     pub(super) fn build_sidebar(&self) -> Vec<Entry> {
         let projects = self
             .projects
             .iter()
             .filter(|p| self.show_closed || p.archived_at.is_none())
             .map(|p| View::Project(Some(p.id)));
-        let loose = self
-            .top_tasks()
-            .iter()
-            .any(|t| t.project_id.is_none())
-            .then_some(View::Project(None));
         View::FIXED
             .into_iter()
             .chain(projects)
-            .chain(loose)
             .map(|view| Entry {
                 view,
                 open: self.open_count(view),

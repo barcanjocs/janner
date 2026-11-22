@@ -2,9 +2,9 @@
 
 Janner is made to fill the screen, in three panes:
 
-- **The sidebar**, on the left: Today, Upcoming and Week, then Projects
-  with every project under it, each with how many open tasks it has.
-  Tasks without a project get a *No project* entry.
+- **The sidebar**, on the left: the Inbox, then Today, Upcoming and
+  Week, then Projects with every project under it, each with how many
+  open tasks it has.
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
   subtasks and its notes, where its fields are edited one at a time (see
@@ -24,7 +24,8 @@ Janner opens on **Today**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `4` jump to Today, Upcoming, Week and Projects from anywhere.
+- `1` to `5` jump to the Inbox, Today, Upcoming, Week and Projects from
+  anywhere.
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -58,11 +59,18 @@ accent. It opens on this week, on the selected task's day (or today's).
 Unlike Today, a task stays on its day in the week after the day passes;
 its mark turns red.
 
+## Inbox
+
+The tasks that have no project yet: where a task goes when you're not
+sure where it belongs. Any task added without `p:` lands here. Give it a
+project (`p:` with `e`, or its project field in the details) when you
+know, and it leaves the Inbox. A task in the Inbox with a day also shows
+on that day in Today, Upcoming and Week.
+
 ## Projects
 
-The Projects entry lists every task, by project: the tasks without a
-project first, then each project by name, with how many open tasks it
-has. Each project under it in the sidebar lists only its own tasks.
+The Projects entry lists every task, by project: the Inbox's first, then
+each project by name, with how many open tasks it has. Each project under it in the sidebar lists only its own tasks.
 
 Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
 sidebar, or from a project's heading in Projects; see
