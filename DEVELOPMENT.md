@@ -131,8 +131,9 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 - **Focus view** (asked for 2026-11-22, `app/focus.rs`): `f` puts the
   running session in a panel over a dimmed Janner, 70% of the width and
   90% of the height so nothing in it is cut off (every
-  cell redrawn dark grey, then the panel): the task, a large clock (a
-  3×5 block font), time against the estimate, the latest notes. Only
+  cell redrawn dark grey, then the panel): a large clock at the top (a
+  3×5 block font), time against the estimate, the task, and its notes
+  in the rest, by day, newest first. Only
   the session's keys work there, on the running task; `f`/`Esc` leave.
 - **Shown:** a strip above the panes with the running session
   (`● 0:42  write the release notes · janner · Programming`), then the

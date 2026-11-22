@@ -27,8 +27,9 @@ back.
 ## The focus view
 
 `f` brings the session to the middle of the screen, over the rest of
-Janner, which dims behind it: the task, its project and activity, a
-large clock, its time spent against the estimate, and its latest notes.
+Janner, which dims behind it: a large clock at the top, its time spent
+against the estimate, the task with its project and activity, and below
+them, filling the rest, its notes, newest first by day.
 It's for diving into the work, with nothing else asking for attention.
 
 The session's keys work there, on the task being worked on whatever is

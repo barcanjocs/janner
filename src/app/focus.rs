@@ -1,6 +1,6 @@
 //! The focus view (`f`): the session that runs, alone in the middle of the
-//! screen over a dimmed Janner, with a large clock, its time against the
-//! estimate and its latest notes. The session's keys work there; the rest
+//! screen over a dimmed Janner: a large clock at the top, its time against
+//! the estimate and what it's on, and its notes filling the rest. The session's keys work there; the rest
 //! of Janner waits behind it.
 
 use chrono::{Local, Utc};
@@ -53,9 +53,6 @@ pub(super) fn big(text: &str) -> [String; 5] {
     rows
 }
 
-/// How many notes the view shows, newest first.
-const NOTES_SHOWN: usize = 3;
-
 /// The panel's share of the screen, in tenths: most of it, so nothing
 /// in it gets cut off.
 const WIDTH_TENTHS: u16 = 7;
@@ -107,10 +104,11 @@ impl App {
         // Border and padding.
         let inner_width = usize::from(width.saturating_sub(6));
         let inner_height = usize::from(height.saturating_sub(4));
-        let mut lines = self.focus_lines(inner_width);
-        // In the middle, top to bottom too.
-        let above = inner_height.saturating_sub(lines.len()) / 2;
-        lines.splice(0..0, std::iter::repeat_n(Line::default(), above));
+        let (mut lines, middle) = self.focus_lines(inner_width);
+        if middle {
+            let above = inner_height.saturating_sub(lines.len()) / 2;
+            lines.splice(0..0, std::iter::repeat_n(Line::default(), above));
+        }
         let panel = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -131,10 +129,11 @@ impl App {
         );
     }
 
-    /// What the panel says: the rating question just after work ends;
-    /// else what runs, its clock, its time against the estimate and its
-    /// latest notes; else that nothing does.
-    pub(super) fn focus_lines(&self, width: usize) -> Vec<Line<'_>> {
+    /// What the panel says, and whether it sits in the middle: the
+    /// rating question just after work ends, or that nothing runs, in the
+    /// middle; else from the top, what runs (its clock first), and its
+    /// notes in all the room below.
+    pub(super) fn focus_lines(&self, width: usize) -> (Vec<Line<'_>>, bool) {
         let mut lines = Vec::new();
         // The question, the choices (a line each when they don't fit on
         // one), and the bar draining under them.
@@ -155,7 +154,7 @@ impl App {
             }
             lines.push(Line::default());
             lines.push(bar);
-            return lines;
+            return (lines, true);
         }
         let Some(running) = self.running() else {
             lines.push(Line::from(Span::styled("Not working.", theme::VALUE)));
@@ -164,9 +163,53 @@ impl App {
                 "W works on something new · Esc goes back to pick a task",
                 theme::DETAIL,
             )));
-            return lines;
+            return (lines, true);
         };
+
+        // The clock, and since when; then the time on the task against
+        // its estimate, beside it.
+        for row in big(&fmt_clock(running.duration(Utc::now()))) {
+            lines.push(Line::from(Span::styled(row, theme::TITLE)));
+        }
         let task = running.task_id.and_then(|id| self.task(id));
+        let started = running.started_at.with_timezone(&Local).format("%H:%M");
+        let mut under = vec![Span::styled(format!("since {started}"), theme::DETAIL)];
+        if let Some(task) = task
+            && let Some(estimate) = task.estimate_minutes
+        {
+            let spent = self.spent(task.id, Utc::now()).num_minutes();
+            let cells = 20;
+            let filled = ((spent * cells) / estimate.max(1)).clamp(0, cells) as usize;
+            let over = spent > estimate;
+            let style = match over {
+                true => Style::new().fg(theme::BAD),
+                false => theme::NOTICE,
+            };
+            let label = match over {
+                true => format!(
+                    "  {} over {}",
+                    quick_add::format_estimate(spent - estimate),
+                    quick_add::format_estimate(estimate)
+                ),
+                false => format!(
+                    "  {} of {}",
+                    quick_add::format_estimate(spent),
+                    quick_add::format_estimate(estimate)
+                ),
+            };
+            under.push(Span::styled("   ", theme::DETAIL));
+            under.push(Span::styled("▰".repeat(filled), style));
+            under.push(Span::styled(
+                "▱".repeat(cells as usize - filled),
+                theme::DETAIL,
+            ));
+            under.push(Span::styled(label, theme::DETAIL));
+        }
+        lines.push(Line::default());
+        lines.push(Line::from(under));
+        lines.push(Line::default());
+
+        // What it's on.
         for row in wrap_text(&self.session_name(running), width) {
             lines.push(Line::from(Span::styled(
                 row.trim_end().to_string(),
@@ -187,72 +230,45 @@ impl App {
         if !about.is_empty() {
             lines.push(Line::from(Span::styled(about.join(" · "), theme::DETAIL)));
         }
-        lines.push(Line::default());
-        for row in big(&fmt_clock(running.duration(Utc::now()))) {
-            lines.push(Line::from(Span::styled(row, theme::TITLE)));
-        }
-        lines.push(Line::default());
-        let started = running.started_at.with_timezone(&Local).format("%H:%M");
-        lines.push(Line::from(Span::styled(
-            format!("since {started}"),
-            theme::DETAIL,
-        )));
-
         let Some(task) = task else {
-            return lines;
+            return (lines, false);
         };
-        // Time on the task, this session's too, against its estimate.
-        let spent = self.spent(task.id, Utc::now()).num_minutes();
-        if let Some(estimate) = task.estimate_minutes {
-            let cells = 20;
-            let filled = ((spent * cells) / estimate.max(1)).clamp(0, cells) as usize;
-            let over = spent > estimate;
-            let style = match over {
-                true => Style::new().fg(theme::BAD),
-                false => theme::NOTICE,
-            };
-            let label = match over {
-                true => format!(
-                    "  {} over {}",
-                    quick_add::format_estimate(spent - estimate),
-                    quick_add::format_estimate(estimate)
-                ),
-                false => format!(
-                    "  {} of {}",
-                    quick_add::format_estimate(spent),
-                    quick_add::format_estimate(estimate)
-                ),
-            };
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled("▰".repeat(filled), style),
-                Span::styled("▱".repeat(cells as usize - filled), theme::DETAIL),
-                Span::styled(label, theme::DETAIL),
-            ]));
+
+        // The notes, the rest of the panel: by day, newest first, each
+        // beside its time. Left-aligned: wrapped text reads badly centred.
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled("─".repeat(width), theme::BORDER)));
+        let notes = self.task_notes(task.id).collect::<Vec<_>>();
+        let heading = match notes.len() {
+            0 => "Notes".to_string(),
+            n => format!("Notes  {n}"),
+        };
+        lines.push(Line::from(Span::styled(heading, theme::HEADING)).left_aligned());
+        if notes.is_empty() {
+            lines.push(
+                Line::from(Span::styled("None yet: n writes one.", theme::NONE)).left_aligned(),
+            );
         }
-        let notes = self
-            .task_notes(task.id)
-            .take(NOTES_SHOWN)
-            .collect::<Vec<_>>();
-        // Left-aligned: wrapped text reads badly centred.
-        if !notes.is_empty() {
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled("Latest notes", theme::HEADING)).left_aligned());
-            for note in notes {
-                let time = note.created_at.with_timezone(&Local).format("%H:%M  ");
-                let indent = "       ";
-                let rows = wrap_text(&note.text, width.saturating_sub(indent.len()));
-                for (i, row) in rows.into_iter().enumerate() {
-                    let lead = match i {
-                        0 => Span::styled(time.to_string(), theme::DETAIL),
-                        _ => Span::raw(indent),
-                    };
-                    let line = Line::from(vec![lead, Span::raw(row.trim_end().to_string())]);
-                    lines.push(line.left_aligned());
-                }
+        let mut day = None;
+        for note in notes {
+            let written = note.created_at.with_timezone(&Local);
+            if day != Some(written.date_naive()) {
+                day = Some(written.date_naive());
+                lines.push(self.day_line(written.date_naive()).left_aligned());
+            }
+            let time = written.format("%H:%M  ").to_string();
+            let indent = " ".repeat(time.len());
+            let rows = wrap_text(&note.text, width.saturating_sub(time.len()));
+            for (i, row) in rows.into_iter().enumerate() {
+                let lead = match i {
+                    0 => Span::styled(time.clone(), theme::DETAIL),
+                    _ => Span::raw(indent.clone()),
+                };
+                let line = Line::from(vec![lead, Span::raw(row.trim_end().to_string())]);
+                lines.push(line.left_aligned());
             }
         }
-        lines
+        (lines, false)
     }
 }
 

@@ -628,7 +628,7 @@ impl App {
     }
 
     /// A day heading in the details: "Today", "Yesterday", "Sun 22 Nov".
-    fn day_line(&self, day: chrono::NaiveDate) -> Line<'static> {
+    pub(super) fn day_line(&self, day: chrono::NaiveDate) -> Line<'static> {
         let name = match (self.today - day).num_days() {
             0 => "Today".to_string(),
             1 => "Yesterday".to_string(),
