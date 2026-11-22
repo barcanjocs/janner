@@ -100,7 +100,7 @@ pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
 /// The panes side by side: the sidebar, the list, and (on a wide enough
 /// screen) the details, the sides as wide as the settings say (in
 /// percent), the list the rest.
-/// The calendars (`calendar`) have no details: they want the width.
+/// The week (`calendar`) has no details: it wants the width.
 fn panes(body: Rect, settings: &Settings, calendar: bool) -> (Rect, Rect, Option<Rect>) {
     let share = |percent: u16| (u32::from(body.width) * u32::from(percent) / 100) as u16;
     let sidebar = share(settings.sidebar_percent).max(14);
@@ -162,7 +162,7 @@ impl App {
             ..Hits::default()
         };
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
-        let (sidebar, list, details) = panes(body, &self.settings, self.view.is_grid());
+        let (sidebar, list, details) = panes(body, &self.settings, self.view == View::Week);
         {
             let mut hits = self.hits.borrow_mut();
             hits.body = body;
@@ -180,6 +180,11 @@ impl App {
             _ => self.draw_list(frame, inner),
         }
         match details {
+            // The month's: the selected day, to book on (not focusable).
+            Some(area) if self.view == View::Month => {
+                self.details_shown.set(false);
+                self.draw_month_day(frame, area);
+            }
             Some(area) => self.draw_details(frame, area),
             None => self.details_shown.set(false),
         }
@@ -530,6 +535,34 @@ impl App {
             return frame.render_widget(Paragraph::new(lines), area);
         }
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
+    }
+
+    /// In the month, the details are the selected day: how many tasks and
+    /// how much booked, then its timeline down the pane (two lanes on
+    /// today), where dragging books a slot.
+    fn draw_month_day(&self, frame: &mut Frame, area: Rect) {
+        let (_, start, _) = month_grid(self.today, self.month_offset);
+        let day = start + chrono::Days::new(self.week_day as u64);
+        let title = format!(" {} ", day_heading(day, self.today));
+        let block = pane_block(Line::from(title), false);
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let tasks = self
+            .columns
+            .get(self.week_day)
+            .map_or(0, |c| c.len().saturating_sub(1));
+        let [about, _, timeline] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
+        .areas(inner);
+        let line = match tasks {
+            0 => "nothing on it".to_string(),
+            n => plural(n, "task"),
+        };
+        frame.render_widget(Paragraph::new(Span::styled(line, theme::DETAIL)), about);
+        self.draw_timeline(frame, day, timeline, day == self.today, true);
     }
 
     /// The selected task, all of it: title, project and status, its days,

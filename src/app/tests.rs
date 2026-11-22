@@ -2074,7 +2074,7 @@ fn a_dragged_slot_takes_a_task_or_makes_one() {
 }
 
 #[test]
-fn the_calendars_have_no_details_and_the_week_its_timelines() {
+fn the_week_has_no_details_and_the_month_its_day() {
     let mut t = TestApp::new();
     t.add("review on:today 9:00 1h");
     t.keys("6");
@@ -2085,8 +2085,12 @@ fn the_calendars_have_no_details_and_the_week_its_timelines() {
     assert_ne!(t.app.focus, Pane::Details);
     // Each day: its heading, its tasks, then its hours.
     assert!(screen.contains("09 █"), "{screen}");
+    // The month keeps the pane, for the selected day and its timeline.
     t.keys("7");
-    assert!(!t.screen_at(160, 40).contains("Details"));
+    let screen = t.screen_at(160, 40);
+    assert!(screen.contains("Booked"), "{screen}");
+    let hits = t.app.hits.borrow();
+    assert!(hits.timelines.iter().any(|(_, day, _)| *day == t.app.today));
 }
 
 #[test]
