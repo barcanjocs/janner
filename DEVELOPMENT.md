@@ -193,7 +193,7 @@ real `jiary` before each release.
 
 Each item should be startable from its scope note alone.
 
-- [ ] **1. Scaffold.** `cargo init` (edition 2024), ratatui + crossterm +
+- [x] **1. Scaffold.** `cargo init` (edition 2024), ratatui + crossterm +
       rusqlite (bundled) + chrono, a main loop like Jiary's (`main.rs`:
       init/restore, panic hook, 100 ms poll), `./check` (fmt, clippy -D
       warnings, build, test) and the single-instance lock, copied from
