@@ -100,11 +100,10 @@ pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
 /// The panes side by side: the sidebar, the list, and (on a wide enough
 /// screen) the details, the sides as wide as the settings say (in
 /// percent), the list the rest.
-/// The week (`calendar`) has no details: it wants the width.
-fn panes(body: Rect, settings: &Settings, calendar: bool) -> (Rect, Rect, Option<Rect>) {
+fn panes(body: Rect, settings: &Settings) -> (Rect, Rect, Option<Rect>) {
     let share = |percent: u16| (u32::from(body.width) * u32::from(percent) / 100) as u16;
     let sidebar = share(settings.sidebar_percent).max(14);
-    let details = match body.width >= DETAILS_MIN_WIDTH && !calendar {
+    let details = match body.width >= DETAILS_MIN_WIDTH {
         true => share(settings.details_percent).max(24),
         false => 0,
     };
@@ -162,7 +161,7 @@ impl App {
             ..Hits::default()
         };
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
-        let (sidebar, list, details) = panes(body, &self.settings, self.view == View::Week);
+        let (sidebar, list, details) = panes(body, &self.settings);
         {
             let mut hits = self.hits.borrow_mut();
             hits.body = body;
@@ -180,10 +179,12 @@ impl App {
             _ => self.draw_list(frame, inner),
         }
         match details {
-            // The month's: the selected day, to book on (not focusable).
-            Some(area) if self.view == View::Month => {
+            // The month's: the selected day, to book on (not focusable);
+            // the week's too while the day itself is selected, a task's
+            // details otherwise.
+            Some(area) if self.shows_day() => {
                 self.details_shown.set(false);
-                self.draw_month_day(frame, area);
+                self.draw_day(frame, area);
             }
             Some(area) => self.draw_details(frame, area),
             None => self.details_shown.set(false),
@@ -537,12 +538,29 @@ impl App {
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
     }
 
-    /// In the month, the details are the selected day: how many tasks and
-    /// how much booked, then its timeline down the pane (two lanes on
-    /// today), where dragging books a slot.
-    fn draw_month_day(&self, frame: &mut Frame, area: Rect) {
-        let (_, start, _) = month_grid(self.today, self.month_offset);
-        let day = start + chrono::Days::new(self.week_day as u64);
+    /// Whether the details are the selected day: always in the month, in
+    /// the week while the day (its heading) is selected.
+    fn shows_day(&self) -> bool {
+        match self.view {
+            View::Month => true,
+            View::Week => self.selected == 0,
+            _ => false,
+        }
+    }
+
+    /// The day selected in the week or the month.
+    fn selected_day(&self) -> chrono::NaiveDate {
+        let first = match self.view {
+            View::Month => month_grid(self.today, self.month_offset).1,
+            _ => week_start(self.today, self.week_offset),
+        };
+        first + chrono::Days::new(self.week_day as u64)
+    }
+
+    /// The details as the selected day: how many tasks, then its timeline
+    /// down the pane (two lanes on today), where dragging books a slot.
+    fn draw_day(&self, frame: &mut Frame, area: Rect) {
+        let day = self.selected_day();
         let title = format!(" {} ", day_heading(day, self.today));
         let block = pane_block(Line::from(title), false);
         let inner = block.inner(area);

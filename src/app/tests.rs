@@ -1558,9 +1558,9 @@ fn the_days_booked_time_shows_under_its_tasks() {
     assert!(screen.contains("+30m untimed"), "{screen}");
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
-    // The week: a bar of the working day under each day's tasks.
+    // The week: each day's timeline under its tasks, its total by it.
     t.keys("6");
-    let week = t.screen_at(160, 30);
+    let week = t.screen_at(240, 30);
     assert!(week.contains("3h30"), "{week}");
     assert!(week.contains('█'), "{week}");
 }
@@ -2074,18 +2074,25 @@ fn a_dragged_slot_takes_a_task_or_makes_one() {
 }
 
 #[test]
-fn the_week_has_no_details_and_the_month_its_day() {
+fn the_calendars_details_are_the_task_or_the_day() {
     let mut t = TestApp::new();
-    t.add("review on:today 9:00 1h");
+    t.add("review on:today 9:00 1h est:1h");
     t.keys("6");
+    // The week: on the task, its details (focusable, to edit).
+    t.app.week_day = (t.app.today - week_start(t.app.today, 0)).num_days() as usize;
+    t.app.selected = 1;
     let screen = t.screen_at(160, 40);
-    assert!(!screen.contains("Details"), "{screen}");
-    // Tab can't go to them.
-    t.key(KeyCode::Tab).key(KeyCode::Tab);
-    assert_ne!(t.app.focus, Pane::Details);
-    // Each day: its heading, its tasks, then its hours.
-    assert!(screen.contains("09 █"), "{screen}");
-    // The month keeps the pane, for the selected day and its timeline.
+    assert!(screen.contains("Details"), "{screen}");
+    assert!(screen.contains("est       1h"), "{screen}");
+    t.key(KeyCode::Tab);
+    t.screen_at(160, 40);
+    assert_eq!(t.app.focus, Pane::Details);
+    // On the day itself: the day and its timeline.
+    t.key(KeyCode::Esc);
+    t.app.selected = 0;
+    let screen = t.screen_at(160, 40);
+    assert!(screen.contains("1 task"), "{screen}");
+    // The month: always the day.
     t.keys("7");
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Booked"), "{screen}");

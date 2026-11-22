@@ -140,7 +140,8 @@ its due date, its mark turns red. Each day is a column: the day at the
 top with what's booked on it, its tasks under that, and the rest of the
 column its timeline (08:00 to 20:00 unless `settings.conf` says), filled
 where it's booked; the hours line up across the week. The details pane
-is off in the Week, to give the days the width.
+shows the selected task, or, with the day itself selected (its heading),
+that day and its timeline, as in the Month.
 
 ## Month
 

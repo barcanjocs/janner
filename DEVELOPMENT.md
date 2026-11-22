@@ -272,9 +272,10 @@ to work on it, as a task may take several sittings before it's done.
 - **Upcoming:** by day, the next seven always, then later days with tasks.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
   Each column is the day, its tasks (the same room in every column, so
-  the hours line up), then its timeline. No details pane in the Week;
-  in the Month the details are the selected day and its timeline
-  (`draw_month_day`, not focusable), to book on. Dragging on any timeline opens the slot picker
+  the hours line up), then its timeline. The details: in the Week, the
+  selected task, or the day with its timeline while the day itself is
+  selected; in the Month, always the day (`draw_day`, not focusable),
+  to book on. Dragging on any timeline opens the slot picker
   (`app/slotpick.rs`): an open task, or a new one made in the slot.
 - **Month** (asked for 2026-11-22): a box a day, 4–6 weeks of them
   (`views::month_grid`), `[` `]` for other months. Its days are
