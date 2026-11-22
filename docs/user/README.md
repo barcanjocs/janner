@@ -4,5 +4,7 @@ Janner is being built; this manual grows with it.
 
 - [Tasks and projects](tasks.md): adding tasks with quick add, subtasks,
   repeating tasks, projects, and undo.
+- [Views](views.md): Today, Upcoming, Week and Projects, the command
+  palette and help.
 - [Keys](keys.md): every key in one place.
 - [Your data](data.md): where it lives.

@@ -38,8 +38,8 @@ write release notes p:jiary due:fri on:mon est:1h every:week
 - A mistake (`due:someday`) keeps the line open, with what's wrong on the
   status line.
 
-When a project is selected, or a task in one, `a` starts the line with
-that project's `p:`, the cursor before it for the title.
+Under a project, `a` starts the line with that project's `p:`; under a
+day, with its `on:`. The cursor is before it, for the title.
 
 `e` edits the selected task on the same kind of line, filled in from the
 task. To clear a field, delete its word.
@@ -100,14 +100,11 @@ how many open tasks it has.
 - **Delete** one with `d` on its heading. Its tasks are kept, without a
   project.
 
-## The list
+## Where tasks show
 
-For now Janner shows every task, by project, with subtasks under their
-task. Tasks being done come first, then those to do, the soonest
-(scheduled or due) first. Done and dropped tasks are hidden; `.` shows
-them, and archived projects.
-
-A due date shows in yellow on the day and red once it's past.
+Tasks show in four views (Today, Upcoming, Week and Projects), each
+described in [Views](views.md). A due date shows in yellow on the day and
+red once it's past.
 
 ## Undo
 

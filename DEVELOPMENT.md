@@ -22,16 +22,19 @@ truth for state — this file plus `git log` is all that is needed to resume.
 
 ## Now
 
-- State (2026-11-22): backlog 1–3 done. Tasks and projects live in the
+- State (2026-11-22): backlog 1–4 done. Tasks and projects live in the
   db (`src/db.rs`, migration step 1) with subtasks, repeat rules
   (`src/repeat.rs`) and undo; quick add is `src/quick_add.rs`. The TUI
-  is one plain list of every task by project (`src/app/`), there to try
-  the db on until the views replace it. User docs in `docs/user/`.
-- Next, in order: backlog 4 (views: the list's keys carry over; add `?`
-  help and the `/` palette from Jiary), then 5 (time tracking).
-- Not yet: a task's notes have a column but no way to edit them (item 4,
-  likely a multi-line modal like Jiary's notes); a long input line
-  doesn't scroll sideways.
+  (`src/app/`) has the four views (`views.rs` decides what each lists,
+  `draw.rs` draws), the `/` palette and `?` help copied from Jiary. User
+  docs in `docs/user/`.
+- Next: backlog 5 (time tracking). Watch the keys: Jiary rates focus with
+  `1`–`3` just after a session ends, and those pick views here; the
+  rating wants its own prompt (or other keys). And `s` is "doing" now;
+  starting work should take it over (a session marks the task doing).
+- Not yet: a task's notes have a column but no way to edit them (likely
+  a multi-line modal like Jiary's notes, with item 5's session notes); a
+  long input line doesn't scroll sideways; no mouse.
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating
@@ -134,10 +137,13 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks:
 
 ### Views
 
-- **Today:** scheduled for today, overdue, and today's calendar events.
-- **Upcoming:** by day, the next weeks.
-- **Week:** a calendar of events and scheduled tasks.
-- **Projects:** tasks by project.
+- **Today:** doing (with no day), overdue, and today's tasks; today's
+  calendar events with item 7.
+- **Upcoming:** by day, the next seven always, then later days with tasks.
+- **Week:** a column a day, `[` `]` for other weeks; events with item 7.
+- **Projects:** tasks by project, where projects are managed.
+- The date views place a top-level task on the earlier of its scheduled
+  day and due date (`views::place`); subtasks show under their task.
 - The running session, once there is time tracking, in every view's
   header, as on Jiary's main screen.
 - Jiary's look and keys where they fit: the theme, the `/` palette,
@@ -231,7 +237,7 @@ Each item should be startable from its scope note alone.
       unit tests; dates as `today`, `tomorrow`, weekday names (the next
       one, never today), `YYYY-MM-DD`; estimates as `30m`, `1h`, `1h30`;
       repeats as in *Tasks*.
-- [ ] **4. Views.** Today, Upcoming and Projects, with the palette and
+- [x] **4. Views.** Today, Upcoming and Projects, with the palette and
       help; then the Week calendar (tasks only until item 7).
 - [ ] **5. Time tracking.** Sessions as in *Time tracking*: the table
       (in migration step 1 while the maintainer's db is still disposable,

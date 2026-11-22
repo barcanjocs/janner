@@ -20,6 +20,8 @@ pub const WARN: Color = Color::Yellow;
 /// Overdue, and the status line's errors.
 pub const BAD: Color = Color::Red;
 
+/// The Overdue heading: bold red.
+pub const OVERDUE: Style = Style::new().fg(BAD).add_modifier(Modifier::BOLD);
 /// The selected row.
 pub const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A task being done: bold.
@@ -36,3 +38,14 @@ pub const NONE: Style = Style::new().fg(MUTED).add_modifier(Modifier::ITALIC);
 pub const NOTICE: Style = Style::new().fg(ACCENT);
 /// The status line's error.
 pub const ERROR: Style = Style::new().fg(BAD).add_modifier(Modifier::BOLD);
+/// Bold accent `›` before a text input.
+pub const PROMPT: Style = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
+/// Dimmed italic hint shown in an empty text input.
+pub const PLACEHOLDER: Style = Style::new().fg(MUTED).add_modifier(Modifier::ITALIC);
+/// The highlighted item in a picker list.
+pub const PICKER_HIGHLIGHT: Style = Style::new().fg(ACCENT);
+
+/// Highlight symbol for selected items in picker lists: a bold accent `>`.
+pub fn picker_symbol() -> ratatui::text::Span<'static> {
+    ratatui::text::Span::styled(">", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD))
+}

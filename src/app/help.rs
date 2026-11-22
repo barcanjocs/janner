@@ -1,0 +1,125 @@
+//! The help screen: every key, in two columns. Jiary's, with Janner's
+//! keys.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+
+use crate::theme;
+
+use super::modal::modal_layout;
+
+type Group = (&'static str, &'static [(&'static str, &'static str)]);
+
+const LEFT: &[Group] = &[
+    (
+        "Tasks",
+        &[
+            ("a", "add (in this project or day)"),
+            ("A", "add a subtask"),
+            ("e  Enter", "edit; rename a project"),
+            ("x", "done, or reopen"),
+            ("s", "doing, or not"),
+            ("-", "drop, or reopen"),
+            ("d", "delete"),
+            ("z", "archive a project"),
+            ("u", "undo the last change"),
+        ],
+    ),
+    (
+        "Typing a line",
+        &[("Enter", "save"), ("Esc", "cancel"), ("Ctrl+U", "clear")],
+    ),
+];
+
+const RIGHT: &[Group] = &[
+    (
+        "Views",
+        &[
+            ("1 2 3 4", "a view, by number"),
+            ("Tab  Shift+Tab", "next / previous view"),
+            ("↑↓  j k", "move"),
+            ("Home End  g G", "first / last"),
+            ("←→  h l", "day (week)"),
+            ("[  ]", "week before / after (week)"),
+            (".", "show closed and archived"),
+        ],
+    ),
+    (
+        "Janner",
+        &[
+            ("/", "command palette"),
+            ("?", "this help"),
+            ("q  Ctrl+C", "quit"),
+        ],
+    ),
+];
+
+fn key_width(groups: &[Group]) -> usize {
+    let keys = groups.iter().flat_map(|(_, keys)| keys.iter());
+    keys.map(|(key, _)| key.chars().count()).max().unwrap_or(0) + 2
+}
+
+/// Columns needed to show every key and description of `groups`.
+fn column_width(groups: &[Group]) -> u16 {
+    let keys = groups.iter().flat_map(|(_, keys)| keys.iter());
+    let desc = keys.map(|(_, d)| d.chars().count()).max().unwrap_or(0);
+    (key_width(groups) + desc) as u16
+}
+
+/// One column: each group is a heading with a rule to the column's width,
+/// its keys, and a blank row before the next group.
+fn column(groups: &[Group], width: u16) -> Vec<Line<'static>> {
+    let key_width = key_width(groups);
+    let mut lines = Vec::new();
+    for (heading, keys) in groups {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        let rule = "─".repeat((width as usize).saturating_sub(heading.chars().count() + 1));
+        lines.push(Line::from(vec![
+            Span::styled(format!("{heading} "), theme::TITLE),
+            Span::styled(rule, theme::DETAIL),
+        ]));
+        for (key, desc) in *keys {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{key:<key_width$}"), theme::VALUE),
+                Span::styled(desc.to_string(), theme::DETAIL),
+            ]));
+        }
+    }
+    lines
+}
+
+/// The help screen: a centered modal sized to its content, shrunk on
+/// small terminals. Any key closes it.
+pub(super) fn draw_help(frame: &mut Frame, content: Rect) {
+    let rows = |groups: &[Group]| -> u16 {
+        groups
+            .iter()
+            .map(|(_, keys)| keys.len() as u16 + 2)
+            .sum::<u16>()
+            - 1
+    };
+    let height = rows(LEFT).max(rows(RIGHT)) + 2;
+    let (left_width, right_width) = (column_width(LEFT), column_width(RIGHT));
+    // Border and padding (2 each side) plus a 3-column gutter.
+    let width = left_width + 3 + right_width + 4;
+    let (modal, inner) = modal_layout(content, width, height);
+    frame.render_widget(Clear, modal);
+    frame.render_widget(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(Line::from(Span::styled(" Keys ", theme::TITLE))),
+        modal,
+    );
+    let [left, _, right] = Layout::horizontal([
+        Constraint::Length(left_width),
+        Constraint::Length(3),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    frame.render_widget(Paragraph::new(column(LEFT, left.width)), left);
+    frame.render_widget(Paragraph::new(column(RIGHT, right.width)), right);
+}

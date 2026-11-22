@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::{Position, Rect};
+use ratatui::text::Line;
 
+use super::views::week_start;
 use super::*;
 
 static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -29,10 +32,23 @@ impl TestApp {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open_at(&dir.join("janner.db")).unwrap();
-        Self {
-            app: App::new(db),
-            dir,
-        }
+        let mut app = App::new(db);
+        // Most tests are about tasks and projects, which the Projects view
+        // shows all of; the views' own tests switch to theirs.
+        app.show_view(View::Projects);
+        Self { app, dir }
+    }
+
+    /// On a fresh app's own first view.
+    fn on_today() -> Self {
+        let mut t = Self::new();
+        t.app.show_view(View::Today);
+        t
+    }
+
+    /// `days` after today, as quick add writes it.
+    fn day(&self, days: u64) -> String {
+        (self.app.today + chrono::Days::new(days)).to_string()
     }
 
     fn key(&mut self, code: KeyCode) -> &mut Self {
@@ -47,12 +63,16 @@ impl TestApp {
         self
     }
 
-    /// Adds a task with quick add, as typed.
+    /// Adds a task with quick add, the line exactly as given (what `a`
+    /// filled in cleared first).
     fn add(&mut self, line: &str) -> &mut Self {
-        self.keys("a")
-            .key(KeyCode::Home)
-            .keys(line)
-            .key(KeyCode::Enter)
+        self.keys("a").ctrl_u().keys(line).key(KeyCode::Enter)
+    }
+
+    fn ctrl_u(&mut self) -> &mut Self {
+        self.app
+            .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        self
     }
 
     /// Selects the first row containing `text`.
@@ -106,9 +126,13 @@ fn line_text(line: &Line) -> String {
 
 #[test]
 fn an_empty_planner_says_how_to_start() {
-    let t = TestApp::new();
+    let t = TestApp::on_today();
     let screen = t.screen();
-    assert!(screen.starts_with("Janner"), "{screen}");
+    assert!(screen.starts_with("JANNER"), "{screen}");
+    assert!(
+        screen.contains("1 Today  2 Upcoming  3 Week  4 Projects"),
+        "{screen}"
+    );
     assert!(screen.contains("No tasks yet. a adds one"), "{screen}");
 }
 
@@ -295,4 +319,194 @@ fn the_cursor_sits_in_the_input_line() {
     assert_eq!(t.app.cursor_position(area), Some(Position::new(7, 10)));
     let screen = t.screen();
     assert!(screen.contains("Add: ab"), "{screen}");
+}
+
+#[test]
+fn a_fresh_app_opens_on_today() {
+    let dir = std::env::temp_dir().join(format!("janner-app-fresh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = App::new(Db::open_at(&dir.join("janner.db")).unwrap());
+    assert_eq!(app.view, View::Today);
+    drop(app);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn today_has_what_is_doing_overdue_and_on_today() {
+    let mut t = TestApp::on_today();
+    let yesterday = (t.app.today - chrono::Days::new(1)).to_string();
+    t.add("water plants on:today")
+        .add(&format!("pay rent due:{yesterday} p:home"))
+        .add("someday");
+    t.add(&format!("later on:{}", t.day(9)));
+    t.app.show_view(View::Projects);
+    t.select("someday").keys("s");
+    t.app.show_view(View::Today);
+    assert_eq!(
+        t.rows(),
+        [
+            "Doing",
+            "  [>] someday",
+            "Overdue",
+            "  [ ] pay rent  home · due yesterday",
+            &format!("Today  {}", t.app.today.format("%a %-d %b")),
+            "  [ ] water plants",
+        ]
+    );
+}
+
+#[test]
+fn adding_under_a_day_schedules_it_there() {
+    let mut t = TestApp::on_today();
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
+    t.key(KeyCode::Esc);
+
+    t.keys("2");
+    assert_eq!(t.app.view, View::Upcoming);
+    // The next seven days always show, so each has a heading to add to.
+    assert_eq!(t.rows().len(), 7);
+    assert_eq!(
+        t.rows()[0],
+        format!(
+            "Tomorrow  {}",
+            (t.app.today + chrono::Days::new(1)).format("%a %-d %b")
+        )
+    );
+    t.keys("jj").keys("a");
+    assert_eq!(
+        t.app.input.as_ref().unwrap().text,
+        format!(" on:{}", t.day(3))
+    );
+    t.keys("call mum").key(KeyCode::Enter);
+    assert_eq!(t.rows()[3], "  [ ] call mum");
+    assert_eq!(t.app.selected, 3);
+}
+
+#[test]
+fn upcoming_shows_later_days_that_have_tasks() {
+    let mut t = TestApp::on_today();
+    t.add(&format!("dentist on:{}", t.day(20))).keys("2");
+    let rows = t.rows();
+    assert_eq!(rows.len(), 9);
+    assert_eq!(rows[8], "  [ ] dentist");
+}
+
+#[test]
+fn adding_something_the_view_doesnt_list_says_where_it_went() {
+    let mut t = TestApp::on_today();
+    t.keys("a")
+        .key(KeyCode::Home)
+        .keys("tidy up")
+        .key(KeyCode::Enter);
+    // " on:today" was there: it's listed.
+    assert_eq!(t.status(), "Added tidy up. u undoes.");
+    t.keys("a").ctrl_u();
+    t.keys("someday").key(KeyCode::Enter);
+    assert_eq!(
+        t.status(),
+        "Added someday. It's with no day: 4 shows it under its project. u undoes."
+    );
+    t.keys("a").ctrl_u();
+    t.keys("pack on:tomorrow").key(KeyCode::Enter);
+    assert_eq!(t.status(), "Added pack. It's for tomorrow. u undoes.");
+}
+
+#[test]
+fn the_week_is_a_column_a_day() {
+    let mut t = TestApp::on_today();
+    let monday = week_start(t.app.today, 0);
+    t.add(&format!("plan on:{monday}"))
+        .add(&format!("review on:{}", monday + chrono::Days::new(4)));
+    t.keys("3");
+    assert_eq!(t.app.view, View::Week);
+    // Opens on the selected task's day (the one just added); with no
+    // task to follow, on today's.
+    assert_eq!(t.app.week_day, 4);
+    let mut fresh = TestApp::on_today();
+    fresh.keys("3");
+    assert_eq!(
+        fresh.app.week_day,
+        (fresh.app.today - monday).num_days() as usize
+    );
+    assert_eq!(t.app.columns.len(), 7);
+    assert_eq!(t.app.columns[0].len(), 2);
+    assert_eq!(t.app.columns[4].len(), 2);
+
+    // h and l move between days; a adds on the selected one.
+    t.key(KeyCode::Home);
+    for _ in 0..7 {
+        t.keys("h");
+    }
+    assert_eq!(t.app.week_day, 0);
+    t.keys("lllljx");
+    assert!(t.status().starts_with("Done: review."), "{}", t.status());
+    t.keys("a");
+    assert_eq!(
+        t.app.input.as_ref().unwrap().text,
+        format!(" on:{}", monday + chrono::Days::new(4))
+    );
+    t.key(KeyCode::Esc);
+
+    // ] and [ move by weeks.
+    t.keys("]");
+    assert!(t.screen().contains("next week"), "{}", t.screen());
+    assert_eq!(t.app.columns[0].len(), 1);
+    t.keys("[[");
+    assert!(t.screen().contains("last week"), "{}", t.screen());
+}
+
+#[test]
+fn tab_cycles_the_views_and_keeps_the_task() {
+    let mut t = TestApp::on_today();
+    t.add("water plants on:today");
+    t.select("water");
+    t.key(KeyCode::Tab).key(KeyCode::Tab).key(KeyCode::Tab);
+    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.selected_task().unwrap().title, "water plants");
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.view, View::Today);
+    t.key(KeyCode::BackTab);
+    assert_eq!(t.app.view, View::Projects);
+}
+
+#[test]
+fn the_palette_runs_commands_by_name() {
+    let mut t = TestApp::on_today();
+    t.keys("/");
+    assert!(t.screen().contains("16 commands"), "{}", t.screen());
+    assert!(t.app.cursor_position(Rect::new(0, 0, 80, 24)).is_some());
+    t.keys("proj").key(KeyCode::Enter);
+    assert_eq!(t.app.view, View::Projects);
+    assert!(t.app.overlay.is_none());
+    // Esc closes it without running anything.
+    t.keys("/up").key(KeyCode::Esc);
+    assert_eq!(t.app.view, View::Projects);
+    assert!(t.app.overlay.is_none());
+    // Backspace on the bare / closes it too.
+    t.keys("/").key(KeyCode::Backspace);
+    assert!(t.app.overlay.is_none());
+}
+
+#[test]
+fn help_shows_every_key_and_any_key_closes_it() {
+    let mut t = TestApp::on_today();
+    t.keys("?");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| t.app.draw(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let screen = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(screen.contains("Keys"), "{screen}");
+    assert!(screen.contains("command palette"), "{screen}");
+    // The key that closes it does nothing else.
+    t.keys("q");
+    assert!(t.app.overlay.is_none());
+    assert_eq!(t.app.view, View::Today);
 }
