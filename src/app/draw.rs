@@ -1843,7 +1843,10 @@ impl App {
                 let project = self.selected_project().is_some();
                 let hints = match (&self.input, &self.overlay, self.focus) {
                     (Some(input), _, _) => match input.purpose {
-                        Purpose::Add { .. } | Purpose::Work | Purpose::Edit(_) => {
+                        Purpose::Add { .. }
+                        | Purpose::Work
+                        | Purpose::Capture
+                        | Purpose::Edit(_) => {
                             "Enter saves · Esc cancels · p: on: due: est: every: @ · Tab completes"
                         }
                         Purpose::Rename(_) => {

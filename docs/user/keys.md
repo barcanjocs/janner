@@ -24,6 +24,7 @@ See [Tracking time](time.md).
 |-----|--------|
 | `a` | Add a task (in the selected project, or on the selected day) |
 | `A` | Add a subtask to the selected task |
+| `c` | Capture a task to the Inbox, from anywhere, without leaving where you are |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
 | `t` / `T` | Book it for today / tomorrow; again takes that day off |

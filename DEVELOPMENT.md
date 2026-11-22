@@ -286,6 +286,8 @@ to work on it, as a task may take several sittings before it's done.
   tasks land there unless they say `p:`; the Overview shows its first few. Sorting
   it: `p` a fuzzy project picker (`app/picker.rs`, a new name makes a
   project), `t` / `T` today / tomorrow (again: no day). `a` stays add.
+  `c` captures (asked for 2026-11-22): a task into the Inbox from
+  anywhere, the view and selection left as they are.
 - **Projects:** tasks by project; each project has its own entry too.
 - **Panes** (decided 2026-11-22, Janner being made for a full screen),
   copied from foldly (`~/dev/foldly`): a sidebar of the views and the

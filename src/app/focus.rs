@@ -89,6 +89,7 @@ impl App {
             KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
             KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
             KeyCode::Char('W') => self.open_work(),
+            KeyCode::Char('c') => self.open(super::Purpose::Capture, String::new(), 0),
             KeyCode::Char('u') => self.undo(),
             // On the task being worked on, whatever the list has selected.
             KeyCode::Char('n') => match task {

@@ -171,6 +171,10 @@ sure where it belongs. Any task added without `p:` lands here; the
 Overview shows its first few. A task in the Inbox with a day also shows on that day
 in Today, Upcoming and Week.
 
+`c` captures a task to the Inbox from any view (the focus view too)
+without leaving it: for what comes up while you're on something else,
+to sort later.
+
 Going through it is a key or two a task:
 
 - `p` moves the selected task to a project: type part of its name (`hm`

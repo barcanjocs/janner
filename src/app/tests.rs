@@ -699,7 +699,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("36 commands"),
+        t.screen_at(80, 24).contains("37 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2117,4 +2117,39 @@ fn the_weeks_hours_line_up() {
         .collect::<Vec<_>>();
     assert_eq!(tops.len(), 7);
     assert!(tops.iter().all(|&y| y == tops[0]), "{tops:?}");
+}
+
+#[test]
+fn c_captures_to_the_inbox_where_you_are() {
+    let mut t = TestApp::new();
+    t.add("release p:janner").keys("8");
+    t.select("release");
+    let (view, selected) = (t.app.view, t.app.selected_task().map(|t| t.id));
+    t.keys("c");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "");
+    assert!(t.screen_at(120, 30).contains("Capture to the Inbox"));
+    t.keys("call the plumber").key(KeyCode::Enter);
+    assert_eq!(
+        t.status(),
+        "Captured call the plumber to the Inbox. u undoes."
+    );
+    // In the Inbox, with no day; the view and selection unmoved.
+    let caught = t
+        .app
+        .tasks
+        .iter()
+        .find(|t| t.title == "call the plumber")
+        .unwrap();
+    assert_eq!(caught.project_id, None);
+    assert!(t.app.bookings_of(caught.id).next().is_none());
+    assert_eq!(t.app.view, view);
+    assert_eq!(t.app.selected_task().map(|t| t.id), selected);
+    // From the focus view too.
+    t.keys("w")
+        .keys("f")
+        .keys("c")
+        .keys("an idea")
+        .key(KeyCode::Enter);
+    assert!(t.app.focus_shown());
+    assert!(t.app.tasks.iter().any(|t| t.title == "an idea"));
 }

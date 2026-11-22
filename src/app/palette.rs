@@ -68,6 +68,7 @@ pub(super) const COMMANDS: &[Command] = &[
     command("book", "book a time slot", 'o'),
     command("book-next", "the soonest free slot today", 'O'),
     command("add", "add a task", 'a'),
+    command("capture", "to the Inbox, to sort later", 'c'),
     command("subtask", "add a subtask", 'A'),
     command("edit", "edit task, rename project", 'e'),
     command("note", "write a note on the task", 'n'),

@@ -163,6 +163,9 @@ enum Purpose {
     },
     /// A new task, worked on at once (`W`).
     Work,
+    /// A task caught on the way (`c`): into the Inbox, nothing filled in,
+    /// the view left as it is.
+    Capture,
     Edit(i64),
     /// A new note on a task.
     Note(i64),
@@ -180,6 +183,7 @@ impl Purpose {
             Purpose::Add { parent: None } => "Add a task".to_string(),
             Purpose::Add { parent: Some(_) } => "Add a subtask".to_string(),
             Purpose::Work => "Work on something new".to_string(),
+            Purpose::Capture => "Capture to the Inbox".to_string(),
             Purpose::Edit(_) => "Edit the task".to_string(),
             Purpose::Note(_) => "New note".to_string(),
             Purpose::EditNote(_) => "Edit the note".to_string(),
@@ -192,6 +196,7 @@ impl Purpose {
     fn placeholder(self) -> &'static str {
         match self {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
+            Purpose::Capture => "what came up; sort it later",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -447,6 +452,7 @@ impl App {
                 self.rebuild(true);
             }
             KeyCode::Char('W') => self.open_work(),
+            KeyCode::Char('c') => self.open(Purpose::Capture, String::new(), 0),
             KeyCode::Char('f') => self.open_focus(),
             KeyCode::Char('H') => self.toggle_hints(),
             KeyCode::Char('<') => self.nudge_divider(false),
@@ -1013,6 +1019,17 @@ impl App {
                 self.save_field(id, field, &text)
                     .map(|change| (Some(id), change, "Saved.".to_string()))
             }
+            // No task back: the view and its selection stay as they were.
+            Purpose::Capture => quick_add::parse(&input.text, today)
+                .map_err(DbError::Invalid)
+                .and_then(|draft| {
+                    let to = draft
+                        .project
+                        .clone()
+                        .unwrap_or_else(|| "the Inbox".to_string());
+                    let (_, change) = self.db.add_task(&draft, None, today)?;
+                    Ok((None, change, format!("Captured {} to {to}.", draft.title)))
+                }),
             Purpose::Rename(id) => quick_add::parse_project(&input.text)
                 .map_err(DbError::Invalid)
                 .and_then(|(name, activity)| {
