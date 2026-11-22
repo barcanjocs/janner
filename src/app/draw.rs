@@ -189,6 +189,7 @@ impl App {
                     draw_palette(frame, body, form, &input);
                 }
             }
+            Some(Overlay::Projects(picker)) => self.draw_project_picker(frame, body, picker),
             None => {}
         }
     }
@@ -934,6 +935,9 @@ impl App {
                         Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
                     },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
+                    (None, Some(Overlay::Projects(_)), _) => {
+                        "↑↓ pick · Enter moves it · type a new name for a new project · Esc closes"
+                    }
                     (None, Some(Overlay::Palette(_)), _) => {
                         "↑↓ pick · Tab completes · Enter runs · Esc closes"
                     }
@@ -994,6 +998,9 @@ impl App {
         if let Some(input) = self.palette_input(body) {
             let (_, _, input_area, _) = palette_layout(body, input.height());
             let (x, y) = input.cursor_in(input_area);
+            return Some(Position::new(x, y));
+        }
+        if let Some((x, y)) = self.project_picker_cursor(body) {
             return Some(Position::new(x, y));
         }
         let input = self.input.as_ref()?;

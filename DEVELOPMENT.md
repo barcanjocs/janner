@@ -199,7 +199,9 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
 - **Inbox** (asked for 2026-11-22): the tasks with no project yet,
   `View::INBOX` (`Project(None)`), first in the sidebar and `1`. New
-  tasks land there unless they say `p:`. Janner opens on it.
+  tasks land there unless they say `p:`. Janner opens on it. Sorting
+  it: `p` a fuzzy project picker (`app/picker.rs`, a new name makes a
+  project), `t` / `T` today / tomorrow (again: no day). `a` stays add.
 - **Projects:** tasks by project; each project has its own entry too.
 - **Panes** (decided 2026-11-22, Janner being made for a full screen),
   copied from foldly (`~/dev/foldly`): a sidebar of the views and the

@@ -32,6 +32,7 @@ mod focus;
 mod help;
 mod modal;
 mod palette;
+mod picker;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -181,6 +182,7 @@ impl Purpose {
 enum Overlay {
     Help,
     Palette(PaletteForm),
+    Projects(picker::ProjectPicker),
 }
 
 enum Message {
@@ -273,6 +275,10 @@ impl App {
                 false
             }
             Some(Overlay::Palette(_)) => self.palette_key(key.code),
+            Some(Overlay::Projects(_)) => {
+                self.project_picker_key(key.code);
+                false
+            }
             None if self.focus_view => self.focus_key(key.code),
             None => self.list_key(key.code),
         }
@@ -348,6 +354,9 @@ impl App {
             KeyCode::Enter => self.open_edit(),
             KeyCode::Char('A') => self.open_add_subtask(),
             KeyCode::Char('n') => self.open_note(),
+            KeyCode::Char('t') => self.schedule(0),
+            KeyCode::Char('T') => self.schedule(1),
+            KeyCode::Char('p') => self.open_project_picker(),
             KeyCode::Char('x') => self.toggle_status(Status::Done),
             KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}
@@ -566,6 +575,26 @@ impl App {
             let text = quick_add::format(task, project);
             let cursor = text.chars().count();
             self.open(Purpose::Edit(id), text, cursor);
+        }
+    }
+
+    /// `t` and `T`: the selected task scheduled `days` from today (0 or
+    /// 1), or unscheduled when it already is.
+    fn schedule(&mut self, days: u64) {
+        let Some(task) = self.selected_task().cloned() else {
+            return self.error("Select a task to schedule.");
+        };
+        let day = self.today + chrono::Days::new(days);
+        let (text, notice) = match task.scheduled == Some(day) {
+            true => (String::new(), format!("{} has no day.", task.title)),
+            false => (
+                day.to_string(),
+                format!("{} is for {}.", task.title, fmt_day(day, self.today)),
+            ),
+        };
+        match self.save_field(task.id, Field::Scheduled, &text) {
+            Ok(change) => self.changed(change, notice),
+            Err(e) => self.error(e.to_string()),
         }
     }
 

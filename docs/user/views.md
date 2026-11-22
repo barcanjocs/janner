@@ -62,10 +62,20 @@ its mark turns red.
 ## Inbox
 
 The tasks that have no project yet: where a task goes when you're not
-sure where it belongs. Any task added without `p:` lands here. Give it a
-project (`p:` with `e`, or its project field in the details) when you
-know, and it leaves the Inbox. A task in the Inbox with a day also shows
-on that day in Today, Upcoming and Week.
+sure where it belongs. Any task added without `p:` lands here, and
+Janner opens on it. A task in the Inbox with a day also shows on that day
+in Today, Upcoming and Week.
+
+Going through it is a key or two a task:
+
+- `p` moves the selected task to a project: type part of its name (`hm`
+  finds *home*), `↑` `↓` to pick, `Enter`. A name no project has makes a
+  new one; *Inbox* puts it back. A subtask moves with its task.
+- `t` schedules it for today and `T` for tomorrow; the same key again
+  takes the day off.
+
+Once it has a project, it leaves the Inbox, and the next task is
+selected.
 
 ## Projects
 

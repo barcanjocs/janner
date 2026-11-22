@@ -643,7 +643,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("27 commands"),
+        t.screen_at(80, 24).contains("30 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1047,4 +1047,73 @@ fn new_tasks_go_to_the_inbox() {
         .key(KeyCode::Enter);
     assert!(t.rows().is_empty());
     assert_eq!(t.app.sidebar[0].open, 0);
+}
+
+#[test]
+fn t_and_capital_t_schedule_and_unschedule() {
+    let mut t = TestApp::new();
+    t.add("an idea").select("an idea").keys("t");
+    assert_eq!(t.status(), "an idea is for today. u undoes.");
+    assert_eq!(t.app.tasks[0].scheduled, Some(t.app.today));
+    t.keys("T");
+    assert_eq!(
+        t.app.tasks[0].scheduled,
+        Some(t.app.today + chrono::Days::new(1))
+    );
+    // Again, it has no day.
+    t.keys("T");
+    assert_eq!(t.status(), "an idea has no day. u undoes.");
+    assert_eq!(t.app.tasks[0].scheduled, None);
+}
+
+#[test]
+fn p_moves_a_task_to_a_project() {
+    let mut t = TestApp::new();
+    t.add("tidy p:home").add("an idea");
+    t.keys("1").select("an idea").keys("p");
+    let screen = t.screen_at(100, 30);
+    assert!(screen.contains("Move to"), "{screen}");
+    assert!(screen.contains("Inbox  (here now)"), "{screen}");
+    // Fuzzy: hm finds home.
+    t.keys("hm").key(KeyCode::Enter);
+    assert_eq!(t.status(), "Moved an idea to home. u undoes.");
+    assert!(t.app.overlay.is_none());
+    // Out of the Inbox, which is now empty.
+    assert!(t.rows().is_empty());
+    // A name no project has makes one.
+    t.keys("5")
+        .select("an idea")
+        .keys("p")
+        .keys("garden")
+        .key(KeyCode::Enter);
+    assert_eq!(
+        t.status(),
+        "Moved an idea to garden, a new project. u undoes."
+    );
+    assert!(t.app.projects.iter().any(|p| p.name == "garden"));
+    // And back to the Inbox.
+    t.select("an idea")
+        .keys("p")
+        .keys("inb")
+        .key(KeyCode::Enter);
+    assert_eq!(t.app.tasks[1].project_id, None);
+    // Esc closes it, moving nothing.
+    t.select("tidy").keys("p").key(KeyCode::Esc);
+    assert!(t.app.overlay.is_none());
+}
+
+#[test]
+fn a_subtask_moves_with_its_task() {
+    let mut t = TestApp::new();
+    t.add("release")
+        .select("release")
+        .keys("A")
+        .keys("notes")
+        .key(KeyCode::Enter);
+    t.keys("p");
+    assert!(
+        t.status().starts_with("A subtask is in its task's project"),
+        "{}",
+        t.status()
+    );
 }

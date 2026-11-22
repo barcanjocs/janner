@@ -33,6 +33,8 @@ const LEFT: &[Group] = &[
             ("A", "add a subtask"),
             ("e  Enter", "edit; rename a project"),
             ("n", "write a note"),
+            ("t  T", "for today / tomorrow"),
+            ("p", "move to a project"),
             ("x", "done, or reopen"),
             ("-", "drop, or reopen"),
             ("d", "delete"),
