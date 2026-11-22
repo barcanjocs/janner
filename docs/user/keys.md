@@ -12,7 +12,7 @@ Press `?` in Janner to see these keys, or `/` to find an action by name.
 | `i` `b` `m` | An interruption, a break, a meeting |
 | `r` | Back to the task last worked on |
 | `{` / `}` | The running session started 5 minutes earlier / later |
-| `1` `2` `3` | Rate focus, in the 5 seconds after work ends |
+| `1` … `5` | Rate focus, in the 5 seconds after work ends |
 
 See [Tracking time](time.md).
 
@@ -64,3 +64,4 @@ See [Views](views.md).
 | `←` `→` `Home` `End` | Move the cursor |
 | `Backspace` `Delete` | Delete a character |
 | `Ctrl+U` | Clear the line |
+| `Tab` | Complete the `@` activity being typed; again for the next |

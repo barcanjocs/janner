@@ -653,8 +653,9 @@ fn focus_is_rated_once_it_ends() {
     let session = running(&tmp).unwrap().id;
     assert!(tmp.db.set_focus(session, 3).is_err());
     tmp.db.stop(at(10)).unwrap();
-    tmp.db.set_focus(session, 3).unwrap();
-    assert_eq!(tmp.db.sessions().unwrap()[0].focus, Some(3));
+    tmp.db.set_focus(session, 5).unwrap();
+    assert_eq!(tmp.db.sessions().unwrap()[0].focus, Some(5));
+    assert!(tmp.db.set_focus(session, 6).is_err());
 }
 
 #[test]

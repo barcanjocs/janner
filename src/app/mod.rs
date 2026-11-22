@@ -16,7 +16,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
 use crate::quick_add;
-use crate::session::{Detour, Session};
+use crate::session::{Detour, FOCUS, Session};
 use crate::task::{Project, Status, Task};
 
 use palette::PaletteForm;
@@ -79,6 +79,19 @@ struct Input {
     text: String,
     /// In chars, from the start.
     cursor: usize,
+    /// The `@` word Tab last completed, so the next Tab cycles on.
+    completion: Option<Completion>,
+}
+
+struct Completion {
+    /// Where its `@` is, in chars.
+    start: usize,
+    /// What was typed before the first Tab.
+    typed: String,
+    /// Which match the next Tab takes.
+    next: usize,
+    /// Where the cursor was left: a Tab anywhere else starts over.
+    end: usize,
 }
 
 /// How long the focus rating waits after work ends: short on purpose, so
@@ -174,8 +187,8 @@ impl App {
             self.input_key(key, ctrl);
             return false;
         }
-        // Just after work ends, 1–3 rate it rather than pick views.
-        if let KeyCode::Char(c @ '1'..='3') = key.code
+        // Just after work ends, 1–5 rate it rather than pick views.
+        if let KeyCode::Char(c @ '1'..='5') = key.code
             && self.overlay.is_none()
             && let Some(session) = self.rating_open()
         {
@@ -392,6 +405,7 @@ impl App {
             purpose,
             text,
             cursor,
+            completion: None,
         });
     }
 
@@ -486,9 +500,13 @@ impl App {
     }
 
     fn input_key(&mut self, key: KeyEvent, ctrl: bool) {
+        if key.code == KeyCode::Tab {
+            return self.complete_activity();
+        }
         let Some(input) = self.input.as_mut() else {
             return;
         };
+        input.completion = None;
         let byte = |text: &str, chars: usize| {
             text.char_indices()
                 .nth(chars)
@@ -521,6 +539,68 @@ impl App {
             KeyCode::End => input.cursor = input.text.chars().count(),
             _ => {}
         }
+    }
+
+    /// Tab on an `@` word: the activities used before that start with what's
+    /// typed (in any case), the most recent first, then those that only
+    /// contain it; each Tab the next.
+    fn complete_activity(&mut self) {
+        let activities = self.activities();
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        if matches!(input.purpose, Purpose::Notes(_)) {
+            return;
+        }
+        let (start, typed, next) = match input.completion.take() {
+            Some(c) if c.end == input.cursor => (c.start, c.typed, c.next),
+            _ => match quick_add::activity_at(&input.text, input.cursor) {
+                Some((start, typed)) => (start, typed, 0),
+                None => return,
+            },
+        };
+        let lower = typed.to_lowercase();
+        let (mut matches, contains): (Vec<_>, Vec<_>) = activities
+            .into_iter()
+            .filter(|a| a.to_lowercase().contains(&lower))
+            .partition(|a| a.to_lowercase().starts_with(&lower));
+        matches.extend(contains);
+        if matches.is_empty() {
+            let typed = format!("@{typed}");
+            return self.error(format!("No activity used yet matches {typed}."));
+        }
+        let word = quick_add::format_activity(&matches[next % matches.len()]);
+        let chars = input.text.chars().collect::<Vec<_>>();
+        let mut text = chars[..start].iter().collect::<String>();
+        text.push_str(&word);
+        text.extend(&chars[input.cursor..]);
+        input.text = text;
+        input.cursor = start + word.chars().count();
+        input.completion = Some(Completion {
+            start,
+            typed,
+            next: next + 1,
+            end: input.cursor,
+        });
+    }
+
+    /// Every activity used, on sessions, tasks or projects: the most
+    /// recently started first, each once (in any case).
+    fn activities(&self) -> Vec<String> {
+        let used = self
+            .sessions
+            .iter()
+            .rev()
+            .filter_map(|s| s.activity.as_ref())
+            .chain(self.tasks.iter().rev().filter_map(|t| t.activity.as_ref()))
+            .chain(self.projects.iter().filter_map(|p| p.activity.as_ref()));
+        let mut activities: Vec<String> = Vec::new();
+        for activity in used {
+            if !activities.iter().any(|a| a.eq_ignore_ascii_case(activity)) {
+                activities.push(activity.clone());
+            }
+        }
+        activities
     }
 
     /// Saves the line; on a mistake it stays open, with the error below.
@@ -710,7 +790,7 @@ impl App {
                     None => self.undo = Some(change),
                 }
                 self.reload();
-                let word = ["bad", "ok", "good"][usize::from(focus - 1)];
+                let word = FOCUS[usize::from(focus - 1)];
                 self.notice(format!("Focus: {word}. u undoes."));
             }
             Err(e) => self.error(e.to_string()),

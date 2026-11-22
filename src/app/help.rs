@@ -22,7 +22,7 @@ const LEFT: &[Group] = &[
             ("i  b  m", "interruption, break, meeting"),
             ("r", "back to the last task"),
             ("{  }", "started 5 min earlier / later"),
-            ("1 2 3", "rate focus, just after"),
+            ("1 … 5", "rate focus, just after"),
         ],
     ),
     (
@@ -41,7 +41,12 @@ const LEFT: &[Group] = &[
     ),
     (
         "Typing a line",
-        &[("Enter", "save"), ("Esc", "cancel"), ("Ctrl+U", "clear")],
+        &[
+            ("Enter", "save"),
+            ("Esc", "cancel"),
+            ("Ctrl+U", "clear"),
+            ("Tab", "complete an @activity"),
+        ],
     ),
 ];
 

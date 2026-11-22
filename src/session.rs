@@ -47,7 +47,7 @@ pub struct Session {
     pub task_id: Option<i64>,
     pub activity: Option<String>,
     pub detour: Option<Detour>,
-    /// 1 bad, 2 ok, 3 good: rated just after it ends.
+    /// 1 to 5 (see `FOCUS`): rated just after it ends.
     pub focus: Option<u8>,
 }
 
@@ -68,6 +68,10 @@ impl Session {
         self.is_work()
     }
 }
+
+/// What each focus rating means, 1 first: from fragmented, many
+/// switches, to deep flow.
+pub const FOCUS: [&str; 5] = ["bad", "poor", "ok", "good", "great"];
 
 /// "0:42:07": a running clock.
 pub fn fmt_clock(time: TimeDelta) -> String {

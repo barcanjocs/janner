@@ -32,10 +32,8 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `docs/user/`.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
-- Not yet in item 5: activity suggestions (the design says they come from
-  activities used before; Tab completing an `@` word would do), and a
-  Today view of the day's sessions in order (the details pane only shows
-  a task's own).
+- Not yet in item 5: a Today view of the day's sessions in order (the
+  details pane only shows a task's own).
 - Not yet: notes are one line (`n`), wrapped in the details; a
   multi-line editor could come with item 5's session notes. A long input
   line doesn't scroll sideways. No mouse, and the pane widths are fixed
@@ -85,7 +83,8 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   its rename line, `janner @programming`). A work session copies its
   activity when it starts, from the task, else its parent, else its
   project, else none; so changing a task's activity later doesn't
-  rewrite its history. Suggestions come from activities used before.
+  rewrite its history. `Tab` completes an `@` word from the activities
+  used before, most recent first.
   Looking back shows sessions without one as "no activity".
 - **Keys:**
   - `w` on a task starts work on it and marks it doing. Pressed while
@@ -106,9 +105,10 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
     interruption is a detour, and counting them is counting those.
   - `[` `]` (moving the running session's start) clash with the week's;
     `{` `}` instead, unless something better comes up.
-- **Focus:** a 1–3 rating in the 5 seconds after a work session ends,
-  shown as a draining bar in the strip. During that window `1`–`3` rate
-  and don't pick views (decided 2026-11-22); after it, they pick views
+- **Focus:** a 1–5 rating (Jiary's 1–3 was too coarse, the maintainer
+  found; 2026-11-22) in the 5 seconds after a work session ends, shown
+  as a draining bar in the strip. During that window `1`–`5` rate and
+  don't pick views (decided 2026-11-22); after it, they pick views
   again.
 - **Notes are the task's**, nothing per session (decided 2026-11-22):
   `n` writes them, during a session on the task or any time. They are

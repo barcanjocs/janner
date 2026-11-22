@@ -13,7 +13,7 @@ use std::time::Instant;
 use chrono::{Local, Utc};
 
 use crate::quick_add;
-use crate::session::{Session, fmt_clock};
+use crate::session::{FOCUS, Session, fmt_clock};
 use crate::task::{Status, Task};
 use crate::theme;
 
@@ -135,7 +135,7 @@ impl App {
             let cells = (left.as_millis() as usize).div_ceil(500).min(10);
             return Line::from(vec![
                 Span::styled(format!(" How focused was {name}?  "), theme::TITLE),
-                Span::styled("1 bad · 2 ok · 3 good  ", theme::VALUE),
+                Span::styled(format!("{}  ", focus_choices()), theme::VALUE),
                 Span::styled("▰".repeat(cells), theme::NOTICE),
                 Span::styled("▱".repeat(10 - cells), theme::DETAIL),
             ]);
@@ -455,7 +455,7 @@ impl App {
         lines
     }
 
-    /// `Sun 22 Nov 10:02–10:30  28m  F3`, today's and yesterday's by name.
+    /// `Sun 22 Nov 10:02–10:30  28m  F4`, today's and yesterday's by name.
     fn session_line(&self, session: &Session) -> Line<'_> {
         let start = session.started_at.with_timezone(&Local);
         let end = match session.ended_at {
@@ -772,11 +772,12 @@ impl App {
                 let hints = match (&self.input, &self.overlay, self.focus) {
                     (Some(input), _, _) => match input.purpose {
                         Purpose::Add { .. } | Purpose::Work | Purpose::Edit(_) => {
-                            "Enter saves · Esc cancels · Ctrl+U clears · p: on: due: est: every: set fields"
+                            "Enter saves · Esc cancels · p: on: due: est: every: @ set fields · Tab completes @"
                         }
-                        Purpose::Notes(_) | Purpose::Rename(_) => {
-                            "Enter saves · Esc cancels · Ctrl+U clears"
+                        Purpose::Rename(_) => {
+                            "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
+                        Purpose::Notes(_) => "Enter saves · Esc cancels · Ctrl+U clears",
                     },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
                     (None, Some(Overlay::Palette(_)), _) => {
@@ -838,6 +839,16 @@ impl App {
             .min(area.width.saturating_sub(1));
         Some(Position::new(input_area.x + x, input_area.y))
     }
+}
+
+/// `1 bad · 2 poor · 3 ok · 4 good · 5 great`.
+fn focus_choices() -> String {
+    FOCUS
+        .iter()
+        .enumerate()
+        .map(|(i, word)| format!("{} {word}", i + 1))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// A task's status as `[ ] `, `[>] `, `[x] ` or `[-] `.

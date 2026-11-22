@@ -41,6 +41,8 @@ write release notes p:jiary due:fri on:mon est:1h every:week @writing
 - Words with any other prefix are title text, so links stay as they are.
 - A mistake (`due:someday`) keeps the line open, with what's wrong on the
   status line.
+- `Tab` on an `@` word completes it from the activities you've used
+  before; again for the next one.
 
 Under a project, `a` starts the line with that project's `p:`; under a
 day, with its `on:`. The cursor is before it, for the title.

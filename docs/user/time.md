@@ -38,16 +38,23 @@ project's (`janner @programming` on the project's line), else none.
 A session keeps the activity it started with, so changing a task's later
 doesn't rewrite your history.
 
+`Tab` on an `@` word completes it from the activities you've used, the
+most recent first: `@wr` `Tab` gives `@writing`. Activities that start
+with what you typed come before those that only contain it, and more
+`Tab`s go through the rest.
+
 ## Rating your focus
 
 For 5 seconds after work ends, the strip asks how focused it was, with a
 bar that drains:
 
 - `1`: bad (fragmented, many switches)
-- `2`: ok
-- `3`: good (deep flow)
+- `2`: poor
+- `3`: ok
+- `4`: good
+- `5`: great (deep flow)
 
-While the question shows, `1` to `3` rate rather than pick views. Ignore
+While the question shows, `1` to `5` rate rather than pick views. Ignore
 it and the session stays unrated. Undoing (`u`) takes the rating back
 with whatever ended the work.
 
@@ -73,6 +80,6 @@ minute). After a gap, the start stops at the end of the session before.
 ## What the details show
 
 The details pane lists a task's sessions (when, how long, and its focus
-as `F1` to `F3`), its time spent with its subtasks', and, for a repeating
+as `F1` to `F5`), its time spent with its subtasks', and, for a repeating
 task, the time across all its occurrences. With Today selected in the
 sidebar, the day's work time and interruptions.

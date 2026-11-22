@@ -126,7 +126,28 @@ fn title_words(title: &str) -> Vec<String> {
         .collect()
 }
 
-fn format_activity(activity: &str) -> String {
+/// The `@` word the cursor (in chars) ends: where its `@` is, and what's
+/// typed after it (a leading quote left out), for Tab to complete.
+pub fn activity_at(text: &str, cursor: usize) -> Option<(usize, String)> {
+    let before = text.chars().take(cursor).collect::<Vec<_>>();
+    let at = before
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|&(i, &c)| c == '@' && (i == 0 || before[i - 1] == ' '))?
+        .0;
+    let typed = before[at + 1..].iter().collect::<String>();
+    match typed.strip_prefix('"') {
+        // In quotes, until they close.
+        Some(quoted) if !quoted.contains('"') => Some((at, quoted.to_string())),
+        Some(_) => None,
+        None if typed.contains([' ', '"']) => None,
+        None => Some((at, typed)),
+    }
+}
+
+/// An activity as quick add writes it: `@writing`, `@"deep work"`.
+pub fn format_activity(activity: &str) -> String {
     match activity.contains(' ') {
         true => format!("@\"{activity}\""),
         false => format!("@{activity}"),
@@ -388,6 +409,22 @@ mod tests {
         assert_eq!(draft.estimate_minutes, task.estimate_minutes);
         assert_eq!(draft.repeat, task.repeat);
         assert_eq!(draft.activity, task.activity);
+    }
+
+    #[test]
+    fn the_activity_being_typed() {
+        assert_eq!(activity_at("plan @wri", 9), Some((5, "wri".to_string())));
+        assert_eq!(activity_at("@", 1), Some((0, String::new())));
+        assert_eq!(
+            activity_at("plan @\"deep w", 13),
+            Some((5, "deep w".to_string()))
+        );
+        // The cursor past the word, or an @ inside one: nothing.
+        assert_eq!(activity_at("plan @wri p:x", 13), None);
+        assert_eq!(activity_at("mail a@b", 8), None);
+        assert_eq!(activity_at("plan @\"deep\" x", 14), None);
+        // Only what's before the cursor counts.
+        assert_eq!(activity_at("plan @wri p:x", 7), Some((5, "w".to_string())));
     }
 
     #[test]

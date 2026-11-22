@@ -680,11 +680,11 @@ fn w_works_switches_and_stops() {
             .to_string()
             .contains("How focused was write notes?")
     );
-    // 1–3 rate it rather than pick a view, then pick views again.
-    t.keys("3");
+    // 1–5 rate it rather than pick a view, then pick views again.
+    t.keys("4");
     assert_eq!(t.status(), "Focus: good. u undoes.");
     assert_eq!(t.app.view, View::Projects);
-    assert_eq!(t.app.sessions[0].focus, Some(3));
+    assert_eq!(t.app.sessions[0].focus, Some(4));
     // w on the task that runs stops it.
     t.keys("w");
     assert!(t.app.running().is_none());
@@ -781,4 +781,37 @@ fn a_projects_line_sets_its_activity() {
         t.app.running().unwrap().activity.as_deref(),
         Some("programming")
     );
+}
+
+#[test]
+fn tab_completes_activities_used_before() {
+    let mut t = TestApp::new();
+    t.add("a @writing")
+        .add("b @\"deep work\"")
+        .add("c @Reading");
+    t.keys("a").ctrl_u().keys("notes @wr").key(KeyCode::Tab);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "notes @writing");
+    // The only match stays.
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "notes @writing");
+    // Those that start with it come first, then those that contain it.
+    t.ctrl_u().keys("@r").key(KeyCode::Tab);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "@Reading");
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "@\"deep work\"");
+    t.ctrl_u().keys("@").key(KeyCode::Tab);
+    // The most recent first.
+    assert_eq!(t.app.input.as_ref().unwrap().text, "@Reading");
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.input.as_ref().unwrap().text, "@\"deep work\"");
+    assert_eq!(t.app.input.as_ref().unwrap().cursor, 12);
+    // Typing starts over from what's there.
+    t.keys(" x @de").key(KeyCode::Tab);
+    assert_eq!(
+        t.app.input.as_ref().unwrap().text,
+        "@\"deep work\" x @\"deep work\""
+    );
+    t.ctrl_u().keys("@zz").key(KeyCode::Tab);
+    assert_eq!(t.status(), "No activity used yet matches @zz.");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "@zz");
 }

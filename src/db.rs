@@ -63,7 +63,7 @@ const MIGRATIONS: &[&str] = &[
         task_id INTEGER REFERENCES tasks(id) ON DELETE RESTRICT,
         activity TEXT,
         detour TEXT CHECK (detour IN ('interruption', 'break', 'meeting')),
-        focus INTEGER CHECK (focus BETWEEN 1 AND 3),
+        focus INTEGER CHECK (focus BETWEEN 1 AND 5),
         CHECK ((task_id IS NULL) = (detour IS NOT NULL)),
         CHECK (detour IS NULL OR activity IS NULL)
     );
@@ -568,7 +568,7 @@ impl Db {
         Ok(change)
     }
 
-    /// Rates an ended session's focus, 1 to 3.
+    /// Rates an ended session's focus, 1 to 5.
     pub fn set_focus(&mut self, id: i64, focus: u8) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
