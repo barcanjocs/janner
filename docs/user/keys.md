@@ -26,13 +26,14 @@ the other task keys need the list.
 
 | Key | Action |
 |-----|--------|
+| `Ctrl+H` / `Ctrl+L` | Sidebar / list, as between Neovim windows |
 | `Tab` | Switch between the sidebar and the list |
-| `Enter`, `l` or `→` | Sidebar: go to its tasks |
-| `h`, `←` or `Backspace` | Back to the sidebar |
+| `Enter` | Sidebar: go to its tasks |
+| `Backspace` | Back to the sidebar |
 | `1` `2` `3` `4` | Today, Upcoming, Week, Projects |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |
-| `h` `l` or `←` `→` | Previous / next day (Week; past Monday, the sidebar) |
+| `h` `l` or `←` `→` | Previous / next day (Week) |
 | `[` / `]` | Previous / next week (Week) |
 | `.` | Show or hide done and dropped tasks and archived projects |
 | `/` | Command palette |

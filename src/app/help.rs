@@ -38,9 +38,10 @@ const RIGHT: &[Group] = &[
     (
         "Panes",
         &[
-            ("Tab", "sidebar / list"),
-            ("Enter  l", "sidebar: open the list"),
-            ("h  Backspace", "back to the sidebar"),
+            ("Ctrl+H  Ctrl+L", "sidebar / list"),
+            ("Tab", "the other pane"),
+            ("Enter", "sidebar: open the list"),
+            ("Backspace", "back to the sidebar"),
             ("↑↓  j k", "move"),
             ("Home End  g G", "first / last"),
             ("1 2 3 4", "Today … Projects"),

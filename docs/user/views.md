@@ -15,11 +15,10 @@ Janner is made to fill the screen, in three panes:
 Keys act on the focused pane, the one with the heavy, coloured border.
 Janner opens on **Today**, with the list focused.
 
-- `Tab` switches between the sidebar and the list.
+- `Ctrl+H` and `Ctrl+L` go to the sidebar and the list, as between
+  Neovim windows; `Tab` switches between them.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
-  `Enter`, `l` or `→` go to its tasks.
-- `h`, `←` or `Backspace` go back to the sidebar (in the week, `h` moves
-  through the days first).
+  `Enter` goes to its tasks, and `Backspace` back.
 - `1` to `4` jump to Today, Upcoming, Week and Projects from anywhere.
 
 Switching keeps the selected task selected when the new view lists it

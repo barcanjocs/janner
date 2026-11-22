@@ -152,6 +152,15 @@ impl App {
             self.input_key(key, ctrl);
             return false;
         }
+        // Ctrl+h and Ctrl+l move between the panes, as in Neovim.
+        if ctrl && self.overlay.is_none() {
+            match key.code {
+                KeyCode::Char('h') => self.focus = Pane::Sidebar,
+                KeyCode::Char('l') => self.focus = Pane::List,
+                _ => {}
+            }
+            return false;
+        }
         match self.overlay {
             // Any key closes the help.
             Some(Overlay::Help) => {
@@ -184,17 +193,13 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') if sidebar => self.move_in_sidebar(-1),
             KeyCode::Home | KeyCode::Char('g') if sidebar => self.move_in_sidebar(isize::MIN),
             KeyCode::End | KeyCode::Char('G') if sidebar => self.move_in_sidebar(isize::MAX),
-            KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter if sidebar => {
-                self.focus = Pane::List;
-            }
+            KeyCode::Enter if sidebar => self.focus = Pane::List,
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.selected = self.row_count().saturating_sub(1),
-            // Past Monday, h goes on to the sidebar.
-            KeyCode::Left | KeyCode::Char('h') if week && self.week_day > 0 => self.move_day(-1),
-            KeyCode::Left | KeyCode::Char('h') => self.focus = Pane::Sidebar,
-            KeyCode::Right | KeyCode::Char('l') if week => self.move_day(1),
+            KeyCode::Left | KeyCode::Char('h') if week && !sidebar => self.move_day(-1),
+            KeyCode::Right | KeyCode::Char('l') if week && !sidebar => self.move_day(1),
             KeyCode::Char('[') if week => self.move_week(-1),
             KeyCode::Char(']') if week => self.move_week(1),
             KeyCode::Char('a') => self.open_add(),

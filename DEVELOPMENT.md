@@ -151,9 +151,11 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks:
   projects with open counts, the list of whichever is selected (moving
   in the sidebar shows each as it goes), and a details pane for the
   selected task (a summary of the view when the sidebar is focused),
-  hidden under 100 columns. `Tab` switches focus between sidebar and
-  list, `Enter`/`l` go right, `h`/`Backspace` left; the focused pane has
-  the heavy accent border. The details only show; editing happens
+  hidden under 100 columns. `Ctrl+H`/`Ctrl+L` move focus left and right,
+  as the maintainer does between Neovim windows (in raw mode crossterm
+  reads Ctrl+H as itself, not Backspace); `Tab` switches, `Enter` opens
+  the sidebar's entry, `Backspace` goes back. The focused pane has the
+  heavy accent border. The details only show; editing happens
   through the input line.
 - The date views place a top-level task on the earlier of its scheduled
   day and due date (`views::place`); subtasks show under their task.

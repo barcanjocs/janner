@@ -442,11 +442,6 @@ fn the_week_is_a_column_a_day() {
         t.keys("h");
     }
     assert_eq!(t.app.week_day, 0);
-    // Past Monday, h goes on to the sidebar.
-    t.keys("h");
-    assert_eq!(t.app.focus, Pane::Sidebar);
-    t.keys("l");
-    assert_eq!(t.app.focus, Pane::List);
     t.keys("lllljx");
     assert!(t.status().starts_with("Done: review."), "{}", t.status());
     t.keys("a");
@@ -510,6 +505,15 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.keys("a");
     assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
     t.key(KeyCode::Esc).key(KeyCode::Backspace);
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    // Ctrl+l and Ctrl+h move between the panes, as in Neovim.
+    let ctrl = |t: &mut TestApp, c| {
+        t.app
+            .handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    };
+    ctrl(&mut t, 'l');
+    assert_eq!(t.app.focus, Pane::List);
+    ctrl(&mut t, 'h');
     assert_eq!(t.app.focus, Pane::Sidebar);
     // The number keys still jump to the fixed views.
     t.keys("1");
