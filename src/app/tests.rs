@@ -978,9 +978,13 @@ fn ctrl_d_and_ctrl_u_scroll_the_details() {
 #[test]
 fn the_focus_view_shows_the_session_alone() {
     let mut t = TestApp::new();
+    // Nothing running: nothing to show.
     t.keys("f");
-    assert!(t.screen_at(120, 30).contains("Not working."));
-    t.key(KeyCode::Esc);
+    assert!(!t.app.focus_shown());
+    assert_eq!(
+        t.status(),
+        "Nothing is running: w works on the selected task."
+    );
     t.add("write the release notes p:janner est:2h @writing")
         .add("other")
         .select("[ ] write")
@@ -1014,8 +1018,32 @@ fn the_focus_view_shows_the_session_alone() {
     assert!(t.screen_at(120, 30).contains("How focused was"));
     t.keys("4");
     assert_eq!(t.app.sessions[0].focus, Some(4));
-    t.keys("f");
+    // Rated, with nothing running, it has closed by itself.
+    assert!(!t.app.focus_shown());
+    assert!(!t.screen_at(120, 30).contains("Focus "));
+}
+
+#[test]
+fn the_focus_view_closes_when_the_session_stops() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a").keys("w").keys("f");
+    assert!(t.app.focus_shown());
+    // A detour is still a session: it stays.
+    t.keys("b");
+    t.app.rating = None;
+    assert!(t.app.focus_shown());
+    t.keys("r");
+    t.app.rating = None;
+    // Stopped: the focus question shows in it, then it's gone, unrated.
+    t.keys("s");
+    assert!(t.app.focus_shown());
+    t.app.rating.as_mut().unwrap().until = Instant::now();
+    assert!(!t.app.focus_shown());
+    t.keys("j");
     assert!(!t.app.focus_view);
+    // Opened again only by f, with something running.
+    t.keys("w");
+    assert!(!t.app.focus_shown());
 }
 
 #[test]

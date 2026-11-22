@@ -56,7 +56,7 @@ impl App {
     pub fn handle_mouse(&mut self, mouse: MouseEvent, now: Instant) {
         // The input box, the overlays and the focus view take the keys;
         // the mouse waits until they close.
-        if self.input.is_some() || self.overlay.is_some() || self.focus_view {
+        if self.input.is_some() || self.overlay.is_some() || self.focus_shown() {
             return;
         }
         let at = Position::new(mouse.column, mouse.row);
@@ -73,7 +73,7 @@ impl App {
         let hits = self.hits.borrow();
         if hits.strip.contains(at) && self.running().is_some() {
             drop(hits);
-            self.focus_view = true;
+            self.open_focus();
             return;
         }
         let target = if hits.sidebar.contains(at) {

@@ -59,6 +59,21 @@ const WIDTH_TENTHS: u16 = 7;
 const HEIGHT_TENTHS: u16 = 9;
 
 impl App {
+    /// `f`: the focus view, when there's a session to show.
+    pub(super) fn open_focus(&mut self) {
+        match self.running() {
+            Some(_) => self.focus_view = true,
+            None => self.notice("Nothing is running: w works on the selected task."),
+        }
+    }
+
+    /// Whether the focus view shows: once opened, while something runs,
+    /// and in the moments after work ends, for the focus question. When
+    /// the session stops it closes by itself, after that question.
+    pub(super) fn focus_shown(&self) -> bool {
+        self.focus_view && (self.running().is_some() || self.rating_open().is_some())
+    }
+
     /// Keys in the focus view: the session's. Returns true to quit.
     pub(super) fn focus_key(&mut self, code: KeyCode) -> bool {
         let task = self.running().and_then(|s| s.task_id);
@@ -130,8 +145,8 @@ impl App {
     }
 
     /// What the panel says, and whether it sits in the middle: the
-    /// rating question just after work ends, or that nothing runs, in the
-    /// middle; else from the top, what runs (its clock first), and its
+    /// rating question just after work ends, in the middle; else from the
+    /// top, what runs (its clock first), and its
     /// notes in all the room below.
     pub(super) fn focus_lines(&self, width: usize) -> (Vec<Line<'_>>, bool) {
         let mut lines = Vec::new();
@@ -156,13 +171,8 @@ impl App {
             lines.push(bar);
             return (lines, true);
         }
+        // Shown only while something runs (`focus_shown`).
         let Some(running) = self.running() else {
-            lines.push(Line::from(Span::styled("Not working.", theme::VALUE)));
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                "W works on something new · Esc goes back to pick a task",
-                theme::DETAIL,
-            )));
             return (lines, true);
         };
 

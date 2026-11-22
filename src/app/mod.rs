@@ -49,7 +49,8 @@ pub struct App {
     rating: Option<Rating>,
     /// What keys act on.
     focus: Pane,
-    /// The focus view (`f`) is up, over the rest.
+    /// The focus view (`f`) was opened; it shows while something runs, or
+    /// work just ended and asks about focus (see `focus_shown`).
     focus_view: bool,
     /// Where the last frame put things, for the mouse.
     hits: RefCell<mouse::Hits>,
@@ -245,6 +246,10 @@ impl App {
             return true;
         }
         self.message = None;
+        // Closed by itself once the session stopped and was rated.
+        if self.focus_view && !self.focus_shown() {
+            self.focus_view = false;
+        }
         if self.input.is_some() {
             self.input_key(key, ctrl);
             return false;
@@ -286,7 +291,7 @@ impl App {
                 self.project_picker_key(key.code);
                 false
             }
-            None if self.focus_view => self.focus_key(key.code),
+            None if self.focus_shown() => self.focus_key(key.code),
             None => self.list_key(key.code),
         }
     }
@@ -347,7 +352,7 @@ impl App {
                 self.rebuild(true);
             }
             KeyCode::Char('W') => self.open_work(),
-            KeyCode::Char('f') => self.focus_view = true,
+            KeyCode::Char('f') => self.open_focus(),
             KeyCode::Char('s') => self.stop(),
             KeyCode::Char('i') => self.detour(Detour::Interruption),
             KeyCode::Char('b') => self.detour(Detour::Break),
