@@ -1760,3 +1760,25 @@ fn the_picker_opens_on_half_past_seven() {
     let (_, rows) = hits.booker.as_ref().unwrap();
     assert!(rows.contains(&Some(19 * 60)));
 }
+
+#[test]
+fn behind_a_box_or_a_picker_it_fades() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a");
+    // The sidebar's "Inbox", drawn normally, then faded behind each.
+    let inbox_fg = |t: &TestApp| {
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| t.app.draw(frame)).unwrap();
+        terminal.backend().buffer()[(3, 2)].fg
+    };
+    let faded = ratatui::style::Color::DarkGray;
+    assert_ne!(inbox_fg(&t), faded);
+    t.keys("a");
+    assert_eq!(inbox_fg(&t), faded);
+    t.key(KeyCode::Esc).keys("/");
+    assert_eq!(inbox_fg(&t), faded);
+    t.key(KeyCode::Esc).keys("o");
+    assert_eq!(inbox_fg(&t), faded);
+    t.key(KeyCode::Esc);
+    assert_ne!(inbox_fg(&t), faded);
+}

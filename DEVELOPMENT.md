@@ -146,6 +146,9 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   3×5 block font), time against the estimate, the task, and its notes
   in the rest, by day, newest first. Only
   the session's keys work there, on the running task; `f`/`Esc` leave.
+- Behind any box or picker (the input box, the palette, the project
+  picker, the booking picker, help), Janner fades as it does behind the
+  focus view (`draw::dim`), so only the box stands out.
 - **Shown:** a strip above the panes with the running session
   (`● 0:42  write the release notes · janner · Programming`), then the
   focus bar; a `●` on the running task in the list; time spent beside

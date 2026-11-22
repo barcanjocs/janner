@@ -106,6 +106,18 @@ fn panes(body: Rect, settings: &Settings) -> (Rect, Rect, Option<Rect>) {
     (sidebar, list, (details > 0).then_some(right))
 }
 
+/// Fades everything drawn in `area` to dark grey: what's behind the focus
+/// view, a box or a picker.
+pub(super) fn dim(frame: &mut Frame, area: Rect) {
+    let faded = Style::reset().fg(ratatui::style::Color::DarkGray);
+    let buffer = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            buffer[(x, y)].set_style(faded);
+        }
+    }
+}
+
 /// A pane's frame: the focused one heavy, in the accent, so focus shows
 /// even on an empty pane; the others dimmed. A column of padding inside.
 fn pane_block(title: Line<'_>, focused: bool) -> Block<'_> {
@@ -160,12 +172,17 @@ impl App {
             Some(area) => self.draw_details(frame, area),
             None => self.details_shown.set(false),
         }
+        let behind = Rect {
+            height: strip.height + body.height,
+            ..strip
+        };
         if self.focus_shown() {
-            let behind = Rect {
-                height: strip.height + body.height,
-                ..strip
-            };
             self.draw_focus(frame, behind);
+        }
+        // A box or a picker over it all: what's behind fades, as behind
+        // the focus view, so only it stands out.
+        if self.input.is_some() || self.overlay.is_some() {
+            dim(frame, behind);
         }
         // While a line is typed, its hints and errors are in its box.
         match &self.input {

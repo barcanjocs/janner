@@ -7,7 +7,7 @@ use chrono::{Local, Utc};
 use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
@@ -18,7 +18,7 @@ use crate::task::Status;
 use crate::theme;
 
 use super::App;
-use super::draw::focus_choices;
+use super::draw::{dim, focus_choices};
 use super::text::wrap_text;
 
 /// The digits and colon of the large clock, five rows each.
@@ -107,13 +107,7 @@ impl App {
     /// Dims all of `area` (Janner behind the view), then draws the panel
     /// in its middle.
     pub(super) fn draw_focus(&self, frame: &mut Frame, area: Rect) {
-        let dim = Style::reset().fg(Color::DarkGray);
-        let buffer = frame.buffer_mut();
-        for y in area.top()..area.bottom() {
-            for x in area.left()..area.right() {
-                buffer[(x, y)].set_style(dim);
-            }
-        }
+        dim(frame, area);
         let width = (area.width * WIDTH_TENTHS / 10).max(20).min(area.width);
         let height = (area.height * HEIGHT_TENTHS / 10).max(10).min(area.height);
         // Border and padding.
