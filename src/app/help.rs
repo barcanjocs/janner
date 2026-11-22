@@ -34,6 +34,7 @@ const LEFT: &[Group] = &[
             ("e  Enter", "edit; rename a project"),
             ("n", "write a note"),
             ("t  T", "for today / tomorrow"),
+            ("o  O", "book a slot / the next free"),
             ("p", "move to a project"),
             ("x", "done, or reopen"),
             ("-", "drop, or reopen"),

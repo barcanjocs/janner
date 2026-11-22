@@ -8,19 +8,25 @@
 
 use std::time::{Duration, Instant};
 
+use chrono::NaiveDate;
+
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 use crate::settings::Divider;
 
 use super::details::Item;
-use super::{App, Pane};
+use super::{App, Overlay, Pane};
 
 /// Two clicks on the same thing this close together are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 /// How many lines the wheel scrolls the details.
 const WHEEL_LINES: usize = 3;
+
+/// The time each line of a timeline stands for: minutes from midnight,
+/// from and to; none for its heading and its untimed line.
+pub(super) type TimelineRows = Vec<Option<(i64, i64)>>;
 
 /// Where the last frame put things.
 #[derive(Default)]
@@ -41,6 +47,11 @@ pub(super) struct Hits {
     pub(super) details: Rect,
     /// The details item on each line of `details`.
     pub(super) detail_rows: Vec<Option<Item>>,
+    /// The timelines (Today's, the week's days): where, which day, and
+    /// the time each line stands for (minutes from midnight, from, to).
+    pub(super) timelines: Vec<(Rect, NaiveDate, TimelineRows)>,
+    /// The booking picker's rows, and the minute each starts at.
+    pub(super) booker: Option<(Rect, Vec<Option<i64>>)>,
 }
 
 /// What a click fell on.
@@ -61,22 +72,88 @@ fn line_of<T: Copy>(area: Rect, rows: &[Option<T>], y: u16) -> Option<T> {
 
 impl App {
     pub fn handle_mouse(&mut self, mouse: MouseEvent, now: Instant) {
-        // The input box, the overlays and the focus view take the keys;
-        // the mouse waits until they close.
+        let at = Position::new(mouse.column, mouse.row);
+        // The booking picker takes clicks on its rows: where the slot
+        // starts, and dragging, where it ends.
+        if let Some(Overlay::Book(_)) = &self.overlay {
+            let row = self
+                .hits
+                .borrow()
+                .booker
+                .as_ref()
+                .filter(|(area, _)| area.contains(at))
+                .and_then(|(area, rows)| line_of(*area, rows, at.y));
+            match (mouse.kind, row) {
+                (MouseEventKind::Down(MouseButton::Left), Some(row)) => self.booker_at(row, false),
+                (MouseEventKind::Drag(MouseButton::Left), Some(row)) => self.booker_at(row, true),
+                _ => {}
+            }
+            return;
+        }
+        // The input box, the other overlays and the focus view take the
+        // keys; the mouse waits until they close.
         if self.input.is_some() || self.overlay.is_some() || self.focus_shown() {
             return;
         }
-        let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => match self.divider_at(at) {
                 Some(divider) => self.dragging = Some(divider),
-                None => self.click(at, now),
+                None => match self.timeline_at(at) {
+                    Some((day, from, to)) => self.start_booking_drag(day, from, to),
+                    None => self.click(at, now),
+                },
             },
+            MouseEventKind::Drag(MouseButton::Left) if self.booking_drag.is_some() => {
+                self.drag_booking(at);
+            }
             MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
-            MouseEventKind::Up(MouseButton::Left) => self.dragging = None,
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.dragging = None;
+                self.finish_booking_drag();
+            }
             MouseEventKind::ScrollDown => self.wheel(at, 1),
             MouseEventKind::ScrollUp => self.wheel(at, -1),
             _ => {}
+        }
+    }
+
+    /// The timeline row at `at`: its day and the time it stands for.
+    fn timeline_at(&self, at: Position) -> Option<(NaiveDate, i64, i64)> {
+        let hits = self.hits.borrow();
+        let (area, day, rows) = hits.timelines.iter().find(|(area, ..)| area.contains(at))?;
+        let (from, to) = line_of(*area, rows, at.y)?;
+        Some((*day, from, to))
+    }
+
+    /// A press on a timeline: a slot for the selected task starts there.
+    fn start_booking_drag(&mut self, day: NaiveDate, from: i64, to: i64) {
+        match self.selected_task() {
+            Some(_) => self.booking_drag = Some((day, from, to)),
+            None => self.notice("Select a task, then drag on the timeline to book it."),
+        }
+    }
+
+    /// Dragging on: the slot runs to the row under the pointer, on the
+    /// same day's timeline.
+    fn drag_booking(&mut self, at: Position) {
+        let Some((day, from, _)) = self.booking_drag else {
+            return;
+        };
+        if let Some((over, _, to)) = self.timeline_at(at)
+            && over == day
+        {
+            self.booking_drag = Some((day, from, to.max(from + crate::task::BOOKING_STEP)));
+        }
+    }
+
+    /// Let go: the selected task is booked for the rows dragged across.
+    fn finish_booking_drag(&mut self) {
+        let Some((day, from, to)) = self.booking_drag.take() else {
+            return;
+        };
+        if let Some(task) = self.selected_task() {
+            let id = task.id;
+            self.book(id, day, from, to - from);
         }
     }
 

@@ -192,6 +192,11 @@ to work on it, as a task may take several sittings before it's done.
   name where it starts, now marked), beside Today's tasks and under
   each day of the Week (`draw::timeline`).
   The working day is `day_start`–`day_end` in `settings.conf` (8–20).
+- Booking a slot (asked for 2026-11-22, `app/booker.rs`): `o` opens a
+  picker on the day's timeline, the slot at the next free time, as long
+  as the task still needs (capped at 2h); `O` books that at once, today;
+  dragging across a timeline (Today's, the week's) books the selected
+  task there. Overlaps are allowed, shown red.
 - Next, asked for: a view of how the day is actually going (sessions
   against bookings, as it happens).
 

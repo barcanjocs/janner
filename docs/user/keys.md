@@ -27,6 +27,8 @@ See [Tracking time](time.md).
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
 | `t` / `T` | Book it for today / tomorrow; again takes that day off |
+| `o` | Book a time slot, on the day's timeline (see [Bookings](tasks.md#bookings)) |
+| `O` | Book the soonest free slot today |
 | `p` | Move it to a project (or a new one, or the Inbox) |
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |

@@ -98,6 +98,19 @@ as it needs, and shows on each day it's booked, and on its due day.
 
 - `on:` in quick add books it, as many times as you like:
   `write report due:fri est:4h on:mon 9:00 2h on:wed 14:00 2h`.
+- `o` opens the booking picker for the selected task: the day's
+  timeline with your other bookings, and the new slot on it, at the next
+  free time that fits, as long as the task still needs (its estimate
+  less the work and bookings so far, at most 2h; else 30m). `j` `k`
+  move it by 15 minutes, `J` `K` make it longer or shorter, `h` `l`
+  change the day, `g` and `n` jump to the day's first and the next free
+  time it fits, `Enter` books. It turns red where it overlaps another
+  booking (you can still book it). With the mouse, click a row to move
+  it there and drag to set its end.
+- `O` books it at the soonest free time today, as long as `o` would, in
+  one key.
+- Dragging across a timeline (Today's, or a day's in the Week) books the
+  selected task for the rows dragged over.
 - `t` books the selected task for today, `T` for tomorrow (no time, the
   default length); the same key again takes that day's booking off.
 - In the details, the *on* field lists its bookings from today on,

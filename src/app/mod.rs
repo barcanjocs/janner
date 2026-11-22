@@ -27,6 +27,7 @@ use palette::PaletteForm;
 use text::fmt_day;
 use views::{Entry, Heading, Row, View, month_grid, week_start};
 
+mod booker;
 mod details;
 mod draw;
 mod focus;
@@ -62,6 +63,9 @@ pub struct App {
     settings_path: Option<std::path::PathBuf>,
     /// The divider being dragged with the mouse.
     dragging: Option<Divider>,
+    /// A slot being dragged out on a timeline with the mouse: its day and
+    /// first and last rows' start and end (minutes from midnight).
+    booking_drag: Option<(NaiveDate, i64, i64)>,
     /// The last click, to tell a double click.
     last_click: Option<(Instant, mouse::Target)>,
     /// The details pane's selected item, an index into the task's
@@ -201,6 +205,8 @@ enum Overlay {
     Help,
     Palette(PaletteForm),
     Projects(picker::ProjectPicker),
+    /// The booking picker (`o`).
+    Book(booker::Booker),
 }
 
 enum Message {
@@ -225,6 +231,7 @@ impl App {
             settings: Settings::default(),
             settings_path: None,
             dragging: None,
+            booking_drag: None,
             last_click: None,
             detail_item: 0,
             detail_scroll: Cell::new(0),
@@ -348,6 +355,10 @@ impl App {
                 self.project_picker_key(key.code);
                 false
             }
+            Some(Overlay::Book(_)) => {
+                self.booker_key(key.code);
+                false
+            }
             None if self.focus_shown() => self.focus_key(key.code),
             None => self.list_key(key.code),
         }
@@ -434,6 +445,8 @@ impl App {
             KeyCode::Char('t') => self.schedule(0),
             KeyCode::Char('T') => self.schedule(1),
             KeyCode::Char('p') => self.open_project_picker(),
+            KeyCode::Char('o') => self.open_booker(),
+            KeyCode::Char('O') => self.book_next_free(),
             KeyCode::Char('x') => self.toggle_status(Status::Done),
             KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}

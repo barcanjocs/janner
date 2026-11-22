@@ -649,7 +649,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("31 commands"),
+        t.screen_at(80, 24).contains("33 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1561,4 +1561,135 @@ fn the_current_view_is_a_band_in_the_sidebar() {
         );
     }
     assert_ne!(buffer[(2, 2)].bg, ratatui::style::Color::DarkGray);
+}
+
+/// The picker's slot, as (day, start, minutes).
+fn slot(t: &TestApp) -> (chrono::NaiveDate, i64, i64) {
+    match &t.app.overlay {
+        Some(Overlay::Book(b)) => (b.day, b.start, b.minutes),
+        _ => panic!("the picker isn't open"),
+    }
+}
+
+#[test]
+fn o_picks_a_slot_on_the_days_timeline() {
+    let mut t = TestApp::new();
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    // Tomorrow 9:00–10:00 is taken.
+    t.add("standup on:tomorrow 9:00 1h");
+    t.add("report est:2h30 due:fri").select("report").keys("o");
+    // As long as it still needs, at most two hours.
+    assert_eq!(slot(&t).2, 120);
+    // To tomorrow, where nothing's passed yet: the first free time that
+    // fits is after the standup.
+    if slot(&t).0 != tomorrow {
+        t.keys("l");
+    }
+    t.keys("g");
+    let (day, start, _) = slot(&t);
+    assert_eq!((day, start), (tomorrow, 10 * 60));
+    // j k by 15 minutes, J K longer and shorter.
+    t.keys("jjK");
+    assert_eq!(slot(&t), (tomorrow, 10 * 60 + 30, 105));
+    // Over the standup: it says so, and still books.
+    for _ in 0..6 {
+        t.keys("k");
+    }
+    let screen = t.screen_at(120, 40);
+    assert!(screen.contains("overlaps another booking"), "{screen}");
+    t.keys("jjjjjj").key(KeyCode::Enter);
+    assert!(t.app.overlay.is_none());
+    assert_eq!(
+        t.status(),
+        "Booked report for tomorrow 10:30–12:15. u undoes."
+    );
+    let report = t.app.tasks[1].id;
+    let booked = t
+        .app
+        .bookings_of(report)
+        .map(|b| b.slot())
+        .collect::<Vec<_>>();
+    assert_eq!(booked.len(), 1);
+    assert_eq!(booked[0].minutes, 105);
+    // Esc books nothing.
+    t.keys("o").key(KeyCode::Esc);
+    assert_eq!(t.app.bookings_of(report).count(), 1);
+}
+
+#[test]
+fn capital_o_books_the_soonest_free_time_today() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a").keys("O");
+    let status = t.status();
+    // Before the working day's over: booked today; after, it says so.
+    match t.app.bookings.first() {
+        Some(booking) => {
+            assert_eq!(booking.day, t.app.today);
+            assert_eq!(booking.minutes, 30);
+            assert!(status.starts_with("Booked a for today"), "{status}");
+        }
+        None => assert!(status.starts_with("No free 30m left today"), "{status}"),
+    }
+}
+
+#[test]
+fn dragging_on_a_timeline_books_the_selected_task() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut t = TestApp::new();
+    t.add("review on:tomorrow").keys("4");
+    // Tomorrow is in this week unless today is Sunday; then next week's.
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    if week_start(tomorrow, 0) != week_start(t.app.today, 0) {
+        t.keys("]");
+    }
+    // On tomorrow's column, its task.
+    t.app.week_day = (tomorrow - week_start(tomorrow, 0)).num_days() as usize;
+    t.app.selected = 1;
+    assert_eq!(t.app.selected_task().unwrap().title, "review");
+    // The size `mouse` draws at, so the rows are where it clicks.
+    t.screen_at(120, 30);
+    let (area, rows) = {
+        let hits = t.app.hits.borrow();
+        let (area, _, rows) = hits
+            .timelines
+            .iter()
+            .find(|(_, day, _)| *day == tomorrow)
+            .expect("tomorrow's timeline")
+            .clone();
+        (area, rows)
+    };
+    let line = |minute: i64| {
+        let at = rows
+            .iter()
+            .position(|r| r.is_some_and(|(a, _)| a == minute))
+            .unwrap();
+        area.y + at as u16
+    };
+    let x = area.x + 3;
+    mouse(
+        &mut t,
+        MouseEventKind::Down(MouseButton::Left),
+        x,
+        line(9 * 60),
+    );
+    mouse(
+        &mut t,
+        MouseEventKind::Drag(MouseButton::Left),
+        x,
+        line(10 * 60),
+    );
+    mouse(
+        &mut t,
+        MouseEventKind::Up(MouseButton::Left),
+        x,
+        line(10 * 60),
+    );
+    let id = t.app.tasks[0].id;
+    let timed = t
+        .app
+        .bookings_of(id)
+        .filter(|b| b.start.is_some())
+        .map(|b| (b.day, b.minutes))
+        .collect::<Vec<_>>();
+    assert_eq!(timed, [(tomorrow, 120)]);
 }

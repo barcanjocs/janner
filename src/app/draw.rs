@@ -209,6 +209,7 @@ impl App {
                 }
             }
             Some(Overlay::Projects(picker)) => self.draw_project_picker(frame, body, picker),
+            Some(Overlay::Book(booker)) => self.draw_booker(frame, body, booker),
             None => {}
         }
     }
@@ -421,18 +422,18 @@ impl App {
                     Constraint::Length(TIMELINE_WIDTH),
                 ])
                 .areas(area);
-                let timeline = self.timeline(
-                    self.today,
-                    usize::from(side.width),
-                    usize::from(side.height),
-                );
-                frame.render_widget(Paragraph::new(timeline), side);
+                self.draw_timeline(frame, self.today, side);
                 self.hits.borrow_mut().list = tasks;
                 return frame.render_widget(Paragraph::new(lines), tasks);
             }
-            lines.push(Line::default());
-            let below = usize::from(area.height).saturating_sub(lines.len());
-            lines.extend(self.timeline(self.today, usize::from(area.width), below));
+            let [tasks, _, below] = Layout::vertical([
+                Constraint::Length(lines.len() as u16),
+                Constraint::Length(1),
+                Constraint::Fill(1),
+            ])
+            .areas(area);
+            self.draw_timeline(frame, self.today, below);
+            return frame.render_widget(Paragraph::new(lines), tasks);
         }
         if self.tasks.is_empty() {
             lines.push(Line::from(Span::styled(
@@ -1081,8 +1082,7 @@ impl App {
             let [area, foot] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(foot)]).areas(*area);
             let area = &area;
-            let lines = self.timeline(date, width, usize::from(foot.height));
-            frame.render_widget(Paragraph::new(lines), foot);
+            self.draw_timeline(frame, date, foot);
             let height = usize::from(area.height).max(1);
             let selected = (day == self.week_day).then_some(self.selected);
             let first = selected.map_or(0, |s| s.saturating_sub(height - 1));
@@ -1208,12 +1208,22 @@ impl App {
     /// filled where it's booked, the task's name where a booking starts;
     /// on today, now marked on its row (`▶`). Untimed bookings last, as a
     /// total. At most `height` lines, `width` wide.
+    /// Drawn at `area`, recorded for the mouse, which drags out bookings
+    /// on it.
+    fn draw_timeline(&self, frame: &mut Frame, day: chrono::NaiveDate, area: Rect) {
+        let (lines, rows) = self.timeline(day, usize::from(area.width), usize::from(area.height));
+        self.hits.borrow_mut().timelines.push((area, day, rows));
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+
+    /// The lines, and the time each stands for (none for the heading and
+    /// the untimed line).
     pub(super) fn timeline(
         &self,
         day: chrono::NaiveDate,
         width: usize,
         height: usize,
-    ) -> Vec<Line<'_>> {
+    ) -> (Vec<Line<'_>>, super::mouse::TimelineRows) {
         let bookings = self.day_bookings(day);
         let total: i64 = bookings.iter().map(|b| b.minutes).sum();
         let untimed: i64 = bookings
@@ -1240,6 +1250,12 @@ impl App {
             )],
         };
         let mut lines = vec![Line::from(heading)];
+        let mut times = vec![None];
+        // A slot being dragged out with the mouse, shaded as it goes.
+        let dragged = self
+            .booking_drag
+            .filter(|(on, ..)| *on == day)
+            .map(|(_, from, to)| (from, to));
         let start = i64::from(self.settings.day_start) * 60;
         let end = i64::from(self.settings.day_end) * 60;
         // The heading and the untimed line take a row each.
@@ -1272,7 +1288,12 @@ impl App {
                 Span::styled(if here { "▶" } else { " " }, theme::TITLE),
             ];
             let taken = spans.iter().find(|&&(a, b, _)| a < next && b > row);
+            let drag = dragged.is_some_and(|(from, to)| from < next && to > row);
             match taken {
+                _ if drag => spans_out.push(Span::styled(
+                    "▒".repeat(width.saturating_sub(3)),
+                    theme::NOTICE,
+                )),
                 Some(&(a, _, title)) => {
                     spans_out.push(Span::styled("█", theme::NOTICE));
                     // The name on the row it starts in (or the first one
@@ -1288,6 +1309,7 @@ impl App {
                 None => spans_out.push(Span::styled("·", theme::BORDER)),
             }
             lines.push(Line::from(spans_out));
+            times.push(Some((row, next)));
             row = next;
         }
         if untimed > 0 {
@@ -1295,8 +1317,9 @@ impl App {
                 format!("+{} untimed", quick_add::format_estimate(untimed)),
                 theme::DETAIL,
             )));
+            times.push(None);
         }
-        lines
+        (lines, times)
     }
 
     /// A week column's line: the day (today's in the accent), or a task
@@ -1380,6 +1403,9 @@ impl App {
                         Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
                     },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
+                    (None, Some(Overlay::Book(_)), _) => {
+                        "Enter books it · Esc cancels · drag on its rows with the mouse"
+                    }
                     (None, Some(Overlay::Projects(_)), _) => {
                         "↑↓ pick · Enter moves it · type a new name for a new project · Esc closes"
                     }
@@ -1400,7 +1426,7 @@ impl App {
                     }
                     (None, None, Pane::List) => match self.selected_row() {
                         Some(Row::Task(_)) => {
-                            "w work · a add · e edit · n note · x done · d delete · u undo · ? help"
+                            "w work · o book · a add · e edit · n note · x done · d delete · ? help"
                         }
                         _ => "W work on something new · a add · u undo · / commands · ? help",
                     },

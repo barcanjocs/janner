@@ -464,6 +464,16 @@ impl Db {
         Ok(change)
     }
 
+    /// Adds one booking to task `id`, leaving its others as they are.
+    pub fn add_booking(&mut self, id: i64, slot: Slot) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        task(&tx, id)?;
+        change.created_bookings.push(insert_booking(&tx, id, slot)?);
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// `t` and `T`: books task `id` on `day` (no time, the default length)
     /// unless it's booked that day already; then takes that day's
     /// bookings off. Returns whether it's booked now.
