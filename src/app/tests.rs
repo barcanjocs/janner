@@ -1758,6 +1758,9 @@ fn dragging_on_a_timeline_books_the_selected_task() {
         x,
         line(10 * 60),
     );
+    // What goes in it? The selected task is first.
+    assert!(matches!(t.app.overlay, Some(Overlay::Slot(_))));
+    t.key(KeyCode::Enter);
     let id = t.app.tasks[0].id;
     let timed = t
         .app
@@ -2026,4 +2029,81 @@ fn the_timeline_is_centred_under_the_tasks() {
     let right = list.right() - area.right();
     assert!(left.abs_diff(right) <= 1, "{left} {right}");
     assert_eq!(area.width, 72);
+}
+
+#[test]
+fn a_dragged_slot_takes_a_task_or_makes_one() {
+    let mut t = TestApp::new();
+    let tomorrow = t.app.today + chrono::Days::new(1);
+    t.add("review p:work").add("write");
+    // As a drag ending would open it.
+    t.app.open_slot_picker(tomorrow, 14 * 60, 90);
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("tomorrow 14:00–15:30"), "{screen}");
+    assert!(screen.contains("What goes in these 1h30?"), "{screen}");
+    // Typing finds a task.
+    t.keys("rev").key(KeyCode::Enter);
+    assert_eq!(
+        t.status(),
+        "Booked review for tomorrow 14:00–15:30. u undoes."
+    );
+    // Or names a new one, quick add's way.
+    t.app.open_slot_picker(tomorrow, 16 * 60, 30);
+    t.keys("call mum p:home").key(KeyCode::Enter);
+    assert_eq!(
+        t.status(),
+        "Added call mum, booked tomorrow 16:00–16:30. u undoes."
+    );
+    let mum = t.app.tasks.iter().find(|t| t.title == "call mum").unwrap();
+    assert!(
+        t.app
+            .project(mum.project_id)
+            .is_some_and(|p| p.name == "home")
+    );
+    let booked = t
+        .app
+        .bookings_of(mum.id)
+        .map(|b| b.slot())
+        .collect::<Vec<_>>();
+    assert_eq!(booked.len(), 1);
+    assert_eq!((booked[0].day, booked[0].minutes), (tomorrow, 30));
+    // Esc puts nothing there.
+    t.app.open_slot_picker(tomorrow, 18 * 60, 30);
+    t.key(KeyCode::Esc);
+    assert!(t.app.overlay.is_none());
+}
+
+#[test]
+fn the_calendars_have_no_details_and_the_week_its_timelines() {
+    let mut t = TestApp::new();
+    t.add("review on:today 9:00 1h");
+    t.keys("6");
+    let screen = t.screen_at(160, 40);
+    assert!(!screen.contains("Details"), "{screen}");
+    // Tab can't go to them.
+    t.key(KeyCode::Tab).key(KeyCode::Tab);
+    assert_ne!(t.app.focus, Pane::Details);
+    // Each day: its heading, its tasks, then its hours.
+    assert!(screen.contains("09 █"), "{screen}");
+    t.keys("7");
+    assert!(!t.screen_at(160, 40).contains("Details"));
+}
+
+#[test]
+fn the_weeks_hours_line_up() {
+    let mut t = TestApp::new();
+    let monday = week_start(t.app.today, 0);
+    for i in 0..4 {
+        t.add(&format!("busy {i} on:{monday}"));
+    }
+    t.keys("6");
+    t.screen_at(160, 40);
+    let hits = t.app.hits.borrow();
+    let tops = hits
+        .timelines
+        .iter()
+        .map(|(area, ..)| area.y)
+        .collect::<Vec<_>>();
+    assert_eq!(tops.len(), 7);
+    assert!(tops.iter().all(|&y| y == tops[0]), "{tops:?}");
 }

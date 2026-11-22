@@ -110,8 +110,10 @@ as it needs, and shows on each day it's booked, and on its due day.
   it there and drag to set its end.
 - `O` books it at the soonest free time today, as long as `o` would, in
   one key.
-- Dragging across a timeline (Today's, or a day's in the Week) books the
-  selected task for the rows dragged over.
+- Dragging across a timeline (Today's, Tomorrow's, or a day's in the
+  Week) marks out a slot and asks what goes in it: an open task (the
+  selected one first; type to find another) or a new one, typed as quick
+  add takes it (`call mum p:home`), made in that slot.
 - `t` books the selected task for today, `T` for tomorrow (no time, the
   default length); the same key again takes that day's booking off.
 - In the details, the *on* field lists its bookings from today on,

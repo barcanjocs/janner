@@ -125,12 +125,9 @@ impl App {
         Some((*day, from, to))
     }
 
-    /// A press on a timeline: a slot for the selected task starts there.
+    /// A press on a timeline: a slot starts there.
     fn start_booking_drag(&mut self, day: NaiveDate, from: i64, to: i64) {
-        match self.selected_task() {
-            Some(_) => self.booking_drag = Some((day, from, to)),
-            None => self.notice("Select a task, then drag on the timeline to book it."),
-        }
+        self.booking_drag = Some((day, from, to));
     }
 
     /// Dragging on: the slot runs to the row under the pointer, on the
@@ -146,14 +143,11 @@ impl App {
         }
     }
 
-    /// Let go: the selected task is booked for the rows dragged across.
+    /// Let go: the slot dragged across, and the picker for what goes in
+    /// it.
     fn finish_booking_drag(&mut self) {
-        let Some((day, from, to)) = self.booking_drag.take() else {
-            return;
-        };
-        if let Some(task) = self.selected_task() {
-            let id = task.id;
-            self.book(id, day, from, to - from);
+        if let Some((day, from, to)) = self.booking_drag.take() {
+            self.open_slot_picker(day, from, to - from);
         }
     }
 

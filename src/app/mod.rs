@@ -36,6 +36,7 @@ mod modal;
 mod mouse;
 mod palette;
 mod picker;
+mod slotpick;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -207,6 +208,8 @@ enum Overlay {
     Projects(picker::ProjectPicker),
     /// The booking picker (`o`).
     Book(booker::Booker),
+    /// What goes in a slot dragged out on a timeline.
+    Slot(slotpick::SlotPicker),
 }
 
 enum Message {
@@ -371,6 +374,10 @@ impl App {
             }
             Some(Overlay::Book(_)) => {
                 self.booker_key(key.code);
+                false
+            }
+            Some(Overlay::Slot(_)) => {
+                self.slot_picker_key(key.code);
                 false
             }
             None if self.focus_shown() => self.focus_key(key.code),

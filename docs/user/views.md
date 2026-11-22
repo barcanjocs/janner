@@ -136,9 +136,11 @@ accent. It opens on this week, on the selected task's day (or today's).
 - `a` adds a task for the selected day.
 
 Unlike Today, a task stays on its days in the week after they pass; past
-its due date, its mark turns red. Under each day, the same timeline as
-Today's, an hour a row: the working day (08:00 to 20:00 unless
-`settings.conf` says) filled where it's booked, with its total.
+its due date, its mark turns red. Each day is a column: the day at the
+top with what's booked on it, its tasks under that, and the rest of the
+column its timeline (08:00 to 20:00 unless `settings.conf` says), filled
+where it's booked; the hours line up across the week. The details pane
+is off in the Week and the Month, to give the days the width.
 
 ## Month
 

@@ -100,10 +100,11 @@ pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
 /// The panes side by side: the sidebar, the list, and (on a wide enough
 /// screen) the details, the sides as wide as the settings say (in
 /// percent), the list the rest.
-fn panes(body: Rect, settings: &Settings) -> (Rect, Rect, Option<Rect>) {
+/// The calendars (`calendar`) have no details: they want the width.
+fn panes(body: Rect, settings: &Settings, calendar: bool) -> (Rect, Rect, Option<Rect>) {
     let share = |percent: u16| (u32::from(body.width) * u32::from(percent) / 100) as u16;
     let sidebar = share(settings.sidebar_percent).max(14);
-    let details = match body.width >= DETAILS_MIN_WIDTH {
+    let details = match body.width >= DETAILS_MIN_WIDTH && !calendar {
         true => share(settings.details_percent).max(24),
         false => 0,
     };
@@ -161,7 +162,7 @@ impl App {
             ..Hits::default()
         };
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
-        let (sidebar, list, details) = panes(body, &self.settings);
+        let (sidebar, list, details) = panes(body, &self.settings, self.view.is_grid());
         {
             let mut hits = self.hits.borrow_mut();
             hits.body = body;
@@ -237,6 +238,7 @@ impl App {
             }
             Some(Overlay::Projects(picker)) => self.draw_project_picker(frame, body, picker),
             Some(Overlay::Book(booker)) => self.draw_booker(frame, body, booker),
+            Some(Overlay::Slot(picker)) => self.draw_slot_picker(frame, body, picker),
             None => {}
         }
     }
@@ -474,7 +476,7 @@ impl App {
                 width,
                 ..below
             };
-            self.draw_timeline(frame, day, below, lanes);
+            self.draw_timeline(frame, day, below, lanes, true);
             self.hits.borrow_mut().list = area;
         }
         // A blank line before each heading but the first, so the groups
@@ -1211,29 +1213,72 @@ impl App {
     }
 
     /// A column a day (the title says which week).
+    /// The week, a column a day: the day at the top with its booked
+    /// total, its tasks under it (a third of the column at most,
+    /// scrolled to the selection), and the rest its timeline, where
+    /// dragging books a slot.
     fn draw_week(&self, frame: &mut Frame, area: Rect) {
         let areas = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(area);
         let style = selected_style(self.focus == Pane::List);
         let monday = week_start(self.today, self.week_offset);
+        // Every day gives its tasks the same room, the busiest's (a third
+        // of the column at most), so the hours line up across the week.
+        let busiest = self
+            .columns
+            .iter()
+            .map(|c| c.len().saturating_sub(1))
+            .max()
+            .unwrap_or(0);
+        let room = (busiest as u16).min(area.height / 3).max(1);
         for (day, (column, area)) in self.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
-            let width = usize::from(area.width.saturating_sub(1));
-            // The day's booked time under its tasks, as a timeline (free
-            // days too, so the week reads across): half the column at most.
+            let area = Rect {
+                width: area.width.saturating_sub(1),
+                ..*area
+            };
+            let width = usize::from(area.width);
             let date = monday + chrono::Days::new(day as u64);
-            let hours = (self.settings.day_end - self.settings.day_start) as u16;
-            let foot = (hours + 2).min(area.height / 2);
-            let [area, foot] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(foot)]).areas(*area);
-            let area = &area;
-            self.draw_timeline(frame, date, foot, false);
-            let height = usize::from(area.height).max(1);
             let selected = (day == self.week_day).then_some(self.selected);
-            let first = selected.map_or(0, |s| s.saturating_sub(height - 1));
+            let [head, list, _, timeline] = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Length(room),
+                Constraint::Length(1),
+                Constraint::Fill(1),
+            ])
+            .areas(area);
+
+            // The day, and what's booked on it.
+            let mut heading = self.week_line(column[0], width);
+            let booked: i64 = self.day_bookings(date).iter().map(|b| b.minutes).sum();
+            let used = heading
+                .spans
+                .iter()
+                .map(|s| s.content.chars().count())
+                .sum::<usize>();
+            if booked > 0 {
+                let total = quick_add::format_estimate(booked);
+                if used + total.len() < width {
+                    heading
+                        .spans
+                        .push(Span::raw(" ".repeat(width - used - total.len())));
+                    heading.spans.push(Span::styled(total, theme::DETAIL));
+                }
+            }
+            if selected == Some(0) {
+                heading = heading.style(style);
+            }
+            frame.render_widget(Paragraph::new(heading), head);
+
+            // Its tasks, scrolled to keep the selected one in view.
+            let height = usize::from(list.height).max(1);
+            let first = match selected {
+                Some(s) if s > 0 => (s - 1).saturating_sub(height - 1),
+                _ => 0,
+            };
             let lines = column
                 .iter()
                 .enumerate()
-                .skip(first)
+                .skip(1 + first)
                 .take(height)
                 .map(|(i, row)| {
                     let line = self.week_line(*row, width);
@@ -1243,9 +1288,18 @@ impl App {
                     }
                 })
                 .collect::<Vec<_>>();
-            let rows = (first..column.len()).map(Some).collect();
-            self.hits.borrow_mut().week.push((*area, rows));
-            frame.render_widget(Paragraph::new(lines), *area);
+            frame.render_widget(Paragraph::new(lines), list);
+            let mut rows = vec![Some(0)];
+            rows.extend((1 + first..column.len()).take(height).map(Some));
+            let picked = Rect {
+                height: head.height + list.height,
+                ..head
+            };
+            self.hits.borrow_mut().week.push((picked, rows));
+
+            // The rest: its timeline, no heading of its own (the day's is
+            // it).
+            self.draw_timeline(frame, date, timeline, false, false);
         }
     }
 
@@ -1354,13 +1408,25 @@ impl App {
     /// total. At most `height` lines, `width` wide.
     /// Drawn at `area`, recorded for the mouse, which drags out bookings
     /// on it.
-    fn draw_timeline(&self, frame: &mut Frame, day: chrono::NaiveDate, area: Rect, worked: bool) {
-        let (lines, rows) = self.timeline(
+    fn draw_timeline(
+        &self,
+        frame: &mut Frame,
+        day: chrono::NaiveDate,
+        area: Rect,
+        worked: bool,
+        heading: bool,
+    ) {
+        let (mut lines, mut rows) = self.timeline(
             day,
             usize::from(area.width),
-            usize::from(area.height),
+            usize::from(area.height) + usize::from(!heading),
             worked,
         );
+        // Without its heading (the week's day heads it instead).
+        if !heading && !lines.is_empty() {
+            lines.remove(0);
+            rows.remove(0);
+        }
         self.hits.borrow_mut().timelines.push((area, day, rows));
         frame.render_widget(Paragraph::new(lines), area);
     }
@@ -1748,6 +1814,9 @@ impl App {
                         Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
                     },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
+                    (None, Some(Overlay::Slot(_)), _) => {
+                        "↑↓ pick · type to find a task or name a new one · Enter puts it there · Esc"
+                    }
                     (None, Some(Overlay::Book(_)), _) => {
                         "Enter books it · Esc cancels · drag on its rows with the mouse"
                     }
@@ -1817,7 +1886,10 @@ impl App {
             let (x, y) = input.cursor_in(input_area);
             return Some(Position::new(x, y));
         }
-        if let Some((x, y)) = self.project_picker_cursor(body) {
+        if let Some((x, y)) = self
+            .project_picker_cursor(body)
+            .or_else(|| self.slot_picker_cursor(body))
+        {
             return Some(Position::new(x, y));
         }
         let input = self.input.as_ref()?;
