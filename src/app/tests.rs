@@ -2013,3 +2013,17 @@ fn today_scrolls_its_tasks_above_the_timeline() {
     assert!(!screen.contains("task 00"), "{screen}");
     assert!(review.unwrap() < timeline.unwrap(), "{screen}");
 }
+
+#[test]
+fn the_timeline_is_centred_under_the_tasks() {
+    let mut t = TestApp::on_today();
+    t.add("review on:today 9:00 1h");
+    t.screen_at(200, 40);
+    let hits = t.app.hits.borrow();
+    let (area, ..) = &hits.timelines[0];
+    let list = hits.list;
+    let left = area.x - list.x;
+    let right = list.right() - area.right();
+    assert!(left.abs_diff(right) <= 1, "{left} {right}");
+    assert_eq!(area.width, 72);
+}

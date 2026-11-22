@@ -95,7 +95,7 @@ Today, and how it's going:
   interruptions · focus 3.8`.
 - Today's tasks, booked or due today, those with a time first, in order,
   each with its slot (`14:00–16:00`).
-- Under them, the day as a timeline across the pane, top to bottom, a
+- Under them, centred, the day as a timeline, top to bottom, a
   row per half hour of the working day (an hour when there's less room),
   now marked `▶`, in two lanes: **Booked** (filled where it's booked, the task's name where
   each booking starts) and **Worked** (what you worked on, when: work on

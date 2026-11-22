@@ -80,6 +80,11 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
 /// How tall the input box's text gets before it scrolls.
 const INPUT_MAX_ROWS: u16 = 6;
 
+/// How wide Today's timeline (two lanes) and Tomorrow's are, centred
+/// under their tasks.
+const TIMELINE_LANES_WIDTH: u16 = 72;
+const TIMELINE_WIDTH: u16 = 40;
+
 /// A stretch of the worked lane (see `App::worked_spans`).
 struct WorkedSpan {
     from: i64,
@@ -457,7 +462,19 @@ impl App {
             None => (area, None),
         };
         if let Some((day, below)) = timeline {
-            self.draw_timeline(frame, day, below, self.view == View::Today);
+            // Centred, as wide as it reads well: two lanes in Today.
+            let lanes = self.view == View::Today;
+            let width = match lanes {
+                true => TIMELINE_LANES_WIDTH,
+                false => TIMELINE_WIDTH,
+            }
+            .min(below.width);
+            let below = Rect {
+                x: below.x + (below.width - width) / 2,
+                width,
+                ..below
+            };
+            self.draw_timeline(frame, day, below, lanes);
             self.hits.borrow_mut().list = area;
         }
         // A blank line before each heading but the first, so the groups
