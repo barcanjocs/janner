@@ -1,0 +1,183 @@
+//! Settings kept between runs, in `settings.conf` in the data dir (see
+//! files.rs): for now how wide the sidebar and the details are.
+//!
+//! Jiary's format: `key=value` lines. Unknown keys and bad values are
+//! ignored, so an old or hand-edited file never stops Janner starting.
+
+use std::io;
+use std::path::Path;
+
+/// The sidebar's share of the width, in percent, and its limits.
+pub const SIDEBAR_DEFAULT: u16 = 20;
+pub const SIDEBAR_RANGE: (u16, u16) = (10, 40);
+/// The details' share, and theirs.
+pub const DETAILS_DEFAULT: u16 = 30;
+pub const DETAILS_RANGE: (u16, u16) = (15, 50);
+/// What the list keeps at least; when the two sides would take more, the
+/// one that didn't move gives way.
+pub const LIST_MIN: u16 = 30;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub sidebar_percent: u16,
+    pub details_percent: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            sidebar_percent: SIDEBAR_DEFAULT,
+            details_percent: DETAILS_DEFAULT,
+        }
+    }
+}
+
+/// Which divider moved: the sidebar's (on its right) or the details'
+/// (on their left).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Divider {
+    Sidebar,
+    Details,
+}
+
+impl Settings {
+    pub fn parse(text: &str) -> Self {
+        let mut settings = Self::default();
+        let percent = |value: &str, (low, high): (u16, u16)| {
+            value
+                .parse::<u16>()
+                .ok()
+                .filter(|p| (low..=high).contains(p))
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "sidebar_width" => {
+                    if let Some(p) = percent(value, SIDEBAR_RANGE) {
+                        settings.sidebar_percent = p;
+                    }
+                }
+                "details_width" => {
+                    if let Some(p) = percent(value, DETAILS_RANGE) {
+                        settings.details_percent = p;
+                    }
+                }
+                _ => {}
+            }
+        }
+        settings.fit(Divider::Sidebar);
+        settings
+    }
+
+    pub fn to_file_contents(self) -> String {
+        format!(
+            "# janner settings; written automatically\n\
+             # pane widths, in percent of the screen\n\
+             sidebar_width={}\n\
+             details_width={}\n",
+            self.sidebar_percent, self.details_percent,
+        )
+    }
+
+    /// Sets `divider`'s pane to `percent`, within its limits; see `fit`.
+    pub fn set_width(&mut self, divider: Divider, percent: i32) {
+        let clamp = |(low, high): (u16, u16)| percent.clamp(i32::from(low), i32::from(high)) as u16;
+        match divider {
+            Divider::Sidebar => self.sidebar_percent = clamp(SIDEBAR_RANGE),
+            Divider::Details => self.details_percent = clamp(DETAILS_RANGE),
+        }
+        self.fit(divider);
+    }
+
+    /// Keeps the list its `LIST_MIN`: the side that didn't move gives way
+    /// first, then the one that did.
+    fn fit(&mut self, moved: Divider) {
+        let room = 100 - LIST_MIN;
+        let over = (self.sidebar_percent + self.details_percent).saturating_sub(room);
+        if over == 0 {
+            return;
+        }
+        let (other, mine) = match moved {
+            Divider::Sidebar => (&mut self.details_percent, &mut self.sidebar_percent),
+            Divider::Details => (&mut self.sidebar_percent, &mut self.details_percent),
+        };
+        let low = match moved {
+            Divider::Sidebar => DETAILS_RANGE.0,
+            Divider::Details => SIDEBAR_RANGE.0,
+        };
+        let give = over.min(other.saturating_sub(low));
+        *other -= give;
+        *mine -= over - give;
+    }
+
+    /// Reads the settings file; a missing file means defaults.
+    pub fn load(path: &Path) -> io::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(Self::parse(&text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Writes the settings file via a temp file and rename, so it's never
+    /// half written.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, self.to_file_contents())?;
+        std::fs::rename(&tmp, path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_round_trips_and_tolerates_junk() {
+        let changed = Settings {
+            sidebar_percent: 15,
+            details_percent: 40,
+        };
+        assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
+        let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";
+        assert_eq!(Settings::parse(junk), Settings::default());
+    }
+
+    #[test]
+    fn widths_stay_in_range_and_leave_the_list_room() {
+        let mut settings = Settings::default();
+        settings.set_width(Divider::Sidebar, 5);
+        assert_eq!(settings.sidebar_percent, 10);
+        settings.set_width(Divider::Details, 50);
+        settings.set_width(Divider::Sidebar, 40);
+        // 40 + 50 would leave the list 10: the details give way.
+        assert_eq!(
+            (settings.sidebar_percent, settings.details_percent),
+            (40, 30)
+        );
+        settings.set_width(Divider::Details, 50);
+        assert_eq!(
+            (settings.sidebar_percent, settings.details_percent),
+            (20, 50)
+        );
+    }
+
+    #[test]
+    fn a_missing_file_is_defaults_and_save_load_round_trips() {
+        let dir = std::env::temp_dir().join(format!("janner-settings-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.conf");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(Settings::load(&path).unwrap(), Settings::default());
+        let wide = Settings {
+            sidebar_percent: 25,
+            ..Settings::default()
+        };
+        wide.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), wide);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

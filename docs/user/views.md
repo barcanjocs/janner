@@ -39,6 +39,15 @@ too.
 - The wheel moves through the sidebar or the list it's over, and scrolls
   the details.
 - A click on the strip at the top opens the focus view while you work.
+- Dragging a border between two panes resizes them.
+
+### Pane widths
+
+`<` and `>` move the border to the right of the focused pane (from the
+details, the one on their left) a step left or right; dragging a border
+does it with the mouse. The list always keeps at least 30% of the width.
+Janner remembers the widths in `settings.conf` (see [Your
+data](data.md)).
 
 The mouse does nothing while a box, the palette or the focus view is
 open. While Janner has the mouse, selecting text in the terminal needs a

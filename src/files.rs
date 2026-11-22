@@ -2,7 +2,8 @@
 //! DEVELOPMENT.md, *Syncing between machines*):
 //!
 //! - `janner.db`: synced, as an SQL dump.
-//! - `settings.conf` and `last_seen`: synced (once Janner has them).
+//! - `settings.conf`: synced; the pane widths (see settings.rs).
+//! - `last_seen`: synced, once Janner has it.
 //! - `secrets.conf`: not synced; calendar URLs and, later, OAuth tokens,
 //!   so each machine is set up once.
 //! - `cache/`: not synced; each machine fetches its own calendars.
@@ -14,6 +15,7 @@ use std::path::PathBuf;
 
 pub const DB: &str = "janner.db";
 pub const LOCK: &str = "janner.lock";
+pub const SETTINGS: &str = "settings.conf";
 
 /// The data dir, or `None` when the system has no place for app data.
 pub fn data_dir() -> Option<PathBuf> {

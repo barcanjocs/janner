@@ -19,6 +19,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
 use crate::quick_add;
 use crate::session::{Detour, FOCUS, Session};
+use crate::settings::{Divider, Settings};
 use crate::task::{Note, Project, Status, Task};
 
 use details::{Field, Item};
@@ -54,6 +55,12 @@ pub struct App {
     focus_view: bool,
     /// Where the last frame put things, for the mouse.
     hits: RefCell<mouse::Hits>,
+    /// What's kept between runs (the pane widths), and where; none in
+    /// tests, which keep theirs in memory.
+    settings: Settings,
+    settings_path: Option<std::path::PathBuf>,
+    /// The divider being dragged with the mouse.
+    dragging: Option<Divider>,
     /// The last click, to tell a double click.
     last_click: Option<(Instant, mouse::Target)>,
     /// The details pane's selected item, an index into the task's
@@ -209,6 +216,9 @@ impl App {
             focus: Pane::List,
             focus_view: false,
             hits: RefCell::default(),
+            settings: Settings::default(),
+            settings_path: None,
+            dragging: None,
             last_click: None,
             detail_item: 0,
             detail_scroll: Cell::new(0),
@@ -234,6 +244,46 @@ impl App {
         };
         app.reload();
         app
+    }
+
+    /// Reads the settings from `path`, and saves them there when they
+    /// change. A file that can't be read leaves the defaults, and says so.
+    pub fn use_settings(&mut self, path: std::path::PathBuf) {
+        match Settings::load(&path) {
+            Ok(settings) => self.settings = settings,
+            Err(e) => self.error(format!("Couldn't read {}: {e}", path.display())),
+        }
+        self.settings_path = Some(path);
+    }
+
+    /// Moves `divider`'s pane to `percent` of the width, and keeps it.
+    fn set_width(&mut self, divider: Divider, percent: i32) {
+        let before = self.settings;
+        self.settings.set_width(divider, percent);
+        if self.settings != before
+            && let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            self.error(format!("Couldn't save the settings: {e}"));
+        }
+    }
+
+    /// `<` and `>`: the divider to the right of the focused pane (the
+    /// details': on their left) a step left or right.
+    fn nudge_divider(&mut self, right: bool) {
+        const STEP: i32 = 2;
+        let step = if right { STEP } else { -STEP };
+        match self.focus {
+            Pane::Sidebar => {
+                let width = i32::from(self.settings.sidebar_percent);
+                self.set_width(Divider::Sidebar, width + step);
+            }
+            // Moving it right narrows the details.
+            Pane::List | Pane::Details => {
+                let width = i32::from(self.settings.details_percent);
+                self.set_width(Divider::Details, width - step);
+            }
+        }
     }
 
     /// Handles one key; returns true when the app should quit.
@@ -353,6 +403,8 @@ impl App {
             }
             KeyCode::Char('W') => self.open_work(),
             KeyCode::Char('f') => self.open_focus(),
+            KeyCode::Char('<') => self.nudge_divider(false),
+            KeyCode::Char('>') => self.nudge_divider(true),
             KeyCode::Char('s') => self.stop(),
             KeyCode::Char('i') => self.detour(Detour::Interruption),
             KeyCode::Char('b') => self.detour(Detour::Break),

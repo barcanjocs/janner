@@ -38,9 +38,13 @@ truth for state — this file plus `git log` is all that is needed to resume.
   2026-11-22), wrapped to up to 6 rows, its hints and errors at its
   foot; the frame sets the cursor, which stopped it flickering.
 - Not yet: a note is one line as it's typed (wrapped in the box and the
-  details); a multi-line editor could come later. The pane widths
-  are fixed (foldly's `<` `>` and dragging would carry over, with
-  `settings.conf`).
+  details); a multi-line editor could come later.
+- Settings (asked for 2026-11-22, `src/settings.rs`): `settings.conf`
+  in the data dir, Jiary's `key=value` format, junk ignored, written via
+  a temp file. For now the sidebar and details widths in percent
+  (10–40, 15–50; the list keeps 30%), set with `<` `>` or by dragging a
+  border, saved as they change. In percent so they carry across screens
+  when the file is synced.
 - The mouse (asked for 2026-11-22, `app/mouse.rs`): `draw` records in
   `App::hits` what's on each line of each pane, scrolling included, and
   clicks and the wheel act on that. Click selects and focuses, a double

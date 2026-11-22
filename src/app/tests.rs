@@ -1269,3 +1269,69 @@ fn clicking_the_strip_opens_the_focus_view() {
     click(&mut t, 3, 0, Instant::now());
     assert!(t.app.focus_view);
 }
+
+fn mouse(t: &mut TestApp, kind: crossterm::event::MouseEventKind, x: u16, y: u16) {
+    t.screen_at(120, 30);
+    let event = crossterm::event::MouseEvent {
+        kind,
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    };
+    t.app.handle_mouse(event, Instant::now());
+}
+
+#[test]
+fn the_angle_brackets_move_the_focused_panes_divider() {
+    let mut t = TestApp::new();
+    let widths = |t: &TestApp| {
+        (
+            t.app.settings.sidebar_percent,
+            t.app.settings.details_percent,
+        )
+    };
+    assert_eq!(widths(&t), (20, 30));
+    // From the list: its right divider, so > narrows the details.
+    t.keys(">");
+    assert_eq!(widths(&t), (20, 28));
+    t.keys("<<");
+    assert_eq!(widths(&t), (20, 32));
+    // From the sidebar: its own.
+    t.key(KeyCode::BackTab).keys(">");
+    assert_eq!(widths(&t), (22, 32));
+    // Within limits.
+    for _ in 0..30 {
+        t.keys("<");
+    }
+    assert_eq!(widths(&t).0, 10);
+}
+
+#[test]
+fn dragging_a_border_resizes_and_is_remembered() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let dir = std::env::temp_dir().join(format!("janner-settings-app-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.conf");
+    let _ = std::fs::remove_file(&path);
+    let mut t = TestApp::new();
+    t.app.use_settings(path.clone());
+    // On 120 columns the sidebar is 24 wide: its border is column 23.
+    mouse(&mut t, MouseEventKind::Down(MouseButton::Left), 23, 5);
+    mouse(&mut t, MouseEventKind::Drag(MouseButton::Left), 35, 5);
+    mouse(&mut t, MouseEventKind::Up(MouseButton::Left), 35, 5);
+    assert_eq!(t.app.settings.sidebar_percent, 30);
+    // A drag without a border under it does nothing.
+    mouse(&mut t, MouseEventKind::Drag(MouseButton::Left), 50, 5);
+    assert_eq!(t.app.settings.sidebar_percent, 30);
+    // Kept for next time.
+    assert_eq!(
+        crate::settings::Settings::load(&path)
+            .unwrap()
+            .sidebar_percent,
+        30
+    );
+    let mut next = TestApp::new();
+    next.app.use_settings(path);
+    assert_eq!(next.app.settings.sidebar_percent, 30);
+    let _ = std::fs::remove_dir_all(&dir);
+}

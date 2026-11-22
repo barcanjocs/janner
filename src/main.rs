@@ -5,6 +5,7 @@ mod lock;
 mod quick_add;
 mod repeat;
 mod session;
+mod settings;
 mod task;
 mod theme;
 
@@ -89,6 +90,7 @@ fn main() {
     }));
 
     let mut app = app::App::new(db);
+    app.use_settings(dir.join(files::SETTINGS));
     let result = run(&mut terminal, &mut app);
     let _ = execute!(io::stdout(), DisableMouseCapture);
     let _ = terminal.show_cursor();

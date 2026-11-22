@@ -69,6 +69,7 @@ const RIGHT: &[Group] = &[
             ("←→  h l", "day (week)"),
             ("[  ]", "week before / after"),
             (".", "show closed and archived"),
+            ("<  >", "move the pane's border"),
         ],
     ),
     (

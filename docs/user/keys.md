@@ -53,6 +53,7 @@ the other task keys need the list.
 | `h` `l` or `←` `→` | Previous / next day (Week) |
 | `[` / `]` | Previous / next week (Week) |
 | `.` | Show or hide done and dropped tasks and archived projects |
+| `<` / `>` | Move the focused pane's border left / right (remembered) |
 | `/` | Command palette |
 | `?` | All keys |
 | `q` or `Ctrl+C` | Quit |

@@ -25,6 +25,7 @@ use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Place, Row, View, place, week_start};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
+use crate::settings::Settings;
 
 /// The frame: the strip with what's running, the panes and the status
 /// line. Shared by `draw` and `cursor_position`.
@@ -83,12 +84,13 @@ const INPUT_MAX_ROWS: u16 = 6;
 pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
 
 /// The panes side by side: the sidebar, the list, and (on a wide enough
-/// screen) the details. The sidebar takes a fifth and the details
-/// three tenths, within limits; the list the rest.
-fn panes(body: Rect) -> (Rect, Rect, Option<Rect>) {
-    let sidebar = (body.width / 5).clamp(18, 28);
+/// screen) the details, the sides as wide as the settings say (in
+/// percent), the list the rest.
+fn panes(body: Rect, settings: &Settings) -> (Rect, Rect, Option<Rect>) {
+    let share = |percent: u16| (u32::from(body.width) * u32::from(percent) / 100) as u16;
+    let sidebar = share(settings.sidebar_percent).max(14);
     let details = match body.width >= DETAILS_MIN_WIDTH {
-        true => (body.width * 3 / 10).clamp(30, 50),
+        true => share(settings.details_percent).max(24),
         false => 0,
     };
     let [sidebar, list, right] = Layout::horizontal([
@@ -133,7 +135,13 @@ impl App {
             ..Hits::default()
         };
         frame.render_widget(Paragraph::new(self.strip_line()), strip);
-        let (sidebar, list, details) = panes(body);
+        let (sidebar, list, details) = panes(body, &self.settings);
+        {
+            let mut hits = self.hits.borrow_mut();
+            hits.body = body;
+            hits.sidebar_pane = sidebar;
+            hits.details_pane = details;
+        }
         self.draw_sidebar(frame, sidebar);
         let block = pane_block(self.list_title(), self.focus == Pane::List);
         let inner = block.inner(list);

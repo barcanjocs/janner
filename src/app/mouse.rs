@@ -1,6 +1,7 @@
 //! The mouse, foldly's way: a click selects what's under it and focuses
-//! its pane, a double click opens it (as `Enter` or `e`), and the wheel
-//! moves through the sidebar and the list and scrolls the details.
+//! its pane, a double click opens it (as `Enter` or `e`), the wheel moves
+//! through the sidebar and the list and scrolls the details, and the
+//! borders between the panes drag to resize them (kept in the settings).
 //!
 //! `draw` records where everything landed in `hits`, so a click finds
 //! what's on screen where it fell, scrolled lists included.
@@ -9,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
+
+use crate::settings::Divider;
 
 use super::details::Item;
 use super::{App, Pane};
@@ -23,6 +26,10 @@ const WHEEL_LINES: usize = 3;
 #[derive(Default)]
 pub(super) struct Hits {
     pub(super) strip: Rect,
+    /// The panes, borders included, and the area they share.
+    pub(super) body: Rect,
+    pub(super) sidebar_pane: Rect,
+    pub(super) details_pane: Option<Rect>,
     pub(super) sidebar: Rect,
     /// The sidebar entry on each line of `sidebar`, top first.
     pub(super) sidebar_rows: Vec<Option<usize>>,
@@ -61,10 +68,49 @@ impl App {
         }
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.click(at, now),
+            MouseEventKind::Down(MouseButton::Left) => match self.divider_at(at) {
+                Some(divider) => self.dragging = Some(divider),
+                None => self.click(at, now),
+            },
+            MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
+            MouseEventKind::Up(MouseButton::Left) => self.dragging = None,
             MouseEventKind::ScrollDown => self.wheel(at, 1),
             MouseEventKind::ScrollUp => self.wheel(at, -1),
             _ => {}
+        }
+    }
+
+    /// The divider at `at`: either border where two panes meet.
+    fn divider_at(&self, at: Position) -> Option<Divider> {
+        let hits = self.hits.borrow();
+        if !hits.body.contains(at) {
+            return None;
+        }
+        let sidebar = hits.sidebar_pane.right();
+        if at.x + 1 == sidebar || at.x == sidebar {
+            return Some(Divider::Sidebar);
+        }
+        let details = hits.details_pane?.x;
+        (at.x + 1 == details || at.x == details).then_some(Divider::Details)
+    }
+
+    /// The dragged divider follows the pointer.
+    fn drag(&mut self, at: Position) {
+        let Some(divider) = self.dragging else {
+            return;
+        };
+        let body = self.hits.borrow().body;
+        if body.width == 0 {
+            return;
+        }
+        let percent = |columns: u16| i32::from(columns) * 100 / i32::from(body.width);
+        match divider {
+            Divider::Sidebar => {
+                self.set_width(divider, percent(at.x.saturating_sub(body.x) + 1));
+            }
+            Divider::Details => {
+                self.set_width(divider, percent(body.right().saturating_sub(at.x)));
+            }
         }
     }
 
