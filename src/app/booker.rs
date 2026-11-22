@@ -36,6 +36,10 @@ pub(super) struct Booker {
     pub(super) typed: String,
 }
 
+/// Where the picker's rows start on screen when it opens (minutes from
+/// midnight): the slot then scrolls into view only if it's lower down.
+const OPENS_AT: i64 = 7 * 60 + 30;
+
 /// The longest a slot starts out (the estimate may want more).
 const LONGEST_START: i64 = 120;
 const DAY_MINUTES: i64 = 24 * 60;
@@ -360,18 +364,26 @@ impl App {
         // The rows, a step each (so every j or k moves the slot a row):
         // the working day, stretched to the slot.
         let step = BOOKING_STEP;
-        let first = (i64::from(self.settings.day_start) * 60).min(start / step * step);
+        let first = (i64::from(self.settings.day_start) * 60)
+            .min(OPENS_AT)
+            .min(start / step * step);
         let last = (i64::from(self.settings.day_end) * 60).max(round_up(end, step));
         let rows = (first..last).step_by(step as usize).collect::<Vec<_>>();
         let room = usize::from(inner.height)
             .saturating_sub(lines.len() + 2)
             .max(1);
-        // Scrolled only as far as keeps the slot on screen; at first, with
-        // a little of the day before it showing.
+        // Scrolled only as far as keeps the slot on screen; at first, from
+        // `OPENS_AT` (or as far down as shows the slot).
         let slot_top = rows.iter().position(|&r| r + step > start).unwrap_or(0);
         let slot_bottom = rows.iter().rposition(|&r| r < end).unwrap_or(slot_top);
         let skip = match booker.scroll.get() {
-            usize::MAX => slot_top.saturating_sub(room / 3),
+            usize::MAX => {
+                let opens = rows.iter().position(|&r| r >= OPENS_AT).unwrap_or(0);
+                match slot_bottom >= opens + room {
+                    true => (slot_bottom + 1).saturating_sub(room),
+                    false => opens.min(slot_top),
+                }
+            }
             skip if slot_top < skip => slot_top,
             skip if slot_bottom >= skip + room => (slot_bottom + 1).saturating_sub(room),
             skip => skip,

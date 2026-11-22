@@ -1736,3 +1736,27 @@ fn typing_a_time_in_the_picker_jumps_there() {
     let start = t.app.bookings[0].start.unwrap();
     assert_eq!(start.format("%H:%M").to_string(), "16:45");
 }
+
+#[test]
+fn the_picker_opens_on_half_past_seven() {
+    let mut t = TestApp::new();
+    t.add("a").select("[ ] a").keys("o");
+    let first_row = |t: &mut TestApp, start: i64| {
+        if let Some(Overlay::Book(b)) = &mut t.app.overlay {
+            (b.day, b.start) = (t.app.today + chrono::Days::new(1), start);
+            b.scroll.set(usize::MAX);
+        }
+        t.screen_at(120, 40);
+        let hits = t.app.hits.borrow();
+        let (_, rows) = hits.booker.as_ref().unwrap();
+        rows[0].unwrap()
+    };
+    // A morning slot: the rows start at 07:30.
+    assert_eq!(first_row(&mut t, 9 * 60), 7 * 60 + 30);
+    // A late one: scrolled just enough to show it.
+    let late = first_row(&mut t, 19 * 60);
+    assert!(late > 7 * 60 + 30);
+    let hits = t.app.hits.borrow();
+    let (_, rows) = hits.booker.as_ref().unwrap();
+    assert!(rows.contains(&Some(19 * 60)));
+}
