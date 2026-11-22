@@ -22,6 +22,10 @@ pub const BAD: Color = Color::Red;
 
 /// The Overdue heading: bold red.
 pub const OVERDUE: Style = Style::new().fg(BAD).add_modifier(Modifier::BOLD);
+/// The focused pane's border and title: bold accent.
+pub const FOCUS: Style = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
+/// Every other pane's border.
+pub const BORDER: Style = Style::new().fg(Color::DarkGray);
 /// The selected row.
 pub const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A task being done: bold.

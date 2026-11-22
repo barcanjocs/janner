@@ -1,8 +1,29 @@
 # Views
 
-Janner opens on **Today**. The header lists the four views; `1` to `4`
-pick one, and `Tab` / `Shift+Tab` go to the next or previous. Switching
-keeps the selected task selected when the new view lists it too.
+Janner is made to fill the screen, in three panes:
+
+- **The sidebar**, on the left: Today, Upcoming and Week, then Projects
+  with every project under it, each with how many open tasks it has.
+  Tasks without a project get a *No project* entry.
+- **The list**, in the middle: whatever is selected in the sidebar.
+- **The details**, on the right: everything about the selected task, its
+  subtasks and its notes. With the sidebar focused, a summary of what's
+  selected there: how many tasks are open and the time estimated for
+  them. On terminals narrower than 100 columns the details are hidden
+  and the list gets their room.
+
+Keys act on the focused pane, the one with the heavy, coloured border.
+Janner opens on **Today**, with the list focused.
+
+- `Tab` switches between the sidebar and the list.
+- In the sidebar, `j` `k` move, and the list shows each entry as you go.
+  `Enter`, `l` or `→` go to its tasks.
+- `h`, `←` or `Backspace` go back to the sidebar (in the week, `h` moves
+  through the days first).
+- `1` to `4` jump to Today, Upcoming, Week and Projects from anywhere.
+
+Switching keeps the selected task selected when the new view lists it
+too.
 
 ## Today
 
@@ -35,9 +56,12 @@ its mark turns red.
 
 ## Projects
 
-Every task, by project: the tasks without a project first, then each
-project by name, with how many open tasks it has. This is where projects
-are renamed (`e`), archived (`z`) and deleted (`d`); see
+The Projects entry lists every task, by project: the tasks without a
+project first, then each project by name, with how many open tasks it
+has. Each project under it in the sidebar lists only its own tasks.
+
+Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
+sidebar, or from a project's heading in Projects; see
 [Tasks and projects](tasks.md#projects). `a` adds a task in the selected
 project.
 
@@ -49,6 +73,11 @@ due. Subtasks always show under their task, wherever that is.
 
 When you add a task the current view doesn't list (say, one for next week
 from Today), the status line says where it went.
+
+## Notes
+
+`n` writes the selected task's notes, shown in the details. Saving it
+blank clears them.
 
 ## Order and closed tasks
 

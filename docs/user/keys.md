@@ -9,6 +9,7 @@ Press `?` in Janner to see these keys, or `/` to find an action by name.
 | `a` | Add a task (in the selected project, or on the selected day) |
 | `A` | Add a subtask to the selected task |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
+| `n` | Write the selected task's notes |
 | `x` | Mark done, or back to to do |
 | `s` | Mark doing, or back to to do |
 | `-` | Drop, or back to to do |
@@ -18,15 +19,20 @@ Press `?` in Janner to see these keys, or `/` to find an action by name.
 
 See [Tasks and projects](tasks.md).
 
-## Views
+In the sidebar, `a`, `e`, `z`, `d` and `u` work on the selected project;
+the other task keys need the list.
+
+## Panes and views
 
 | Key | Action |
 |-----|--------|
+| `Tab` | Switch between the sidebar and the list |
+| `Enter`, `l` or `→` | Sidebar: go to its tasks |
+| `h`, `←` or `Backspace` | Back to the sidebar |
 | `1` `2` `3` `4` | Today, Upcoming, Week, Projects |
-| `Tab` / `Shift+Tab` | Next / previous view |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |
-| `h` `l` or `←` `→` | Previous / next day (Week) |
+| `h` `l` or `←` `→` | Previous / next day (Week; past Monday, the sidebar) |
 | `[` / `]` | Previous / next week (Week) |
 | `.` | Show or hide done and dropped tasks and archived projects |
 | `/` | Command palette |

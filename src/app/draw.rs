@@ -1,12 +1,12 @@
-//! Drawing: the header with the views' tabs, the current view, the input
-//! line, the status line, and the help or palette over them. Reads only
-//! what `reload` and `rebuild` left in `App`.
+//! Drawing: the sidebar, the list (or the week) and the details, the
+//! input line and the status line under them, and the help or palette
+//! over it all. Reads only what `reload` and `rebuild` left in `App`.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, BorderType, Padding, Paragraph};
 
 use crate::quick_add;
 use crate::task::{Status, Task};
@@ -15,15 +15,14 @@ use crate::theme;
 use super::help::draw_help;
 use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
 use super::palette::draw_palette;
-use super::text::{day_heading, fmt_day, truncate};
+use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Place, Row, View, place, week_start};
-use super::{App, Message, Overlay};
+use super::{App, Message, Overlay, Pane, Purpose};
 
-/// The frame: header, the view, the input line (while one is open) and
-/// the status line. Shared by `draw` and `cursor_position`.
-fn chrome(area: Rect, input_open: bool) -> [Rect; 4] {
+/// The frame: the panes, the input line (while one is open) and the
+/// status line. Shared by `draw` and `cursor_position`.
+fn chrome(area: Rect, input_open: bool) -> [Rect; 3] {
     Layout::vertical([
-        Constraint::Length(1),
         Constraint::Fill(1),
         Constraint::Length(u16::from(input_open)),
         Constraint::Length(1),
@@ -31,13 +30,66 @@ fn chrome(area: Rect, input_open: bool) -> [Rect; 4] {
     .areas(area)
 }
 
+/// Narrower than this, the details give their room to the list.
+pub(super) const DETAILS_MIN_WIDTH: u16 = 100;
+
+/// The panes side by side: the sidebar, the list, and (on a wide enough
+/// screen) the details. The sidebar takes a fifth and the details
+/// three tenths, within limits; the list the rest.
+fn panes(body: Rect) -> (Rect, Rect, Option<Rect>) {
+    let sidebar = (body.width / 5).clamp(18, 28);
+    let details = match body.width >= DETAILS_MIN_WIDTH {
+        true => (body.width * 3 / 10).clamp(30, 50),
+        false => 0,
+    };
+    let [sidebar, list, right] = Layout::horizontal([
+        Constraint::Length(sidebar),
+        Constraint::Fill(1),
+        Constraint::Length(details),
+    ])
+    .areas(body);
+    (sidebar, list, (details > 0).then_some(right))
+}
+
+/// A pane's frame: the focused one heavy, in the accent, so focus shows
+/// even on an empty pane; the others dimmed. A column of padding inside.
+fn pane_block(title: Line<'_>, focused: bool) -> Block<'_> {
+    let block = match focused {
+        true => Block::bordered()
+            .border_type(BorderType::Thick)
+            .border_style(theme::FOCUS)
+            .title(title.style(theme::FOCUS)),
+        false => Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(theme::BORDER)
+            .title(title),
+    };
+    block.padding(Padding::horizontal(1))
+}
+
+/// The selected row's style: filled in the focused pane, bold in the
+/// other, so both selections show.
+fn selected_style(focused: bool) -> Style {
+    match focused {
+        true => theme::SELECTED,
+        false => theme::VALUE,
+    }
+}
+
 impl App {
     pub fn draw(&self, frame: &mut Frame) {
-        let [header, body, input, status] = chrome(frame.area(), self.input.is_some());
-        frame.render_widget(Paragraph::new(self.header_line()), header);
+        let [body, input, status] = chrome(frame.area(), self.input.is_some());
+        let (sidebar, list, details) = panes(body);
+        self.draw_sidebar(frame, sidebar);
+        let block = pane_block(self.list_title(), self.focus == Pane::List);
+        let inner = block.inner(list);
+        frame.render_widget(block, list);
         match self.view {
-            View::Week => self.draw_week(frame, body),
-            _ => self.draw_list(frame, body),
+            View::Week => self.draw_week(frame, inner),
+            _ => self.draw_list(frame, inner),
+        }
+        if let Some(area) = details {
+            self.draw_details(frame, area);
         }
         if let Some(line) = &self.input {
             frame.render_widget(
@@ -60,26 +112,92 @@ impl App {
         }
     }
 
-    /// `JANNER  Sun 22 Nov 2026   1 Today  2 Upcoming  3 Week  4 Projects`,
-    /// the current view's tab in the accent.
-    fn header_line(&self) -> Line<'static> {
-        let mut spans = vec![
-            Span::styled("JANNER", theme::TITLE),
-            Span::styled(
-                format!("  {}   ", self.today.format("%a %-d %b %Y")),
-                theme::DETAIL,
-            ),
-        ];
-        for (i, view) in View::ALL.iter().enumerate() {
-            spans.push(Span::styled(format!("{} ", i + 1), theme::DETAIL));
-            let style = match *view == self.view {
-                true => theme::TITLE,
-                false => theme::HINT,
-            };
-            spans.push(Span::styled(view.name(), style));
-            spans.push(Span::raw("  "));
+    /// A view's name: the sidebar's, and the list's title.
+    pub(super) fn view_name(&self, view: View) -> &str {
+        match view {
+            View::Today => "Today",
+            View::Upcoming => "Upcoming",
+            View::Week => "Week",
+            View::Projects => "Projects",
+            View::Project(id) => self.project(id).map_or("No project", |p| p.name.as_str()),
         }
+    }
+
+    /// The list's title: the view, with which week for the week.
+    fn list_title(&self) -> Line<'_> {
+        let mut spans = vec![Span::raw(" "), Span::raw(self.view_name(self.view))];
+        if self.view == View::Week {
+            let monday = week_start(self.today, self.week_offset);
+            let sunday = monday + chrono::Days::new(6);
+            let relative = match self.week_offset {
+                0 => "this week".to_string(),
+                1 => "next week".to_string(),
+                -1 => "last week".to_string(),
+                n if n > 1 => format!("in {n} weeks"),
+                n => format!("{} weeks ago", -n),
+            };
+            spans.push(Span::raw(format!(
+                " · {} – {} · {relative}",
+                monday.format("%-d %b"),
+                sunday.format("%-d %b %Y")
+            )));
+        }
+        if let View::Project(id) = self.view
+            && self.project(id).is_some_and(|p| p.archived_at.is_some())
+        {
+            spans.push(Span::raw(" · archived"));
+        }
+        spans.push(Span::raw(" "));
         Line::from(spans)
+    }
+
+    /// The fixed views, a gap, then Projects with the projects under it,
+    /// each with its open count on the right. Today's date in the bottom
+    /// border.
+    fn draw_sidebar(&self, frame: &mut Frame, area: Rect) {
+        let focused = self.focus == Pane::Sidebar;
+        let block =
+            pane_block(Line::from(" Janner "), focused).title_bottom(Line::from(Span::styled(
+                format!(" {} ", self.today.format("%a %-d %b")),
+                theme::DETAIL,
+            )));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let width = usize::from(inner.width);
+        let mut lines = Vec::new();
+        for entry in &self.sidebar {
+            if entry.view == View::Projects {
+                lines.push(Line::default());
+            }
+            let (indent, style) = match entry.view {
+                View::Project(None) => ("  ", theme::NONE),
+                View::Project(Some(_)) => ("  ", Style::new()),
+                _ => ("", theme::HEADING),
+            };
+            let count = match entry.open {
+                0 => String::new(),
+                n => format!(" {n}"),
+            };
+            let room = width.saturating_sub(indent.len() + count.len());
+            let name = truncate(self.view_name(entry.view), room);
+            let gap = width.saturating_sub(indent.len() + name.chars().count() + count.len());
+            let line = Line::from(vec![
+                Span::raw(indent),
+                Span::styled(name, style),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(count, theme::DETAIL),
+            ]);
+            lines.push(match entry.view == self.view {
+                true => line.style(selected_style(focused)),
+                false => line,
+            });
+        }
+        // Scrolled just enough to keep the selection in view (the gap
+        // counts as a row).
+        let gap = usize::from(self.sidebar_index() >= View::FIXED.len() - 1);
+        let height = usize::from(inner.height).max(1);
+        let first = (self.sidebar_index() + gap).saturating_sub(height - 1);
+        frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
     }
 
     fn draw_list(&self, frame: &mut Frame, area: Rect) {
@@ -87,26 +205,189 @@ impl App {
         // Scrolled just enough to keep the selection in view.
         let height = usize::from(area.height).max(1);
         let first = self.selected.saturating_sub(height - 1);
+        let style = selected_style(self.focus == Pane::List);
         for (i, row) in self.rows.iter().enumerate().skip(first).take(height) {
             let line = self.row_line(*row);
             lines.push(match i == self.selected {
-                true => line.style(theme::SELECTED),
+                true => line.style(style),
                 false => line,
             });
         }
         if self.tasks.is_empty() {
-            lines.push(Line::default());
             lines.push(Line::from(Span::styled(
                 "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
                 theme::NONE,
             )));
         } else if self.rows.is_empty() {
             lines.push(Line::from(Span::styled(
-                "Nothing left to do. . shows done tasks.",
+                "Nothing to do here. a adds a task; . shows done ones.",
                 theme::NONE,
             )));
         }
-        frame.render_widget(Paragraph::new(lines), area);
+        frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
+    }
+
+    /// The selected task, all of it: title, project and status, its days,
+    /// estimate and repeat, its subtasks and its notes. With the sidebar
+    /// focused, or nothing selected, a summary of the view instead.
+    fn draw_details(&self, frame: &mut Frame, area: Rect) {
+        let block = pane_block(Line::from(" Details "), false);
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let width = usize::from(inner.width);
+        let task = match self.focus {
+            Pane::List => self.selected_task(),
+            Pane::Sidebar => None,
+        };
+        let lines = match task {
+            Some(task) => self.task_details(task, width),
+            None => self.view_summary(),
+        };
+        frame.render_widget(Paragraph::new(lines), inner);
+    }
+
+    pub(super) fn task_details<'a>(&'a self, task: &'a Task, width: usize) -> Vec<Line<'a>> {
+        let mut lines = wrap_text(&task.title, width)
+            .into_iter()
+            .map(|row| {
+                let style = match task.status.is_closed() {
+                    true => theme::CLOSED,
+                    false => theme::VALUE,
+                };
+                Line::from(Span::styled(row.trim_end().to_string(), style))
+            })
+            .collect::<Vec<_>>();
+        let parent = task.parent_id.and_then(|id| self.task(id));
+        let project = match parent {
+            Some(parent) => format!("subtask of {}", parent.title),
+            None => self
+                .project(task.project_id)
+                .map_or("no project".to_string(), |p| p.name.clone()),
+        };
+        lines.push(Line::from(Span::styled(
+            format!("{project} · {}", task.status.as_str()),
+            theme::DETAIL,
+        )));
+        lines.push(Line::default());
+
+        let field = |name: &'static str, value: String| {
+            Line::from(vec![
+                Span::styled(format!("{name:<7}"), theme::DETAIL),
+                Span::raw(value),
+            ])
+        };
+        if let Some(day) = task.scheduled {
+            lines.push(field("on", fmt_day(day, self.today)));
+        }
+        if let Some(day) = task.due {
+            lines.push(field("due", fmt_day(day, self.today)));
+        }
+        if let Some(minutes) = task.estimate_minutes {
+            lines.push(field("est", quick_add::format_estimate(minutes)));
+        }
+        if let Some(rule) = task.repeat {
+            lines.push(field("every", rule.to_string()));
+        }
+        lines.push(field(
+            "added",
+            fmt_day(
+                task.created_at.with_timezone(&chrono::Local).date_naive(),
+                self.today,
+            ),
+        ));
+        if let Some(done) = task.done_at {
+            let name = match task.status {
+                crate::task::Status::Dropped => "dropped",
+                _ => "done",
+            };
+            lines.push(field(
+                name,
+                fmt_day(done.with_timezone(&chrono::Local).date_naive(), self.today),
+            ));
+        }
+
+        let subtasks = self
+            .tasks
+            .iter()
+            .filter(|t| t.parent_id == Some(task.id))
+            .collect::<Vec<_>>();
+        if !subtasks.is_empty() {
+            let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
+            lines.push(Line::default());
+            lines.push(Line::from(vec![
+                Span::styled("Subtasks", theme::HEADING),
+                Span::styled(format!("  {done}/{}", subtasks.len()), theme::DETAIL),
+            ]));
+            for sub in subtasks {
+                let style = match sub.status.is_closed() {
+                    true => theme::CLOSED,
+                    false => Style::new(),
+                };
+                let room = width.saturating_sub(4);
+                lines.push(Line::from(vec![
+                    Span::styled(mark(sub), theme::DETAIL),
+                    Span::styled(truncate(&sub.title, room), style),
+                ]));
+            }
+        }
+
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled("Notes", theme::HEADING)));
+        match &task.notes {
+            Some(notes) => lines.extend(
+                wrap_text(notes, width)
+                    .into_iter()
+                    .map(|row| Line::from(row.trim_end().to_string())),
+            ),
+            None => lines.push(Line::from(Span::styled(
+                "None yet: n writes some.",
+                theme::NONE,
+            ))),
+        }
+        lines
+    }
+
+    /// What the view lists, in a few words: how many open tasks, and the
+    /// time estimated for them.
+    fn view_summary(&self) -> Vec<Line<'_>> {
+        let rows = match self.view {
+            View::Week => self.columns.concat(),
+            _ => self.rows.clone(),
+        };
+        let open = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Task(id) => self.task(*id),
+                Row::Heading(_) => None,
+            })
+            .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
+            .collect::<Vec<_>>();
+        let mut lines = vec![
+            Line::from(Span::styled(self.view_name(self.view), theme::VALUE)),
+            Line::from(Span::styled(
+                match open.len() {
+                    0 => "nothing open".to_string(),
+                    n => format!("{} open", plural(n, "task")),
+                },
+                theme::DETAIL,
+            )),
+        ];
+        let estimated = open
+            .iter()
+            .filter_map(|t| t.estimate_minutes)
+            .collect::<Vec<_>>();
+        if !estimated.is_empty() {
+            let total = estimated.iter().sum();
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "{} estimated, for {} of them",
+                    quick_add::format_estimate(total),
+                    estimated.len()
+                ),
+                theme::DETAIL,
+            )));
+        }
+        lines
     }
 
     pub(super) fn row_line(&self, row: Row) -> Line<'_> {
@@ -229,34 +510,10 @@ impl App {
         Line::from(spans)
     }
 
-    /// A line saying which week this is, then a column a day.
+    /// A column a day (the title says which week).
     fn draw_week(&self, frame: &mut Frame, area: Rect) {
-        let [label, grid] =
-            Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
-        let monday = week_start(self.today, self.week_offset);
-        let sunday = monday + chrono::Days::new(6);
-        let relative = match self.week_offset {
-            0 => "this week".to_string(),
-            1 => "next week".to_string(),
-            -1 => "last week".to_string(),
-            n if n > 1 => format!("in {n} weeks"),
-            n => format!("{} weeks ago", -n),
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(
-                    format!(
-                        "{} – {}",
-                        monday.format("%-d %b"),
-                        sunday.format("%-d %b %Y")
-                    ),
-                    theme::HEADING,
-                ),
-                Span::styled(format!("  {relative}"), theme::DETAIL),
-            ])),
-            label,
-        );
-        let areas = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(grid);
+        let areas = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(area);
+        let style = selected_style(self.focus == Pane::List);
         for (day, (column, area)) in self.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
             let width = usize::from(area.width.saturating_sub(1));
@@ -271,7 +528,7 @@ impl App {
                 .map(|(i, row)| {
                     let line = self.week_line(*row, width);
                     match Some(i) == selected {
-                        true => line.style(theme::SELECTED),
+                        true => line.style(style),
                         false => line,
                     }
                 })
@@ -327,24 +584,38 @@ impl App {
             Some(Message::Error(e)) => Line::from(Span::styled(e.as_str(), theme::ERROR)),
             Some(Message::Notice(n)) => Line::from(Span::styled(n.as_str(), theme::NOTICE)),
             None => {
-                let hints = match (&self.input, &self.overlay, self.selected_row()) {
-                    (Some(_), _, _) => {
-                        "Enter saves · Esc cancels · Ctrl+U clears · p: on: due: est: every: set fields"
-                    }
+                let project = self.selected_project().is_some();
+                let hints = match (&self.input, &self.overlay, self.focus) {
+                    (Some(input), _, _) => match input.purpose {
+                        Purpose::Add { .. } | Purpose::Edit(_) => {
+                            "Enter saves · Esc cancels · Ctrl+U clears · p: on: due: est: every: set fields"
+                        }
+                        Purpose::Notes(_) | Purpose::Rename(_) => {
+                            "Enter saves · Esc cancels · Ctrl+U clears"
+                        }
+                    },
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
                     (None, Some(Overlay::Palette(_)), _) => {
                         "↑↓ pick · Tab completes · Enter runs · Esc closes"
                     }
-                    (None, None, Some(Row::Task(_))) => {
-                        "a add · e edit · x done · s doing · d delete · u undo · / commands · ? help"
+                    (None, None, Pane::Sidebar) if project => {
+                        "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
-                    (None, None, Some(Row::Heading(Heading::Project(Some(_))))) => {
+                    (None, None, Pane::Sidebar) => {
+                        "j k pick · Enter its tasks · a add · u undo · / commands · ? help · q quit"
+                    }
+                    (None, None, Pane::List) if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
                     }
-                    (None, None, _) => "a add · Tab views · u undo · / commands · ? help · q quit",
+                    (None, None, Pane::List) => match self.selected_row() {
+                        Some(Row::Task(_)) => {
+                            "a add · e edit · n notes · x done · d delete · u undo · ? help"
+                        }
+                        _ => "a add · Tab sidebar · u undo · / commands · ? help · q quit",
+                    },
                 };
-                let week = match (self.view, &self.input, &self.overlay) {
-                    (View::Week, None, None) => "h l day · [ ] week · ",
+                let week = match (self.view, &self.input, &self.overlay, self.focus) {
+                    (View::Week, None, None, Pane::List) => "h l day · [ ] week · ",
                     _ => "",
                 };
                 Line::from(Span::styled(format!("{week}{hints}"), theme::HINT))
@@ -370,7 +641,7 @@ impl App {
     /// Where the terminal cursor belongs, if anywhere: the palette's input
     /// or the input line.
     pub fn cursor_position(&self, area: Rect) -> Option<Position> {
-        let [_, body, input_area, _] = chrome(area, self.input.is_some());
+        let [body, input_area, _] = chrome(area, self.input.is_some());
         if let Some(input) = self.palette_input(body) {
             let (_, _, input_area, _) = palette_layout(body, input.height());
             let (x, y) = input.cursor_in(input_area);

@@ -245,6 +245,21 @@ fn deleting_a_task_takes_its_subtasks_and_undo_brings_them_back() {
 }
 
 #[test]
+fn notes_are_trimmed_and_blank_clears_them() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(draft("a"));
+    let change = tmp.db.set_notes(id, "  ring first \n").unwrap();
+    assert_eq!(tmp.task(id).notes.as_deref(), Some("ring first"));
+    // The same again changes nothing, so there's nothing to undo.
+    assert!(tmp.db.set_notes(id, "ring first").unwrap().is_empty());
+    tmp.db.set_notes(id, " ").unwrap();
+    assert_eq!(tmp.task(id).notes, None);
+    tmp.db.set_notes(id, "x").unwrap();
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(tmp.task(id).notes, None);
+}
+
+#[test]
 fn status_changes_set_done_at() {
     let mut tmp = TmpDb::new();
     let id = tmp.add(draft("a"));

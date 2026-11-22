@@ -278,6 +278,24 @@ impl Db {
         Ok(change)
     }
 
+    /// Sets a task's notes; blank clears them.
+    pub fn set_notes(&mut self, id: i64, notes: &str) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut changed = task(&tx, id)?;
+        let notes = Some(notes.trim())
+            .filter(|n| !n.is_empty())
+            .map(str::to_string);
+        if changed.notes == notes {
+            return Ok(change);
+        }
+        change.tasks_before.push(changed.clone());
+        changed.notes = notes;
+        upsert_task(&tx, &changed)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Deletes a task and its subtasks.
     pub fn delete_task(&mut self, id: i64) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;

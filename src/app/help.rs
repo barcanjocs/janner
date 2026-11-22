@@ -19,6 +19,7 @@ const LEFT: &[Group] = &[
             ("a", "add (in this project or day)"),
             ("A", "add a subtask"),
             ("e  Enter", "edit; rename a project"),
+            ("n", "notes"),
             ("x", "done, or reopen"),
             ("s", "doing, or not"),
             ("-", "drop, or reopen"),
@@ -35,14 +36,16 @@ const LEFT: &[Group] = &[
 
 const RIGHT: &[Group] = &[
     (
-        "Views",
+        "Panes",
         &[
-            ("1 2 3 4", "a view, by number"),
-            ("Tab  Shift+Tab", "next / previous view"),
+            ("Tab", "sidebar / list"),
+            ("Enter  l", "sidebar: open the list"),
+            ("h  Backspace", "back to the sidebar"),
             ("↑↓  j k", "move"),
             ("Home End  g G", "first / last"),
+            ("1 2 3 4", "Today … Projects"),
             ("←→  h l", "day (week)"),
-            ("[  ]", "week before / after (week)"),
+            ("[  ]", "week before / after"),
             (".", "show closed and archived"),
         ],
     ),

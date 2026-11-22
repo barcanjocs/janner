@@ -22,19 +22,23 @@ truth for state — this file plus `git log` is all that is needed to resume.
 
 ## Now
 
-- State (2026-11-22): backlog 1–4 done. Tasks and projects live in the
-  db (`src/db.rs`, migration step 1) with subtasks, repeat rules
+- State (2026-11-22): backlog 1–4 and 4b done. Tasks and projects live
+  in the db (`src/db.rs`, migration step 1) with subtasks, repeat rules
   (`src/repeat.rs`) and undo; quick add is `src/quick_add.rs`. The TUI
-  (`src/app/`) has the four views (`views.rs` decides what each lists,
-  `draw.rs` draws), the `/` palette and `?` help copied from Jiary. User
-  docs in `docs/user/`.
+  (`src/app/`) is three panes, foldly's way (see *Views*): `views.rs`
+  decides what the sidebar and each view list, `draw.rs` draws, and the
+  `/` palette and `?` help are copied from Jiary. User docs in
+  `docs/user/`.
 - Next: backlog 5 (time tracking). Watch the keys: Jiary rates focus with
   `1`–`3` just after a session ends, and those pick views here; the
   rating wants its own prompt (or other keys). And `s` is "doing" now;
   starting work should take it over (a session marks the task doing).
-- Not yet: a task's notes have a column but no way to edit them (likely
-  a multi-line modal like Jiary's notes, with item 5's session notes); a
-  long input line doesn't scroll sideways; no mouse.
+  The session's history goes in the details pane, and the running
+  session in a strip above the panes.
+- Not yet: notes are one line (`n`), wrapped in the details; a
+  multi-line editor could come with item 5's session notes. A long input
+  line doesn't scroll sideways. No mouse, and the pane widths are fixed
+  (foldly's `<` `>` and dragging would carry over, with `settings.conf`).
 - The maintainer uses Outlook and Google Calendar (2026-11-01): both
   publish read-only ICS links, so item 7 covers reading them.
 - Decided 2026-11-22: projects are a table, and subtasks and repeating
@@ -141,11 +145,20 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks:
   calendar events with item 7.
 - **Upcoming:** by day, the next seven always, then later days with tasks.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
-- **Projects:** tasks by project, where projects are managed.
+- **Projects:** tasks by project; each project has its own entry too.
+- **Panes** (decided 2026-11-22, Janner being made for a full screen),
+  copied from foldly (`~/dev/foldly`): a sidebar of the views and the
+  projects with open counts, the list of whichever is selected (moving
+  in the sidebar shows each as it goes), and a details pane for the
+  selected task (a summary of the view when the sidebar is focused),
+  hidden under 100 columns. `Tab` switches focus between sidebar and
+  list, `Enter`/`l` go right, `h`/`Backspace` left; the focused pane has
+  the heavy accent border. The details only show; editing happens
+  through the input line.
 - The date views place a top-level task on the earlier of its scheduled
   day and due date (`views::place`); subtasks show under their task.
-- The running session, once there is time tracking, in every view's
-  header, as on Jiary's main screen.
+- The running session, once there is time tracking, in a strip above
+  the panes, as on Jiary's main screen.
 - Jiary's look and keys where they fit: the theme, the `/` palette,
   modals, status-line hints, `?` help. Copied, not shared (see *What it
   is*).
@@ -239,6 +252,8 @@ Each item should be startable from its scope note alone.
       repeats as in *Tasks*.
 - [x] **4. Views.** Today, Upcoming and Projects, with the palette and
       help; then the Week calendar (tasks only until item 7).
+- [x] **4b. Panes.** The single view became sidebar, list and details,
+      foldly's navigation; notes written with `n`.
 - [ ] **5. Time tracking.** Sessions as in *Time tracking*: the table
       (in migration step 1 while the maintainer's db is still disposable,
       else a new step), with Jiary's `db.rs` session code, `session.rs`

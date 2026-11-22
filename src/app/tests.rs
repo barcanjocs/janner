@@ -85,7 +85,11 @@ impl TestApp {
     }
 
     fn screen(&self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        self.screen_at(80, 12)
+    }
+
+    fn screen_at(&self, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| self.app.draw(frame)).unwrap();
         let buffer = terminal.backend().buffer();
         (0..buffer.area.height)
@@ -128,11 +132,10 @@ fn line_text(line: &Line) -> String {
 fn an_empty_planner_says_how_to_start() {
     let t = TestApp::on_today();
     let screen = t.screen();
-    assert!(screen.starts_with("JANNER"), "{screen}");
-    assert!(
-        screen.contains("1 Today  2 Upcoming  3 Week  4 Projects"),
-        "{screen}"
-    );
+    assert!(screen.contains("Janner"), "{screen}");
+    for view in ["Today", "Upcoming", "Week", "Projects"] {
+        assert!(screen.contains(view), "{screen}");
+    }
     assert!(screen.contains("No tasks yet. a adds one"), "{screen}");
 }
 
@@ -405,7 +408,7 @@ fn adding_something_the_view_doesnt_list_says_where_it_went() {
     t.keys("someday").key(KeyCode::Enter);
     assert_eq!(
         t.status(),
-        "Added someday. It's with no day: 4 shows it under its project. u undoes."
+        "Added someday. It's with no day or project. u undoes."
     );
     t.keys("a").ctrl_u();
     t.keys("pack on:tomorrow").key(KeyCode::Enter);
@@ -435,10 +438,15 @@ fn the_week_is_a_column_a_day() {
 
     // h and l move between days; a adds on the selected one.
     t.key(KeyCode::Home);
-    for _ in 0..7 {
+    for _ in 0..4 {
         t.keys("h");
     }
     assert_eq!(t.app.week_day, 0);
+    // Past Monday, h goes on to the sidebar.
+    t.keys("h");
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    t.keys("l");
+    assert_eq!(t.app.focus, Pane::List);
     t.keys("lllljx");
     assert!(t.status().starts_with("Done: review."), "{}", t.status());
     t.keys("a");
@@ -457,24 +465,154 @@ fn the_week_is_a_column_a_day() {
 }
 
 #[test]
-fn tab_cycles_the_views_and_keeps_the_task() {
+fn the_sidebar_picks_what_the_list_shows() {
+    let mut t = TestApp::on_today();
+    t.add("water plants on:today")
+        .add("release p:jiary")
+        .add("tidy p:home")
+        .add("someday");
+    let names = |t: &TestApp| -> Vec<String> {
+        t.app
+            .sidebar
+            .iter()
+            .map(|e| format!("{} {}", t.app.view_name(e.view), e.open))
+            .collect()
+    };
+    assert_eq!(
+        names(&t),
+        [
+            "Today 1",
+            "Upcoming 0",
+            "Week 1",
+            "Projects 4",
+            "home 1",
+            "jiary 1",
+            "No project 2",
+        ]
+    );
+    // Tab focuses the sidebar; moving in it shows each entry as it goes.
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    t.keys("jjj");
+    assert_eq!(t.app.view, View::Projects);
+    t.keys("j");
+    assert_eq!(t.rows(), ["  [ ] tidy"]);
+    t.keys("G");
+    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
+    // a adds in the project shown; Enter goes to its tasks.
+    t.keys("k");
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
+    t.key(KeyCode::Esc).key(KeyCode::Enter);
+    assert_eq!(t.app.focus, Pane::List);
+    assert_eq!(t.app.selected_task().unwrap().title, "release");
+    // In a project's list, a adds there too; Backspace goes back.
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
+    t.key(KeyCode::Esc).key(KeyCode::Backspace);
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    // The number keys still jump to the fixed views.
+    t.keys("1");
+    assert_eq!(t.app.view, View::Today);
+}
+
+#[test]
+fn the_sidebar_renames_archives_and_deletes_projects() {
+    let mut t = TestApp::new();
+    t.add("a p:jiary").add("b p:home");
+    t.key(KeyCode::Tab).keys("1jjjjj");
+    assert_eq!(t.app.view_name(t.app.view), "jiary");
+    // Task keys do nothing from here.
+    t.keys("x");
+    assert!(t.app.tasks.iter().all(|t| !t.status.is_closed()));
+    t.keys("e").ctrl_u().keys("Jiary").key(KeyCode::Enter);
+    assert_eq!(t.app.view_name(t.app.view), "Jiary");
+    t.keys("z");
+    assert_eq!(
+        t.status(),
+        "Archived Jiary; . shows archived projects. u undoes."
+    );
+    // Gone from the sidebar, it gives way to what's in its place.
+    assert_eq!(t.app.view_name(t.app.view), "home");
+    t.keys("u").keys("j");
+    assert_eq!(t.app.view_name(t.app.view), "Jiary");
+    t.keys("d");
+    assert!(
+        t.status().starts_with("Deleted project Jiary"),
+        "{}",
+        t.status()
+    );
+    assert!(
+        t.app
+            .sidebar
+            .iter()
+            .all(|e| t.app.view_name(e.view) != "Jiary")
+    );
+}
+
+#[test]
+fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
     t.add("water plants on:today");
     t.select("water");
-    t.key(KeyCode::Tab).key(KeyCode::Tab).key(KeyCode::Tab);
+    t.keys("4");
     assert_eq!(t.app.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
+    // Through a view that doesn't list it, and back.
+    t.keys("2");
+    t.keys("1");
+    assert_eq!(t.app.selected_task().unwrap().title, "water plants");
+}
+
+#[test]
+fn n_writes_a_tasks_notes() {
+    let mut t = TestApp::new();
+    t.add("call the bank").select("call").keys("n");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "");
+    t.keys("ask about the fee").key(KeyCode::Enter);
+    assert_eq!(t.status(), "Saved the notes. u undoes.");
+    assert_eq!(t.app.tasks[0].notes.as_deref(), Some("ask about the fee"));
+    // n again starts from them.
+    t.keys("n");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "ask about the fee");
+}
+
+#[test]
+fn the_details_show_the_selected_task_on_a_wide_screen() {
+    let mut t = TestApp::new();
+    t.add("release p:jiary due:tomorrow est:2h")
+        .select("release")
+        .keys("A")
+        .keys("changelog")
+        .key(KeyCode::Enter);
+    t.select("release")
+        .keys("n")
+        .keys("mention the week")
+        .key(KeyCode::Enter);
+    let wide = t.screen_at(120, 20);
+    assert!(wide.contains("Details"), "{wide}");
+    assert!(wide.contains("jiary · todo"), "{wide}");
+    assert!(wide.contains("due    tomorrow"), "{wide}");
+    assert!(wide.contains("Subtasks  0/1"), "{wide}");
+    assert!(wide.contains("mention the week"), "{wide}");
+    // From the sidebar, a summary of the view.
     t.key(KeyCode::Tab);
-    assert_eq!(t.app.view, View::Today);
-    t.key(KeyCode::BackTab);
-    assert_eq!(t.app.view, View::Projects);
+    let wide = t.screen_at(120, 20);
+    assert!(wide.contains("1 task open"), "{wide}");
+    assert!(wide.contains("2h estimated, for 1 of them"), "{wide}");
+    // Narrow, the list gets their room.
+    assert!(!t.screen().contains("Details"), "{}", t.screen());
 }
 
 #[test]
 fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
-    assert!(t.screen().contains("16 commands"), "{}", t.screen());
+    assert!(
+        t.screen_at(80, 24).contains("17 commands"),
+        "{}",
+        t.screen_at(80, 24)
+    );
     assert!(t.app.cursor_position(Rect::new(0, 0, 80, 24)).is_some());
     t.keys("proj").key(KeyCode::Enter);
     assert_eq!(t.app.view, View::Projects);

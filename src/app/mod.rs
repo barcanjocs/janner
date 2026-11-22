@@ -1,9 +1,13 @@
 //! All of the UI: `App`, its state, and `handle_key`. Drawing is in
 //! draw.rs, what each view lists in views.rs.
 //!
+//! The screen is foldly's: a sidebar of views and projects, the list of
+//! whichever is selected there, and the selected task's details. Keys act
+//! on the focused pane, the sidebar or the list; the details only show.
+//!
 //! Draw never queries the db: `reload` copies what the views show into
 //! `projects` and `tasks` after each change, and `rebuild` lays them out
-//! as the current view's rows.
+//! as the sidebar and the current view's rows.
 
 use chrono::{Local, NaiveDate};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -14,7 +18,7 @@ use crate::task::{Project, Status, Task};
 
 use palette::PaletteForm;
 use text::fmt_day;
-use views::{Heading, Row, View, week_start};
+use views::{Entry, Heading, Row, View, week_start};
 
 mod draw;
 mod help;
@@ -29,6 +33,10 @@ pub struct App {
     db: Db,
     projects: Vec<Project>,
     tasks: Vec<Task>,
+    /// What keys act on.
+    focus: Pane,
+    /// The views and projects to pick from; `view` is always one of them.
+    sidebar: Vec<Entry>,
     view: View,
     /// What a list view shows, in order; `selected` indexes it.
     rows: Vec<Row>,
@@ -67,10 +75,17 @@ struct Input {
     cursor: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pane {
+    Sidebar,
+    List,
+}
+
 #[derive(Clone, Copy)]
 enum Purpose {
     Add { parent: Option<i64> },
     Edit(i64),
+    Notes(i64),
     Rename(i64),
 }
 
@@ -80,6 +95,7 @@ impl Purpose {
             Purpose::Add { parent: None } => "Add: ",
             Purpose::Add { parent: Some(_) } => "Add subtask: ",
             Purpose::Edit(_) => "Edit: ",
+            Purpose::Notes(_) => "Notes: ",
             Purpose::Rename(_) => "Rename project: ",
         }
     }
@@ -102,6 +118,8 @@ impl App {
             db,
             projects: Vec::new(),
             tasks: Vec::new(),
+            focus: Pane::List,
+            sidebar: Vec::new(),
             view: View::Today,
             rows: Vec::new(),
             columns: Vec::new(),
@@ -145,31 +163,42 @@ impl App {
         }
     }
 
-    /// Keys on a view (also what the palette's commands run). Returns true
-    /// when the app should quit.
+    /// Keys on the panes (also what the palette's commands run). Returns
+    /// true when the app should quit.
     fn list_key(&mut self, code: KeyCode) -> bool {
         let week = self.view == View::Week;
+        let sidebar = self.focus == Pane::Sidebar;
         match code {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='4') => self.show_view(View::ALL[c as usize - '1' as usize]),
-            KeyCode::Tab => self.cycle_view(1),
-            KeyCode::BackTab => self.cycle_view(View::ALL.len() - 1),
+            KeyCode::Char(c @ '1'..='4') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.focus = match self.focus {
+                    Pane::Sidebar => Pane::List,
+                    Pane::List => Pane::Sidebar,
+                }
+            }
+            KeyCode::Backspace => self.focus = Pane::Sidebar,
+            KeyCode::Down | KeyCode::Char('j') if sidebar => self.move_in_sidebar(1),
+            KeyCode::Up | KeyCode::Char('k') if sidebar => self.move_in_sidebar(-1),
+            KeyCode::Home | KeyCode::Char('g') if sidebar => self.move_in_sidebar(isize::MIN),
+            KeyCode::End | KeyCode::Char('G') if sidebar => self.move_in_sidebar(isize::MAX),
+            KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter if sidebar => {
+                self.focus = Pane::List;
+            }
             KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.selected = self.row_count().saturating_sub(1),
-            KeyCode::Left | KeyCode::Char('h') if week => self.move_day(-1),
+            // Past Monday, h goes on to the sidebar.
+            KeyCode::Left | KeyCode::Char('h') if week && self.week_day > 0 => self.move_day(-1),
+            KeyCode::Left | KeyCode::Char('h') => self.focus = Pane::Sidebar,
             KeyCode::Right | KeyCode::Char('l') if week => self.move_day(1),
             KeyCode::Char('[') if week => self.move_week(-1),
             KeyCode::Char(']') if week => self.move_week(1),
             KeyCode::Char('a') => self.open_add(),
-            KeyCode::Char('A') => self.open_add_subtask(),
-            KeyCode::Char('e') | KeyCode::Enter => self.open_edit(),
-            KeyCode::Char('x') => self.toggle_status(Status::Done),
-            KeyCode::Char('s') => self.toggle_status(Status::Doing),
-            KeyCode::Char('-') => self.toggle_status(Status::Dropped),
+            KeyCode::Char('e') => self.open_edit(),
             KeyCode::Char('d') => self.delete(),
             KeyCode::Char('z') => self.toggle_archived(),
             KeyCode::Char('u') => self.undo(),
@@ -177,9 +206,35 @@ impl App {
                 self.show_closed = !self.show_closed;
                 self.rebuild(true);
             }
+            // The rest are for tasks, in the list.
+            _ if sidebar => {}
+            KeyCode::Enter => self.open_edit(),
+            KeyCode::Char('A') => self.open_add_subtask(),
+            KeyCode::Char('n') => self.open_notes(),
+            KeyCode::Char('x') => self.toggle_status(Status::Done),
+            KeyCode::Char('s') => self.toggle_status(Status::Doing),
+            KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}
         }
         false
+    }
+
+    /// Moves the sidebar's selection, showing what it lands on.
+    fn move_in_sidebar(&mut self, delta: isize) {
+        let index = self.sidebar_index();
+        let last = self.sidebar.len().saturating_sub(1);
+        let index = index.saturating_add_signed(delta).min(last);
+        if let Some(entry) = self.sidebar.get(index) {
+            self.show_view(entry.view);
+        }
+    }
+
+    /// Where `view` is in the sidebar.
+    fn sidebar_index(&self) -> usize {
+        self.sidebar
+            .iter()
+            .position(|e| e.view == self.view)
+            .unwrap_or(0)
     }
 
     /// Switches to `view`, on the selected task (or the one before, see
@@ -197,16 +252,11 @@ impl App {
         }
         self.view = view;
         self.selected = 0;
-        self.rows = self.build_rows();
-        self.columns = self.build_columns();
+        self.rows = self.build_rows(view);
+        self.columns = self.build_columns(self.week_offset);
         if let Some(id) = self.view_task {
             self.select(Row::Task(id), false);
         }
-    }
-
-    fn cycle_view(&mut self, step: usize) {
-        let index = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
-        self.show_view(View::ALL[(index + step) % View::ALL.len()]);
     }
 
     fn move_day(&mut self, delta: isize) {
@@ -267,6 +317,21 @@ impl App {
         self.projects.iter().find(|p| Some(p.id) == id)
     }
 
+    /// The project the focused pane is on: the sidebar's, or the list's
+    /// heading.
+    fn selected_project(&self) -> Option<i64> {
+        match self.focus {
+            Pane::Sidebar => match self.view {
+                View::Project(id) => id,
+                _ => None,
+            },
+            Pane::List => match self.selected_row()? {
+                Row::Heading(Heading::Project(id)) => id,
+                _ => None,
+            },
+        }
+    }
+
     /// The heading the selection is under (or on).
     fn current_heading(&self) -> Option<Heading> {
         let rows = self.current_rows();
@@ -288,9 +353,16 @@ impl App {
     }
 
     /// Under a project or a day, the line starts with its `p:` or `on:`,
-    /// the cursor before it for the title.
+    /// the cursor before it for the title. From the sidebar, or in a
+    /// project's list, that's the view's: a project, or today.
     fn open_add(&mut self) {
-        let text = match self.current_heading() {
+        let heading = match (self.focus, self.view) {
+            (Pane::Sidebar, View::Today) => Some(Heading::Day(self.today)),
+            (_, View::Project(id)) => Some(Heading::Project(id)),
+            (Pane::Sidebar, _) => None,
+            (Pane::List, _) => self.current_heading(),
+        };
+        let text = match heading {
             Some(Heading::Project(id)) => match self.project(id) {
                 Some(project) if project.name.contains(' ') => format!(" p:\"{}\"", project.name),
                 Some(project) => format!(" p:{}", project.name),
@@ -323,28 +395,38 @@ impl App {
     }
 
     fn open_edit(&mut self) {
-        match self.selected_row() {
-            Some(Row::Task(id)) => {
-                let Some(task) = self.task(id) else { return };
-                // A subtask's project is its task's; quick add doesn't
-                // take one for it.
-                let project = match task.parent_id {
-                    Some(_) => None,
-                    None => self.project(task.project_id).map(|p| p.name.as_str()),
-                };
-                let text = quick_add::format(task, project);
+        if let Some(id) = self.selected_project() {
+            let Some(project) = self.project(Some(id)) else {
+                return;
+            };
+            let text = project.name.clone();
+            let cursor = text.chars().count();
+            return self.open(Purpose::Rename(id), text, cursor);
+        }
+        if self.focus == Pane::List
+            && let Some(Row::Task(id)) = self.selected_row()
+        {
+            let Some(task) = self.task(id) else { return };
+            // A subtask's project is its task's; quick add doesn't take
+            // one for it.
+            let project = match task.parent_id {
+                Some(_) => None,
+                None => self.project(task.project_id).map(|p| p.name.as_str()),
+            };
+            let text = quick_add::format(task, project);
+            let cursor = text.chars().count();
+            self.open(Purpose::Edit(id), text, cursor);
+        }
+    }
+
+    fn open_notes(&mut self) {
+        match self.selected_task() {
+            Some(task) => {
+                let text = task.notes.clone().unwrap_or_default();
                 let cursor = text.chars().count();
-                self.open(Purpose::Edit(id), text, cursor);
+                self.open(Purpose::Notes(task.id), text, cursor);
             }
-            Some(Row::Heading(Heading::Project(Some(id)))) => {
-                let Some(project) = self.project(Some(id)) else {
-                    return;
-                };
-                let text = project.name.clone();
-                let cursor = text.chars().count();
-                self.open(Purpose::Rename(id), text, cursor);
-            }
-            Some(Row::Heading(_)) | None => {}
+            None => self.error("Select a task to write notes on."),
         }
     }
 
@@ -405,6 +487,10 @@ impl App {
                     let change = self.db.edit_task(id, &draft, today)?;
                     Ok((Some(id), change, "Saved.".to_string()))
                 }),
+            Purpose::Notes(id) => self
+                .db
+                .set_notes(id, &input.text)
+                .map(|change| (Some(id), change, "Saved the notes.".to_string())),
             Purpose::Rename(id) => self
                 .db
                 .rename_project(id, &input.text)
@@ -423,7 +509,10 @@ impl App {
                 {
                     let where_to = match views::first_day(task) {
                         Some(day) => format!("for {}", fmt_day(day, self.today)),
-                        None => "with no day: 4 shows it under its project".to_string(),
+                        None => match self.project(task.project_id) {
+                            Some(project) => format!("with no day, in {}", project.name),
+                            None => "with no day or project".to_string(),
+                        },
                     };
                     self.notice(format!("{notice} It's {where_to}. u undoes."));
                 }
@@ -463,8 +552,22 @@ impl App {
     }
 
     fn delete(&mut self) {
+        if let Some(id) = self.selected_project() {
+            let Some(project) = self.project(Some(id)) else {
+                return;
+            };
+            let notice = format!(
+                "Deleted project {}; its tasks are kept, without a project.",
+                project.name
+            );
+            match self.db.delete_project(id) {
+                Ok(change) => self.changed(change, notice),
+                Err(e) => self.error(e.to_string()),
+            }
+            return;
+        }
         let result = match self.selected_row() {
-            Some(Row::Task(id)) => {
+            Some(Row::Task(id)) if self.focus == Pane::List => {
                 let Some(task) = self.task(id) else { return };
                 let subtasks = self
                     .tasks
@@ -478,17 +581,7 @@ impl App {
                 };
                 self.db.delete_task(id).map(|change| (change, notice))
             }
-            Some(Row::Heading(Heading::Project(Some(id)))) => {
-                let Some(project) = self.project(Some(id)) else {
-                    return;
-                };
-                let notice = format!(
-                    "Deleted project {}; its tasks are kept, without a project.",
-                    project.name
-                );
-                self.db.delete_project(id).map(|change| (change, notice))
-            }
-            Some(Row::Heading(_)) | None => return,
+            _ => return,
         };
         match result {
             Ok((change, notice)) => self.changed(change, notice),
@@ -497,8 +590,8 @@ impl App {
     }
 
     fn toggle_archived(&mut self) {
-        let Some(Row::Heading(Heading::Project(Some(id)))) = self.selected_row() else {
-            return self.error("Select a project to archive (4 lists them).");
+        let Some(id) = self.selected_project() else {
+            return self.error("Select a project to archive, in the sidebar.");
         };
         let Some(project) = self.project(Some(id)) else {
             return;
@@ -563,14 +656,23 @@ impl App {
         self.rebuild(true);
     }
 
-    /// Lays out the current view from `projects` and `tasks`, keeping the
-    /// selection on the same row when it's still there. Otherwise, with
-    /// `keep_index`, on the row that took its place (after a delete), or
-    /// on the first row.
+    /// Lays out the sidebar and the current view from `projects` and
+    /// `tasks`, keeping the selection on the same row when it's still
+    /// there. Otherwise, with `keep_index`, on the row that took its place
+    /// (after a delete), or on the first row. A view that's gone from the
+    /// sidebar (a deleted project) gives way to the entry in its place.
     fn rebuild(&mut self, keep_index: bool) {
-        let was = self.selected_row();
-        self.rows = self.build_rows();
-        self.columns = self.build_columns();
+        let index = self.sidebar_index();
+        self.sidebar = self.build_sidebar();
+        let mut was = self.selected_row();
+        if !self.sidebar.iter().any(|e| e.view == self.view) {
+            let entry = self.sidebar[index.min(self.sidebar.len() - 1)];
+            self.view = entry.view;
+            self.selected = 0;
+            was = None;
+        }
+        self.rows = self.build_rows(self.view);
+        self.columns = self.build_columns(self.week_offset);
         match was {
             Some(row) => self.select(row, keep_index),
             None => self.move_by(0),

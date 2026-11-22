@@ -1,6 +1,6 @@
 //! The views and what each lists, built from `App::projects` and
-//! `App::tasks` after every change (never while drawing): `rows` for the
-//! list views, `columns` for the week.
+//! `App::tasks` after every change (never while drawing): `sidebar` for
+//! the sidebar, `rows` for the list views, `columns` for the week.
 //!
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
@@ -13,31 +13,33 @@ use crate::task::{Status, Task};
 
 use super::App;
 
+/// What the list shows: the sidebar's selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
     Today,
     Upcoming,
     Week,
+    /// Every task, by project.
     Projects,
+    /// One project's tasks, or (`None`) the tasks without one.
+    Project(Option<i64>),
 }
 
 impl View {
-    /// In tab order; `1`–`4` pick them.
-    pub(super) const ALL: [View; 4] = [View::Today, View::Upcoming, View::Week, View::Projects];
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            View::Today => "Today",
-            View::Upcoming => "Upcoming",
-            View::Week => "Week",
-            View::Projects => "Projects",
-        }
-    }
+    /// The sidebar's first entries, always there; `1`–`4` pick them.
+    pub(super) const FIXED: [View; 4] = [View::Today, View::Upcoming, View::Week, View::Projects];
 
     /// Ordered by day rather than by project.
     pub(super) fn by_day(self) -> bool {
-        self != View::Projects
+        matches!(self, View::Today | View::Upcoming | View::Week)
     }
+}
+
+/// A sidebar entry: its view and how many open tasks it lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub(super) view: View,
+    pub(super) open: usize,
 }
 
 /// A line of a view.
@@ -153,8 +155,47 @@ impl App {
         }
     }
 
+    /// The sidebar: the fixed views, then the projects (archived ones
+    /// with `.`), then the tasks without a project when there are some.
+    pub(super) fn build_sidebar(&self) -> Vec<Entry> {
+        let projects = self
+            .projects
+            .iter()
+            .filter(|p| self.show_closed || p.archived_at.is_none())
+            .map(|p| View::Project(Some(p.id)));
+        let loose = self
+            .top_tasks()
+            .iter()
+            .any(|t| t.project_id.is_none())
+            .then_some(View::Project(None));
+        View::FIXED
+            .into_iter()
+            .chain(projects)
+            .chain(loose)
+            .map(|view| Entry {
+                view,
+                open: self.open_count(view),
+            })
+            .collect()
+    }
+
+    /// How many open top-level tasks `view` lists (the week: this one).
+    fn open_count(&self, view: View) -> usize {
+        let rows = match view {
+            View::Week => self.build_columns(0).concat(),
+            _ => self.build_rows(view),
+        };
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Task(id) => self.task(*id),
+                Row::Heading(_) => None,
+            })
+            .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
+            .count()
+    }
+
     /// The rows of a list view (none for the week, which has columns).
-    pub(super) fn build_rows(&self) -> Vec<Row> {
+    pub(super) fn build_rows(&self, view: View) -> Vec<Row> {
         let top = self.top_tasks();
         let today = self.today;
         let on = |day: NaiveDate| {
@@ -164,7 +205,7 @@ impl App {
                 .collect::<Vec<_>>()
         };
         let mut rows = Vec::new();
-        match self.view {
+        match view {
             View::Today => {
                 let doing = top
                     .iter()
@@ -224,16 +265,22 @@ impl App {
                     }
                 }
             }
+            // The list's title names the project: no heading.
+            View::Project(group) => {
+                for task in top.iter().filter(|t| t.project_id == group) {
+                    self.push_task(&mut rows, task);
+                }
+            }
         }
         rows
     }
 
-    /// The week's seven columns, Monday first, each a day heading and the
-    /// tasks on that day. Unlike Today, a task stays on its day once it's
-    /// overdue: the week is a calendar.
-    pub(super) fn build_columns(&self) -> Vec<Vec<Row>> {
+    /// The seven columns of the week `offset` weeks from this one, Monday
+    /// first, each a day heading and the tasks on that day. Unlike Today,
+    /// a task stays on its day once it's overdue: the week is a calendar.
+    pub(super) fn build_columns(&self, offset: i64) -> Vec<Vec<Row>> {
         let top = self.top_tasks();
-        let monday = week_start(self.today, self.week_offset);
+        let monday = week_start(self.today, offset);
         (0..7)
             .map(|n| {
                 let day = monday + Days::new(n);
