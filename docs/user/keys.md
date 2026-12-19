@@ -50,7 +50,7 @@ the other task keys need the list.
 | `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
 | `Enter` | Sidebar: go to its tasks |
 | `Backspace` | Back to the sidebar |
-| `1` … `8` | Overview, Inbox, Today, Tomorrow, Upcoming, Week, Month, Projects |
+| `1` … `7` | Overview, Inbox, Today, Tomorrow, Week, Month, Projects |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |
 | `h` `l` or `←` `→` | Previous / next day (Week, Month) |

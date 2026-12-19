@@ -142,7 +142,7 @@ fn an_empty_planner_says_how_to_start() {
     let t = TestApp::on_today();
     let screen = t.screen_at(80, 16);
     assert!(screen.contains("Janner"), "{screen}");
-    for view in ["Today", "Tomorrow", "Upcoming", "Week", "Projects"] {
+    for view in ["Today", "Tomorrow", "Week", "Month", "Projects"] {
         assert!(screen.contains(view), "{screen}");
     }
     assert!(screen.contains("No tasks yet. a adds one"), "{screen}");
@@ -423,11 +423,9 @@ fn adding_under_a_day_schedules_it_there() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
     t.key(KeyCode::Esc);
 
-    t.keys("5");
-    assert_eq!(t.app.cursor.view, View::Upcoming);
-    // The next seven days always show, empty ones too, to see the week
-    // ahead.
-    assert_eq!(t.rows().len(), 7);
+    // Under Tomorrow, what's added is for then.
+    t.keys("4");
+    assert_eq!(t.app.cursor.view, View::Tomorrow);
     assert_eq!(
         t.rows()[0],
         format!(
@@ -435,16 +433,11 @@ fn adding_under_a_day_schedules_it_there() {
             (t.app.planner.today() + chrono::Days::new(1)).format("%a %-d %b")
         )
     );
-    // Headings aren't picked; under a task, a adds on its day.
-    t.add(&format!("dentist on:{}", t.day(3)));
-    t.select("dentist").keys("a");
-    assert_eq!(
-        t.app.input.as_ref().unwrap().text,
-        format!(" on:{}", t.day(3))
-    );
+    t.keys("a");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");
     t.keys("call mum").key(KeyCode::Enter);
-    assert_eq!(t.rows()[4], "  [ ] call mum  30m");
-    assert_eq!(t.app.cursor.selected, 4);
+    assert_eq!(t.rows()[1], "  [ ] call mum  30m");
+    assert_eq!(t.app.cursor.selected, 1);
 }
 
 #[test]
@@ -463,15 +456,6 @@ fn headings_arent_picked() {
     // Past the ends, it stays.
     t.keys("j");
     assert_eq!(t.app.selected_task().unwrap().title, "c");
-}
-
-#[test]
-fn upcoming_shows_later_days_that_have_tasks() {
-    let mut t = TestApp::on_today();
-    t.add(&format!("dentist on:{}", t.day(20))).keys("5");
-    let rows = t.rows();
-    assert_eq!(rows.len(), 9);
-    assert_eq!(rows[8], "  [ ] dentist  30m");
 }
 
 #[test]
@@ -497,13 +481,13 @@ fn the_week_is_a_column_a_day() {
     let monday = week_start(t.app.planner.today(), 0);
     t.add(&format!("plan on:{monday}"))
         .add(&format!("review on:{}", monday + chrono::Days::new(4)));
-    t.keys("6");
+    t.keys("5");
     assert_eq!(t.app.cursor.view, View::Week);
     // Opens on the selected task's day (the one just added); with no
     // task to follow, on today's.
     assert_eq!(t.app.cursor.week_day, 4);
     let mut fresh = TestApp::on_today();
-    fresh.keys("6");
+    fresh.keys("5");
     assert_eq!(
         fresh.app.cursor.week_day,
         (fresh.app.planner.today() - monday).num_days() as usize
@@ -557,7 +541,6 @@ fn the_sidebar_picks_what_the_list_shows() {
             "Inbox 2",
             "Today 1",
             "Tomorrow 1",
-            "Upcoming 0",
             "Week 1",
             "Month 1",
             "Projects 4",
@@ -569,7 +552,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     // goes.
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
-    t.keys("jjjjj");
+    t.keys("jjjj");
     assert_eq!(t.app.cursor.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
@@ -647,11 +630,11 @@ fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
     t.add("water plants on:today");
     t.select("water");
-    t.keys("8");
+    t.keys("7");
     assert_eq!(t.app.cursor.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     // Through a view that doesn't list it, and back.
-    t.keys("5");
+    t.keys("4");
     t.keys("3");
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
 }
@@ -721,7 +704,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("37 commands"),
+        t.screen_at(80, 24).contains("36 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1212,7 +1195,7 @@ fn p_moves_a_task_to_a_project() {
     // Out of the Inbox, which is now empty.
     assert!(t.rows().is_empty());
     // A name no project has makes one.
-    t.keys("8")
+    t.keys("7")
         .select("an idea")
         .keys("p")
         .keys("garden")
@@ -1358,7 +1341,7 @@ fn the_wheel_moves_through_what_its_over() {
     wheel(&mut t, x, y, false);
     assert_eq!(t.app.selected_task().unwrap().title, "a");
     // Over the sidebar, it moves through the entries (focus stays).
-    let (x, y) = find(&t, "Upcoming");
+    let (x, y) = find(&t, "Tomorrow");
     wheel(&mut t, x, y, true);
     assert_eq!(t.app.focus, Pane::List);
     assert_eq!(t.app.cursor.view, View::Projects);
@@ -1446,7 +1429,7 @@ fn the_month_is_a_box_a_day() {
     let mut t = TestApp::on_today();
     let today = t.app.planner.today();
     t.add("water plants on:today").add("plan on:today");
-    t.keys("7");
+    t.keys("6");
     assert_eq!(t.app.cursor.view, View::Month);
     // A whole number of weeks, Monday first, with today's month in it.
     let (first, start, weeks) = janner_core::views::month_grid(today, 0);
@@ -1613,7 +1596,7 @@ fn the_days_booked_time_shows_under_its_tasks() {
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
     // The week: each day's timeline under its tasks, its total by it.
-    t.keys("6");
+    t.keys("5");
     let week = t.screen_at(240, 30);
     assert!(week.contains("3h30"), "{week}");
     assert!(week.contains('█'), "{week}");
@@ -1658,7 +1641,7 @@ fn the_sidebar_marks_the_view_the_list_shows() {
     assert_eq!(marked.len(), 1, "{screen}");
     assert!(marked[0].contains("Today"), "{screen}");
     // It follows the view.
-    t.keys("8");
+    t.keys("7");
     let screen = t.screen_at(120, 20);
     let marked = screen
         .lines()
@@ -1765,7 +1748,7 @@ fn capital_o_books_the_soonest_free_time_today() {
 fn dragging_on_a_timeline_books_the_selected_task() {
     use crossterm::event::{MouseButton, MouseEventKind};
     let mut t = TestApp::new();
-    t.add("review on:tomorrow").keys("6");
+    t.add("review on:tomorrow").keys("5");
     // Tomorrow is in this week unless today is Sunday; then next week's.
     let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     if week_start(tomorrow, 0) != week_start(t.app.planner.today(), 0) {
@@ -2148,7 +2131,7 @@ fn a_dragged_slot_takes_a_task_or_makes_one() {
 fn the_calendars_details_are_the_task_or_the_day() {
     let mut t = TestApp::new();
     t.add("review on:today 9:00 1h est:1h");
-    t.keys("6");
+    t.keys("5");
     // The week: on the task, its details (focusable, to edit).
     t.app.cursor.week_day =
         (t.app.planner.today() - week_start(t.app.planner.today(), 0)).num_days() as usize;
@@ -2165,7 +2148,7 @@ fn the_calendars_details_are_the_task_or_the_day() {
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("1 task"), "{screen}");
     // The month: always the day.
-    t.keys("7");
+    t.keys("6");
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Booked"), "{screen}");
     let hits = t.app.hits.borrow();
@@ -2183,7 +2166,7 @@ fn the_weeks_hours_line_up() {
     for i in 0..4 {
         t.add(&format!("busy {i} on:{monday}"));
     }
-    t.keys("6");
+    t.keys("5");
     t.screen_at(160, 40);
     let hits = t.app.hits.borrow();
     let tops = hits
@@ -2198,7 +2181,7 @@ fn the_weeks_hours_line_up() {
 #[test]
 fn c_captures_to_the_inbox_where_you_are() {
     let mut t = TestApp::new();
-    t.add("release p:janner").keys("8");
+    t.add("release p:janner").keys("7");
     t.select("release");
     let (view, selected) = (t.app.cursor.view, t.app.selected_task().map(|t| t.id));
     t.keys("c");
@@ -2374,4 +2357,18 @@ fn a_paste_goes_in_whole() {
         panic!("no palette");
     };
     assert_eq!(form.input, "/hel p");
+}
+
+#[test]
+fn a_selected_days_tasks_show_under_its_schedule() {
+    let mut t = TestApp::new();
+    // Due today, not booked: not on the timeline, so listed under it.
+    t.add("pay rent due:today");
+    t.keys("6");
+    assert_eq!(t.app.cursor.view, View::Month);
+    let screen = t.screen_at(160, 48);
+    assert!(screen.contains("Tasks"), "{screen}");
+    // Cut short in the day's box, whole under the day's schedule.
+    assert!(screen.contains("pay re…"), "{screen}");
+    assert!(screen.contains("[ ] pay rent"), "{screen}");
 }

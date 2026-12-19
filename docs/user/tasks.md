@@ -168,7 +168,8 @@ instead. See [Tracking time](time.md).
 
 ## Where tasks show
 
-Tasks show in four views (Today, Upcoming, Week and Projects), each
+Tasks show in the day views (Today, Tomorrow, Week and Month) and in
+Projects, each
 described in [Views](views.md). A due date shows in yellow on the day and
 red once it's past.
 

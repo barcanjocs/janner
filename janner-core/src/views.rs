@@ -6,8 +6,6 @@
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
 
-use std::collections::BTreeSet;
-
 use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta};
 
 use crate::planner::Planner;
@@ -22,7 +20,6 @@ pub enum View {
     Today,
     /// Tomorrow, to plan it the evening before.
     Tomorrow,
-    Upcoming,
     Week,
     /// A box a day, a row a week.
     Month,
@@ -39,12 +36,11 @@ impl View {
     pub const INBOX: View = View::Project(None);
 
     /// The sidebar's first entries, always there; `1`–`8` pick them.
-    pub const FIXED: [View; 8] = [
+    pub const FIXED: [View; 7] = [
         View::Overview,
         View::INBOX,
         View::Today,
         View::Tomorrow,
-        View::Upcoming,
         View::Week,
         View::Month,
         View::Projects,
@@ -54,7 +50,7 @@ impl View {
     pub fn by_day(self) -> bool {
         matches!(
             self,
-            View::Today | View::Tomorrow | View::Upcoming | View::Week | View::Month
+            View::Today | View::Tomorrow | View::Week | View::Month
         )
     }
 
@@ -171,7 +167,6 @@ impl Planner {
             View::Overview => "Overview",
             View::Today => "Today",
             View::Tomorrow => "Tomorrow",
-            View::Upcoming => "Upcoming",
             View::Week => "Week",
             View::Month => "Month",
             View::Projects => "Projects",
@@ -204,10 +199,6 @@ pub fn overdue(task: &Task, now: NaiveDateTime) -> bool {
     };
     !task.status.is_closed() && passed
 }
-
-/// How many days after today Upcoming always shows, empty or not, so
-/// there's a heading to add to; later days show when they have tasks.
-const UPCOMING_DAYS: u64 = 7;
 
 /// The month `offset` months from `today`'s: its first day, the Monday
 /// its grid starts on, and how many weeks the grid has (4 to 6).
@@ -469,21 +460,6 @@ impl<'a> Views<'a> {
                     .collect::<Vec<_>>();
                 if !unbooked.is_empty() {
                     self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
-                }
-            }
-            View::Upcoming => {
-                let last_always = today + Days::new(UPCOMING_DAYS);
-                for n in 1..=UPCOMING_DAYS {
-                    let day = today + Days::new(n);
-                    self.push_group(&mut rows, Heading::Day(day), on(day));
-                }
-                let later = top
-                    .iter()
-                    .flat_map(|t| self.planner.days_of(t))
-                    .filter(|day| *day > last_always)
-                    .collect::<BTreeSet<_>>();
-                for day in later {
-                    self.push_group(&mut rows, Heading::Day(day), on(day));
                 }
             }
             View::Week | View::Month => {}

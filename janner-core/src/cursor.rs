@@ -325,11 +325,88 @@ impl Cursor {
         first + Days::new(self.week_day as u64)
     }
 
+    /// Goes to task `id`: selected where the view lists it, else in the
+    /// first of Today, its project and Projects that does. False when
+    /// none lists it (closed, with closed tasks hidden).
+    pub fn go_to(&mut self, planner: &Planner, id: i64) -> bool {
+        let row = Row::Task(id);
+        if self.current_view_has(id) {
+            self.select(row, false);
+            return true;
+        }
+        let Some(task) = planner.task(id) else {
+            return false;
+        };
+        let top = task.parent_id.and_then(|p| planner.task(p)).unwrap_or(task);
+        for view in [View::Today, View::Project(top.project_id), View::Projects] {
+            if !self.sidebar.iter().any(|e| e.view == view) {
+                continue;
+            }
+            self.show_view(planner, view);
+            if self.current_view_has(id) {
+                self.select(row, false);
+                return true;
+            }
+        }
+        false
+    }
+
     /// The day the view plans: tomorrow in Tomorrow, else today.
     pub fn planned_day(&self, planner: &Planner) -> NaiveDate {
         match self.view {
             View::Tomorrow => planner.today() + Days::new(1),
             _ => planner.today(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::db::Db;
+
+    static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    fn planner() -> (Planner, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "janner-cursor-test-{}-{}",
+            std::process::id(),
+            TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open_at(&dir.join("janner.db")).unwrap();
+        (Planner::new(db).unwrap(), dir)
+    }
+
+    fn add(planner: &mut Planner, line: &str) -> i64 {
+        let done = planner.add(line, None).unwrap();
+        planner.record(done.change).unwrap();
+        done.task.unwrap()
+    }
+
+    #[test]
+    fn go_to_finds_a_view_that_lists_the_task() {
+        let (mut planner, dir) = planner();
+        // With projects: the Overview lists the Inbox's first few.
+        let today = add(&mut planner, "call the bank p:home on:today");
+        let later = add(&mut planner, "pay rent p:home");
+        let mut cursor = Cursor::new(&planner);
+        // On the Overview, which lists neither: Today has the first.
+        assert!(cursor.go_to(&planner, today));
+        assert_eq!(cursor.view, View::Today);
+        assert_eq!(cursor.selected_row(), Some(Row::Task(today)));
+        // Not in Today: its project.
+        assert!(cursor.go_to(&planner, later));
+        assert!(matches!(cursor.view, View::Project(Some(_))));
+        assert_eq!(cursor.selected_row(), Some(Row::Task(later)));
+        // Already listed: the view stays.
+        let view = cursor.view;
+        assert!(cursor.go_to(&planner, later));
+        assert_eq!(cursor.view, view);
+        drop(planner);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

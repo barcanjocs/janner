@@ -3,7 +3,7 @@
 Janner is made to fill the screen, in three panes:
 
 - **The sidebar**, on the left: the Overview and the Inbox, then Today,
-  Tomorrow, Upcoming, Week and Month, then Projects with every project
+  Tomorrow, Week and Month, then Projects with every project
   under it, each with how many open tasks it has.
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
@@ -24,8 +24,8 @@ Janner opens on the **Overview**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `8` jump to the Overview, the Inbox, Today, Tomorrow, Upcoming,
-  Week, Month and Projects from anywhere.
+- `1` to `7` jump to the Overview, the Inbox, Today, Tomorrow, Week,
+  Month and Projects from anywhere.
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -120,12 +120,6 @@ For planning the next day the evening before:
 Here `a` adds a task for tomorrow, `o` opens the booking picker on
 tomorrow, and `O` books tomorrow's first free time.
 
-## Upcoming
-
-The days ahead: the next seven always, so each has a heading to add to,
-then any later day that has tasks. `a` under a day adds a task for that
-day.
-
 ## Week
 
 A calendar week, a column a day, Monday first, with today's day in the
@@ -169,7 +163,7 @@ gives the month more room.
 The tasks that have no project yet: where a task goes when you're not
 sure where it belongs. Any task added without `p:` lands here; the
 Overview shows its first few. A task in the Inbox with a day also shows on that day
-in Today, Upcoming and Week.
+in Today, Week and Month.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,

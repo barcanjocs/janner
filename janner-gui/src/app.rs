@@ -1245,7 +1245,7 @@ impl Janner {
             Key::CtrlU => self.scroll_details(-1.),
             Key::Char('?') => self.overlay = Some(Overlay::Help),
             Key::Char('/') => self.open_palette(window, cx),
-            Key::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
+            Key::Char(c @ '1'..='7') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
             Key::Tab => {
                 self.pane = match self.pane {
                     Pane::Sidebar => Pane::List,
@@ -1558,6 +1558,22 @@ impl Janner {
             done
         });
         self.act(result, window, cx);
+    }
+
+    /// From the strip: the task being worked on, selected in a view that
+    /// lists it, its details beside.
+    pub fn go_to_running(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.planner.running().and_then(|s| s.task_id) else {
+            return;
+        };
+        if self.cursor.go_to(&self.planner, id) {
+            self.pane = Pane::List;
+            self.detail_item = 0;
+            self.scroll_to_selection();
+        } else {
+            self.notice("It's in no view shown; . shows closed tasks.", window, cx);
+        }
+        cx.notify();
     }
 
     /// `f`: the session alone, large; with nothing running, how to start.

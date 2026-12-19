@@ -488,6 +488,118 @@ impl Janner {
                     }),
             )
             .child(self.timeline(day, day == self.planner.today(), true, None, Use::Day, cx))
+            .child(self.day_tasks(day, cx))
+            .into_any_element()
+    }
+
+    /// Under a day's schedule, its tasks: those booked on it and those
+    /// due then, which a timeline doesn't show unless they're booked at a
+    /// time. A click selects one.
+    fn day_tasks(&self, day: NaiveDate, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let day_index = self.cursor.week_day;
+        let column = self
+            .cursor
+            .columns
+            .get(day_index)
+            .cloned()
+            .unwrap_or_default();
+        let rows = column
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter_map(|(index, row)| {
+                let Row::Task(id) = row else { return None };
+                let task = self.planner.task(*id)?;
+                let details = self.views().row_details(
+                    task,
+                    Some(Heading::Day(day)),
+                    task.parent_id.is_none(),
+                );
+                let selected = self.cursor.selected == index;
+                let id = *id;
+                Some(
+                    div()
+                        .id(ElementId::named_usize("day-detail", index))
+                        .h_flex()
+                        .gap_2()
+                        .px_1()
+                        .py_0p5()
+                        .rounded_sm()
+                        .text_sm()
+                        .when(task.parent_id.is_some(), |row| row.pl_5())
+                        .when(selected, |row| row.bg(theme.list_active))
+                        .hover(|row| row.bg(theme.list_hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.click_row(Some(day_index), index, cx)
+                        }))
+                        .child(
+                            gpui_kit::component::checkbox::Checkbox::new(ElementId::named_usize(
+                                "day-detail-done",
+                                id as usize,
+                            ))
+                            .checked(task.status == Status::Done)
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.toggle_status_of(id, Status::Done, window, cx)
+                                },
+                            )),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .when(task.status.is_closed(), |t| {
+                                    t.line_through().text_color(theme.muted_foreground)
+                                })
+                                .child(task.title.clone()),
+                        )
+                        .child(div().h_flex().flex_none().gap_1().text_xs().children(
+                            details.into_iter().enumerate().flat_map(|(i, said)| {
+                                let sep = (i > 0)
+                                    .then(|| div().text_color(theme.muted_foreground).child("·"));
+                                let part = div()
+                                    .text_color(style::tone(said.tone, cx))
+                                    .child(said.text);
+                                sep.into_iter().chain(std::iter::once(part))
+                            }),
+                        )),
+                )
+            })
+            .collect::<Vec<_>>();
+        let empty = rows.is_empty();
+        div()
+            .v_flex()
+            .gap_0p5()
+            .pt_3()
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .pb_1()
+                    .border_b_1()
+                    .border_color(theme.border.opacity(0.6))
+                    .child(div().font_semibold().child("Tasks"))
+                    .when(!empty, |head| {
+                        head.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(rows.len().to_string()),
+                        )
+                    }),
+            )
+            .when(empty, |col| {
+                col.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child("None that day."),
+                )
+            })
+            .children(rows)
             .into_any_element()
     }
 

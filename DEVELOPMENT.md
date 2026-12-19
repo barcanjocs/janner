@@ -95,7 +95,11 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1400x860
   target/debug/janner-gui < script`, lines like `type 3`, `key tab`,
   `click label:Today`, `drag 600 650 600 730`, `screenshot /tmp/a.png`,
-  `quit` (gpui-kit.com/docs/driver.md). The sidebar takes its pane's
+  `quit` (gpui-kit.com/docs/driver.md). The strip's task name (and its
+  Go to it) selects the running task in a view that lists it
+  (`Cursor::go_to`: the view, else Today, its project, Projects). In
+  the calendars, a selected day's details list its tasks under its
+  schedule, booked or only due (both front ends). The sidebar takes its pane's
   width explicitly (GPUI Kit's `Sidebar` is 255px unless told). Not yet
   looked at: the dark theme, Linux.
 - Next: backlog 6 (looking back): Jiary's week and month views and
@@ -342,7 +346,8 @@ to work on it, as a task may take several sittings before it's done.
 - **Tomorrow** (asked for 2026-11-22: the maintainer plans the next day
   at the end of the one before): tomorrow's tasks and timeline, what's
   left from today, what needs booking; `a`, `o`, `O` plan for tomorrow.
-- **Upcoming:** by day, the next seven always, then later days with tasks.
+- **Upcoming** went (2026-12-19): the Week shows the days ahead
+  better; `1`–`7` are the views now.
 - **Week:** a column a day, `[` `]` for other weeks; events with item 7.
   Each column is the day, its tasks (the same room in every column, so
   the hours line up), then its timeline. The details: in the Week, the

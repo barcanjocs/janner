@@ -559,15 +559,24 @@ impl App {
         let block = pane_block(Line::from(title), false);
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        let tasks = self
+        let column = self
             .cursor
             .columns
             .get(self.cursor.week_day)
-            .map_or(0, |c| c.len().saturating_sub(1));
-        let [about, _, timeline] = Layout::vertical([
+            .cloned()
+            .unwrap_or_default();
+        let tasks = column.len().saturating_sub(1);
+        // Its tasks under its schedule, booked or only due: a third of the
+        // pane at most, the heading's line and one a task.
+        let room = match tasks {
+            0 => 0,
+            n => (n as u16 + 2).min(inner.height / 3),
+        };
+        let [about, _, timeline, list] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Fill(1),
+            Constraint::Length(room),
         ])
         .areas(inner);
         let line = match tasks {
@@ -576,6 +585,19 @@ impl App {
         };
         frame.render_widget(Paragraph::new(Span::styled(line, theme::DETAIL)), about);
         self.draw_timeline(frame, day, timeline, day == self.planner.today(), true);
+        if room > 0 {
+            let width = usize::from(list.width);
+            let mut lines = vec![Line::default(), section("Tasks", &tasks.to_string(), width)];
+            let style = selected_style(self.focus == Pane::List);
+            lines.extend(column.iter().enumerate().skip(1).map(|(i, row)| {
+                let line = self.day_task_line(*row, width, false);
+                match i == self.cursor.selected {
+                    true => line.style(style),
+                    false => line,
+                }
+            }));
+            frame.render_widget(Paragraph::new(lines), list);
+        }
     }
 
     /// The selected task, all of it: title, project and status, its days,
