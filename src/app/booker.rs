@@ -45,10 +45,7 @@ const OPENS_AT: i64 = 7 * 60 + 30;
 impl App {
     /// The day the view plans: tomorrow in Tomorrow, else today.
     fn planned_day(&self) -> NaiveDate {
-        match self.view {
-            janner_core::views::View::Tomorrow => self.planner.today() + Days::new(1),
-            _ => self.planner.today(),
-        }
+        self.cursor.planned_day(&self.planner)
     }
 
     /// `o`: the picker for the selected task, on the day the view plans

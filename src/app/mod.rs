@@ -18,6 +18,7 @@ use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use janner_core::actions::Done;
+use janner_core::cursor::Cursor;
 use janner_core::db::{Change, DbError, SHIFT_MINUTES};
 use janner_core::details::{Field, Item};
 use janner_core::planner::Planner;
@@ -25,7 +26,7 @@ use janner_core::quick_add;
 use janner_core::session::Detour;
 use janner_core::settings::{Divider, Settings};
 use janner_core::task::{Status, Task};
-use janner_core::views::{Entry, Heading, Row, View, Views, month_grid, week_start};
+use janner_core::views::{Heading, Row, View, Views};
 
 use palette::PaletteForm;
 
@@ -46,6 +47,8 @@ mod text;
 pub struct App {
     /// The db, what's in it, and the last change.
     planner: Planner,
+    /// The view, what it lists, and the selection.
+    cursor: Cursor,
     /// The few seconds after work ends, when `1`–`3` rate its focus.
     rating: Option<Rating>,
     /// What keys act on.
@@ -82,28 +85,6 @@ pub struct App {
     /// Whether the last frame had room for the details (set by `draw`):
     /// they can't be focused when they're hidden.
     details_shown: Cell<bool>,
-    /// The views and projects to pick from; `view` is always one of them.
-    sidebar: Vec<Entry>,
-    view: View,
-    /// What a list view shows, in order; `selected` indexes it.
-    rows: Vec<Row>,
-    /// What the week shows: a column a day, Monday first, each a heading
-    /// and that day's tasks. `week_day` picks the column and `selected`
-    /// the row in it.
-    columns: Vec<Vec<Row>>,
-    week_day: usize,
-    /// Weeks from this one that the week view shows.
-    week_offset: i64,
-    /// Months from this one that the month view shows; its days are
-    /// `columns` too, `week_day` the selected one.
-    month_offset: i64,
-    selected: usize,
-    /// The task last selected when the view changed, selected again in
-    /// the next view that lists it (Tab through views that don't, and
-    /// back to it).
-    view_task: Option<i64>,
-    /// Show done and dropped tasks and archived projects too.
-    show_closed: bool,
     /// The line being typed, when one is open.
     input: Option<Input>,
     /// The help screen or the palette, over the view.
@@ -237,8 +218,10 @@ enum Message {
 
 impl App {
     pub fn new(planner: Planner) -> Self {
+        let cursor = Cursor::new(&planner);
         let mut app = Self {
             planner,
+            cursor,
             rating: None,
             focus: Pane::List,
             focus_view: false,
@@ -254,17 +237,6 @@ impl App {
             detail_height: Cell::new(0),
             input_width: Cell::new(60),
             details_shown: Cell::new(true),
-            sidebar: Vec::new(),
-            // The Inbox first: what's new, before what's planned.
-            view: View::Overview,
-            rows: Vec::new(),
-            columns: Vec::new(),
-            week_day: 0,
-            week_offset: 0,
-            month_offset: 0,
-            selected: 0,
-            view_task: None,
-            show_closed: false,
             input: None,
             overlay: None,
             message: None,
@@ -427,9 +399,9 @@ impl App {
     /// Keys on the panes (also what the palette's commands run). Returns
     /// true when the app should quit.
     fn list_key(&mut self, code: KeyCode) -> bool {
-        let week = self.view == View::Week;
-        let month = self.view == View::Month;
-        let grid = self.view.is_grid();
+        let week = self.cursor.view == View::Week;
+        let month = self.cursor.view == View::Month;
+        let grid = self.cursor.view.is_grid();
         let sidebar = self.focus == Pane::Sidebar;
         let details = self.focus == Pane::Details;
         match code {
@@ -482,7 +454,7 @@ impl App {
             KeyCode::Char('z') => self.toggle_archived(),
             KeyCode::Char('u') => self.undo(),
             KeyCode::Char('.') => {
-                self.show_closed = !self.show_closed;
+                self.cursor.show_closed = !self.cursor.show_closed;
                 self.rebuild(true);
             }
             KeyCode::Char('W') => self.open_work(),
@@ -516,179 +488,59 @@ impl App {
         false
     }
 
-    /// Moves the sidebar's selection, showing what it lands on.
     fn move_in_sidebar(&mut self, delta: isize) {
-        let index = self.sidebar_index();
-        let last = self.sidebar.len().saturating_sub(1);
-        let index = index.saturating_add_signed(delta).min(last);
-        if let Some(entry) = self.sidebar.get(index) {
-            self.show_view(entry.view);
-        }
+        self.cursor.move_in_sidebar(&self.planner, delta);
     }
 
-    /// Where `view` is in the sidebar.
     fn sidebar_index(&self) -> usize {
-        self.sidebar
-            .iter()
-            .position(|e| e.view == self.view)
-            .unwrap_or(0)
+        self.cursor.sidebar_index()
     }
 
-    /// Switches to `view`, on the selected task (or the one before, see
-    /// `view_task`) when it's there too; the week opens on today's column.
     fn show_view(&mut self, view: View) {
-        if view == self.view {
-            return;
-        }
-        if let Some(Row::Task(id)) = self.selected_row() {
-            self.view_task = Some(id);
-        }
-        match view {
-            View::Week => {
-                self.week_offset = 0;
-                self.week_day = (self.planner.today() - week_start(self.planner.today(), 0))
-                    .num_days() as usize;
-            }
-            View::Month => {
-                self.month_offset = 0;
-                let (_, start, _) = month_grid(self.planner.today(), 0);
-                self.week_day = (self.planner.today() - start).num_days() as usize;
-            }
-            _ => {}
-        }
-        self.view = view;
-        self.selected = 0;
-        self.rows = self.views().build_rows(view);
-        self.columns = self.build_grid();
-        match self.view_task {
-            Some(id) => self.select(Row::Task(id), false),
-            None => self.move_by(0),
-        }
+        self.cursor.show_view(&self.planner, view);
     }
 
     fn move_day(&mut self, delta: isize) {
-        let last = self.columns.len().saturating_sub(1);
-        self.week_day = self.week_day.saturating_add_signed(delta).min(last);
-        self.move_by(0);
+        self.cursor.move_day(delta);
     }
 
-    /// `j` `k` in the month: through the day's tasks, and past either end
-    /// to the same day in the week below or above.
     fn move_in_month(&mut self, delta: isize) {
-        let last = self.row_count().saturating_sub(1);
-        match (delta > 0, self.selected) {
-            (true, at) if at >= last && self.week_day + 7 < self.columns.len() => {
-                self.week_day += 7;
-                self.selected = 0;
-            }
-            (false, 0) if self.week_day >= 7 => {
-                self.week_day -= 7;
-                self.selected = self.row_count().saturating_sub(1);
-            }
-            _ => self.move_by(delta),
-        }
+        self.cursor.move_in_month(delta);
     }
 
-    /// `[` `]` in the month: the month before or after, on its first day.
     fn move_month(&mut self, delta: i64) {
-        self.month_offset += delta;
-        let (first, start, _) = month_grid(self.planner.today(), self.month_offset);
-        self.week_day = (first - start).num_days() as usize;
-        self.selected = 0;
-        self.columns = self.build_grid();
+        self.cursor.move_month(&self.planner, delta);
     }
 
     fn move_week(&mut self, delta: i64) {
-        self.week_offset += delta;
-        self.selected = 0;
-        self.rebuild(false);
+        self.cursor.move_week(&self.planner, delta);
     }
 
-    /// The rows the selection moves through: the list's, or the week's
-    /// selected column.
-    fn current_rows(&self) -> &[Row] {
-        match self.view {
-            View::Week | View::Month => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
-            _ => &self.rows,
-        }
-    }
-
-    /// Whether the current view lists task `id` (in the week, in any
-    /// column).
     fn current_view_has(&self, id: i64) -> bool {
-        let row = Row::Task(id);
-        match self.view {
-            View::Week | View::Month => self.columns.iter().any(|column| column.contains(&row)),
-            _ => self.rows.contains(&row),
-        }
+        self.cursor.current_view_has(id)
     }
 
-    fn row_count(&self) -> usize {
-        self.current_rows().len()
-    }
-
-    /// Moves the selection `delta` rows. In the lists only tasks are
-    /// picked: headings are stepped over, and a selection left on one
-    /// (after a change, a switch) goes to the nearest task. In the
-    /// calendars a day's heading is the day, and stays pickable.
     fn move_by(&mut self, delta: isize) {
-        let last = self.row_count().saturating_sub(1);
-        if self.view.is_grid() {
-            self.selected = self.selected.saturating_add_signed(delta).min(last);
-            return;
-        }
-        let is_task = |app: &Self, i: usize| matches!(app.rows.get(i), Some(Row::Task(_)));
-        let mut at = self.selected.min(last);
-        for _ in 0..delta.unsigned_abs() {
-            let next = match delta > 0 {
-                true => (at + 1..=last).find(|&i| is_task(self, i)),
-                false => (0..at).rev().find(|&i| is_task(self, i)),
-            };
-            match next {
-                Some(i) => at = i,
-                None => break,
-            }
-        }
-        // Not on a task: the next one down, else up.
-        if !is_task(self, at) {
-            at = (at..=last)
-                .find(|&i| is_task(self, i))
-                .or_else(|| (0..at).rev().find(|&i| is_task(self, i)))
-                .unwrap_or(at);
-        }
-        self.selected = at;
+        self.cursor.move_by(delta);
     }
 
-    /// `g` and `G`: the first and last task (in a calendar day, row).
     fn select_end(&mut self, last: bool) {
-        self.selected = match last {
-            true => self.row_count().saturating_sub(1),
-            false => 0,
-        };
-        let back = if last { -1 } else { 1 };
-        self.move_by(0);
-        // move_by(0) goes down first: from the end, go up instead.
-        if last && !self.view.is_grid() && !matches!(self.selected_row(), Some(Row::Task(_))) {
-            self.move_by(back);
-        }
+        self.cursor.select_end(last);
     }
 
     fn selected_row(&self) -> Option<Row> {
-        self.current_rows().get(self.selected).copied()
+        self.cursor.selected_row()
     }
 
     fn selected_task(&self) -> Option<&Task> {
-        match self.selected_row()? {
-            Row::Task(id) => self.planner.task(id),
-            Row::Heading(_) => None,
-        }
+        self.cursor.selected_task(&self.planner)
     }
 
     /// The project the focused pane is on: the sidebar's, or the list's
     /// heading.
     fn selected_project(&self) -> Option<i64> {
         match self.focus {
-            Pane::Sidebar => match self.view {
+            Pane::Sidebar => match self.cursor.view {
                 View::Project(id) => id,
                 _ => None,
             },
@@ -700,16 +552,8 @@ impl App {
         }
     }
 
-    /// The heading the selection is under (or on).
     fn current_heading(&self) -> Option<Heading> {
-        let rows = self.current_rows();
-        rows[..(self.selected + 1).min(rows.len())]
-            .iter()
-            .rev()
-            .find_map(|row| match row {
-                Row::Heading(heading) => Some(*heading),
-                Row::Task(_) => None,
-            })
+        self.cursor.current_heading()
     }
 
     fn open(&mut self, purpose: Purpose, text: String, cursor: usize) {
@@ -738,7 +582,7 @@ impl App {
     /// What `a` and `W` start the line with: the `p:` or `on:` of where
     /// the selection is.
     fn add_context(&self) -> String {
-        let heading = match (self.focus, self.view) {
+        let heading = match (self.focus, self.cursor.view) {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(self.planner.today())),
             // Planning tomorrow: what's added is for then.
             (_, View::Tomorrow) => Some(Heading::Day(self.planner.today() + chrono::Days::new(1))),
@@ -1124,7 +968,7 @@ impl App {
             return;
         };
         let archive = project.archived_at.is_none();
-        let hidden = archive && !self.show_closed;
+        let hidden = archive && !self.cursor.show_closed;
         let result = self.planner.set_archived(id, archive).map(|mut done| {
             if hidden {
                 done.summary = format!(
@@ -1200,70 +1044,15 @@ impl App {
         }
     }
 
-    /// The views as they show now: closed tasks too, with `.`.
     fn views(&self) -> Views<'_> {
-        Views::new(&self.planner, self.show_closed)
+        self.cursor.views(&self.planner)
     }
 
-    /// What the current view's calendar shows: the week's or the month's
-    /// days; none for a list.
-    fn build_grid(&self) -> Vec<Vec<Row>> {
-        match self.view {
-            View::Week => self.views().build_columns(self.week_offset),
-            View::Month => self.views().build_month(self.month_offset).1,
-            _ => Vec::new(),
-        }
-    }
-
-    /// Lays out the sidebar and the current view from `projects` and
-    /// `tasks`, keeping the selection on the same row when it's still
-    /// there. Otherwise, with `keep_index`, on the row that took its place
-    /// (after a delete), or on the first row. A view that's gone from the
-    /// sidebar (a deleted project) gives way to the entry in its place.
     fn rebuild(&mut self, keep_index: bool) {
-        let index = self.sidebar_index();
-        self.sidebar = self.views().build_sidebar();
-        let mut was = self.selected_row();
-        if !self.sidebar.iter().any(|e| e.view == self.view) {
-            let entry = self.sidebar[index.min(self.sidebar.len() - 1)];
-            self.view = entry.view;
-            self.selected = 0;
-            was = None;
-        }
-        self.rows = self.views().build_rows(self.view);
-        self.columns = self.build_grid();
-        match was {
-            Some(row) => self.select(row, keep_index),
-            None => self.move_by(0),
-        }
+        self.cursor.rebuild(&self.planner, keep_index);
     }
 
-    /// Selects `row` when the view has it (in the week, in whichever
-    /// column); otherwise see `rebuild`.
     fn select(&mut self, row: Row, keep_index: bool) {
-        let found = match self.view {
-            View::Week | View::Month => {
-                self.columns.iter().enumerate().find_map(|(day, column)| {
-                    let index = column.iter().position(|r| *r == row)?;
-                    Some((day, index))
-                })
-            }
-            _ => self
-                .rows
-                .iter()
-                .position(|r| *r == row)
-                .map(|index| (self.week_day, index)),
-        };
-        match found {
-            Some((day, index)) => {
-                self.week_day = day;
-                self.selected = index;
-            }
-            None if keep_index => self.move_by(0),
-            None => {
-                self.selected = 0;
-                self.move_by(0);
-            }
-        }
+        self.cursor.select(row, keep_index);
     }
 }

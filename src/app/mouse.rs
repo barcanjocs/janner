@@ -225,7 +225,7 @@ impl App {
         match target {
             Target::Entry(index) => {
                 self.focus = Pane::Sidebar;
-                if let Some(entry) = self.sidebar.get(index) {
+                if let Some(entry) = self.cursor.sidebar.get(index) {
                     self.show_view(entry.view);
                 }
                 if double {
@@ -234,19 +234,22 @@ impl App {
             }
             Target::Row(row) => {
                 // A heading isn't picked.
-                if !matches!(self.rows.get(row), Some(janner_core::views::Row::Task(_))) {
+                if !matches!(
+                    self.cursor.rows.get(row),
+                    Some(janner_core::views::Row::Task(_))
+                ) {
                     return;
                 }
                 self.focus = Pane::List;
-                self.selected = row;
+                self.cursor.selected = row;
                 if double {
                     self.open_edit();
                 }
             }
             Target::Day(day, row) => {
                 self.focus = Pane::List;
-                self.week_day = day;
-                self.selected = row;
+                self.cursor.week_day = day;
+                self.cursor.selected = row;
                 if double {
                     self.open_edit();
                 }

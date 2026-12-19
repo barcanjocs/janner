@@ -1,0 +1,335 @@
+//! Where a front end is: the view, what it lists (rows, or the calendar's
+//! days), and the selection in it, kept on the same task across changes
+//! and views. The TUI and the GUI move through Janner the same way.
+
+use chrono::{Days, NaiveDate};
+
+use crate::planner::Planner;
+use crate::task::Task;
+use crate::views::{Entry, Heading, Row, View, Views, month_grid, week_start};
+
+pub struct Cursor {
+    pub view: View,
+    /// Done and dropped tasks, and archived projects, shown too.
+    pub show_closed: bool,
+    /// The views and projects to pick from; `view` is always one of them.
+    pub sidebar: Vec<Entry>,
+    /// What a list view shows, in order; `selected` indexes it.
+    pub rows: Vec<Row>,
+    /// What the calendars show: a column a day (the week's seven, the
+    /// month's weeks of them), each a heading and that day's tasks.
+    /// `week_day` picks the day and `selected` the row in it.
+    pub columns: Vec<Vec<Row>>,
+    pub week_day: usize,
+    pub selected: usize,
+    /// Weeks from this one that the week shows.
+    pub week_offset: i64,
+    /// Months from this one that the month shows.
+    pub month_offset: i64,
+    /// The task last selected when the view changed, selected again in
+    /// the next view that lists it.
+    pub view_task: Option<i64>,
+}
+
+impl Cursor {
+    /// On the Overview, the Inbox first: what's new, before what's planned.
+    pub fn new(planner: &Planner) -> Self {
+        let mut cursor = Self {
+            view: View::Overview,
+            show_closed: false,
+            sidebar: Vec::new(),
+            rows: Vec::new(),
+            columns: Vec::new(),
+            week_day: 0,
+            selected: 0,
+            week_offset: 0,
+            month_offset: 0,
+            view_task: None,
+        };
+        cursor.rebuild(planner, true);
+        cursor
+    }
+
+    pub fn views<'a>(&self, planner: &'a Planner) -> Views<'a> {
+        Views::new(planner, self.show_closed)
+    }
+
+    /// What the current view's calendar shows: the week's or the month's
+    /// days; none for a list.
+    pub fn build_grid(&self, planner: &Planner) -> Vec<Vec<Row>> {
+        let views = self.views(planner);
+        match self.view {
+            View::Week => views.build_columns(self.week_offset),
+            View::Month => views.build_month(self.month_offset).1,
+            _ => Vec::new(),
+        }
+    }
+
+    /// Where `view` is in the sidebar.
+    pub fn sidebar_index(&self) -> usize {
+        self.sidebar
+            .iter()
+            .position(|e| e.view == self.view)
+            .unwrap_or(0)
+    }
+
+    /// Lays out the sidebar and the current view, keeping the selection
+    /// on the same row when it's still there. Otherwise, with
+    /// `keep_index`, on the row that took its place (after a delete), or
+    /// on the first row. A view that's gone from the sidebar (a deleted
+    /// project) gives way to the entry in its place.
+    pub fn rebuild(&mut self, planner: &Planner, keep_index: bool) {
+        let index = self.sidebar_index();
+        self.sidebar = self.views(planner).build_sidebar();
+        let mut was = self.selected_row();
+        if !self.sidebar.iter().any(|e| e.view == self.view) {
+            let entry = self.sidebar[index.min(self.sidebar.len() - 1)];
+            self.view = entry.view;
+            self.selected = 0;
+            was = None;
+        }
+        self.rows = self.views(planner).build_rows(self.view);
+        self.columns = self.build_grid(planner);
+        match was {
+            Some(row) => self.select(row, keep_index),
+            None => self.move_by(0),
+        }
+    }
+
+    /// Selects `row` when the view has it (in a calendar, on whichever
+    /// day); otherwise see `rebuild`.
+    pub fn select(&mut self, row: Row, keep_index: bool) {
+        let found = match self.view {
+            View::Week | View::Month => {
+                self.columns.iter().enumerate().find_map(|(day, column)| {
+                    let index = column.iter().position(|r| *r == row)?;
+                    Some((day, index))
+                })
+            }
+            _ => self
+                .rows
+                .iter()
+                .position(|r| *r == row)
+                .map(|index| (self.week_day, index)),
+        };
+        match found {
+            Some((day, index)) => {
+                self.week_day = day;
+                self.selected = index;
+            }
+            None if keep_index => self.move_by(0),
+            None => {
+                self.selected = 0;
+                self.move_by(0);
+            }
+        }
+    }
+
+    /// `.`: closed tasks and archived projects, shown or not.
+    pub fn toggle_closed(&mut self, planner: &Planner) {
+        self.show_closed = !self.show_closed;
+        self.rebuild(planner, true);
+    }
+
+    /// Moves the sidebar's selection, showing what it lands on.
+    pub fn move_in_sidebar(&mut self, planner: &Planner, delta: isize) {
+        let index = self.sidebar_index();
+        let last = self.sidebar.len().saturating_sub(1);
+        let index = index.saturating_add_signed(delta).min(last);
+        if let Some(entry) = self.sidebar.get(index) {
+            self.show_view(planner, entry.view);
+        }
+    }
+
+    /// Switches to `view`, on the selected task (or the one before, see
+    /// `view_task`) when it's there too; the calendars open on today.
+    pub fn show_view(&mut self, planner: &Planner, view: View) {
+        if view == self.view {
+            return;
+        }
+        if let Some(Row::Task(id)) = self.selected_row() {
+            self.view_task = Some(id);
+        }
+        let today = planner.today();
+        match view {
+            View::Week => {
+                self.week_offset = 0;
+                self.week_day = (today - week_start(today, 0)).num_days() as usize;
+            }
+            View::Month => {
+                self.month_offset = 0;
+                let (_, start, _) = month_grid(today, 0);
+                self.week_day = (today - start).num_days() as usize;
+            }
+            _ => {}
+        }
+        self.view = view;
+        self.selected = 0;
+        self.rows = self.views(planner).build_rows(view);
+        self.columns = self.build_grid(planner);
+        match self.view_task {
+            Some(id) => self.select(Row::Task(id), false),
+            None => self.move_by(0),
+        }
+    }
+
+    /// The day before or after in a calendar.
+    pub fn move_day(&mut self, delta: isize) {
+        let last = self.columns.len().saturating_sub(1);
+        self.week_day = self.week_day.saturating_add_signed(delta).min(last);
+        self.move_by(0);
+    }
+
+    /// Down or up in the month: through the day's tasks, and past either
+    /// end to the same day in the week below or above.
+    pub fn move_in_month(&mut self, delta: isize) {
+        let last = self.row_count().saturating_sub(1);
+        match (delta > 0, self.selected) {
+            (true, at) if at >= last && self.week_day + 7 < self.columns.len() => {
+                self.week_day += 7;
+                self.selected = 0;
+            }
+            (false, 0) if self.week_day >= 7 => {
+                self.week_day -= 7;
+                self.selected = self.row_count().saturating_sub(1);
+            }
+            _ => self.move_by(delta),
+        }
+    }
+
+    /// The month before or after, on its first day.
+    pub fn move_month(&mut self, planner: &Planner, delta: i64) {
+        self.month_offset += delta;
+        let (first, start, _) = month_grid(planner.today(), self.month_offset);
+        self.week_day = (first - start).num_days() as usize;
+        self.selected = 0;
+        self.columns = self.build_grid(planner);
+    }
+
+    /// The week before or after.
+    pub fn move_week(&mut self, planner: &Planner, delta: i64) {
+        self.week_offset += delta;
+        self.selected = 0;
+        self.rebuild(planner, false);
+    }
+
+    /// The rows the selection moves through: the list's, or the
+    /// calendar's selected day.
+    pub fn current_rows(&self) -> &[Row] {
+        match self.view {
+            View::Week | View::Month => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
+            _ => &self.rows,
+        }
+    }
+
+    /// Whether the current view lists task `id` (in a calendar, on any
+    /// day).
+    pub fn current_view_has(&self, id: i64) -> bool {
+        let row = Row::Task(id);
+        match self.view {
+            View::Week | View::Month => self.columns.iter().any(|column| column.contains(&row)),
+            _ => self.rows.contains(&row),
+        }
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.current_rows().len()
+    }
+
+    /// Moves the selection `delta` rows. In the lists only tasks are
+    /// picked: headings are stepped over, and a selection left on one
+    /// (after a change, a switch) goes to the nearest task. In the
+    /// calendars a day's heading is the day, and stays pickable.
+    pub fn move_by(&mut self, delta: isize) {
+        let last = self.row_count().saturating_sub(1);
+        if self.view.is_grid() {
+            self.selected = self.selected.saturating_add_signed(delta).min(last);
+            return;
+        }
+        let is_task = |cursor: &Self, i: usize| matches!(cursor.rows.get(i), Some(Row::Task(_)));
+        let mut at = self.selected.min(last);
+        for _ in 0..delta.unsigned_abs() {
+            let next = match delta > 0 {
+                true => (at + 1..=last).find(|&i| is_task(self, i)),
+                false => (0..at).rev().find(|&i| is_task(self, i)),
+            };
+            match next {
+                Some(i) => at = i,
+                None => break,
+            }
+        }
+        // Not on a task: the next one down, else up.
+        if !is_task(self, at) {
+            at = (at..=last)
+                .find(|&i| is_task(self, i))
+                .or_else(|| (0..at).rev().find(|&i| is_task(self, i)))
+                .unwrap_or(at);
+        }
+        self.selected = at;
+    }
+
+    /// The first or last task (in a calendar day, row).
+    pub fn select_end(&mut self, last: bool) {
+        self.selected = match last {
+            true => self.row_count().saturating_sub(1),
+            false => 0,
+        };
+        let back = if last { -1 } else { 1 };
+        self.move_by(0);
+        // move_by(0) goes down first: from the end, go up instead.
+        if last && !self.view.is_grid() && !matches!(self.selected_row(), Some(Row::Task(_))) {
+            self.move_by(back);
+        }
+    }
+
+    pub fn selected_row(&self) -> Option<Row> {
+        self.current_rows().get(self.selected).copied()
+    }
+
+    pub fn selected_task<'a>(&self, planner: &'a Planner) -> Option<&'a Task> {
+        match self.selected_row()? {
+            Row::Task(id) => planner.task(id),
+            Row::Heading(_) => None,
+        }
+    }
+
+    /// The heading the selection is under (or on).
+    pub fn current_heading(&self) -> Option<Heading> {
+        let rows = self.current_rows();
+        rows[..(self.selected + 1).min(rows.len())]
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                Row::Heading(heading) => Some(*heading),
+                Row::Task(_) => None,
+            })
+    }
+
+    /// Whether the details show the selected day rather than a task:
+    /// always in the month, in the week while the day (its heading) is
+    /// selected.
+    pub fn shows_day(&self) -> bool {
+        match self.view {
+            View::Month => true,
+            View::Week => self.selected == 0,
+            _ => false,
+        }
+    }
+
+    /// The day selected in the week or the month.
+    pub fn selected_day(&self, planner: &Planner) -> NaiveDate {
+        let first = match self.view {
+            View::Month => month_grid(planner.today(), self.month_offset).1,
+            _ => week_start(planner.today(), self.week_offset),
+        };
+        first + Days::new(self.week_day as u64)
+    }
+
+    /// The day the view plans: tomorrow in Tomorrow, else today.
+    pub fn planned_day(&self, planner: &Planner) -> NaiveDate {
+        match self.view {
+            View::Tomorrow => planner.today() + Days::new(1),
+            _ => planner.today(),
+        }
+    }
+}

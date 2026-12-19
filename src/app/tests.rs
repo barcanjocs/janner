@@ -88,10 +88,10 @@ impl TestApp {
 
     /// Selects the first row containing `text`.
     fn select(&mut self, text: &str) -> &mut Self {
-        let index = (0..self.app.rows.len())
+        let index = (0..self.app.cursor.rows.len())
             .find(|&i| line_text(&self.app.list_line(i)).contains(text))
             .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen()));
-        self.app.selected = index;
+        self.app.cursor.selected = index;
         self
     }
 
@@ -117,7 +117,7 @@ impl TestApp {
 
     /// The list's rows, as shown.
     fn rows(&self) -> Vec<String> {
-        (0..self.app.rows.len())
+        (0..self.app.cursor.rows.len())
             .map(|i| line_text(&self.app.list_line(i)))
             .collect()
     }
@@ -172,7 +172,7 @@ fn quick_add_groups_tasks_by_project() {
     );
     assert_eq!(t.status(), "Added write release notes. u undoes.");
     // The new task is selected.
-    assert_eq!(t.app.selected, 3);
+    assert_eq!(t.app.cursor.selected, 3);
 }
 
 #[test]
@@ -357,7 +357,7 @@ fn a_fresh_app_opens_on_the_overview() {
     let dir = std::env::temp_dir().join(format!("janner-app-fresh-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let app = App::new(Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap());
-    assert_eq!(app.view, View::Overview);
+    assert_eq!(app.cursor.view, View::Overview);
     drop(app);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -424,7 +424,7 @@ fn adding_under_a_day_schedules_it_there() {
     t.key(KeyCode::Esc);
 
     t.keys("5");
-    assert_eq!(t.app.view, View::Upcoming);
+    assert_eq!(t.app.cursor.view, View::Upcoming);
     // The next seven days always show, empty ones too, to see the week
     // ahead.
     assert_eq!(t.rows().len(), 7);
@@ -444,7 +444,7 @@ fn adding_under_a_day_schedules_it_there() {
     );
     t.keys("call mum").key(KeyCode::Enter);
     assert_eq!(t.rows()[4], "  [ ] call mum  30m");
-    assert_eq!(t.app.selected, 4);
+    assert_eq!(t.app.cursor.selected, 4);
 }
 
 #[test]
@@ -498,26 +498,26 @@ fn the_week_is_a_column_a_day() {
     t.add(&format!("plan on:{monday}"))
         .add(&format!("review on:{}", monday + chrono::Days::new(4)));
     t.keys("6");
-    assert_eq!(t.app.view, View::Week);
+    assert_eq!(t.app.cursor.view, View::Week);
     // Opens on the selected task's day (the one just added); with no
     // task to follow, on today's.
-    assert_eq!(t.app.week_day, 4);
+    assert_eq!(t.app.cursor.week_day, 4);
     let mut fresh = TestApp::on_today();
     fresh.keys("6");
     assert_eq!(
-        fresh.app.week_day,
+        fresh.app.cursor.week_day,
         (fresh.app.planner.today() - monday).num_days() as usize
     );
-    assert_eq!(t.app.columns.len(), 7);
-    assert_eq!(t.app.columns[0].len(), 2);
-    assert_eq!(t.app.columns[4].len(), 2);
+    assert_eq!(t.app.cursor.columns.len(), 7);
+    assert_eq!(t.app.cursor.columns[0].len(), 2);
+    assert_eq!(t.app.cursor.columns[4].len(), 2);
 
     // h and l move between days; a adds on the selected one.
     t.key(KeyCode::Home);
     for _ in 0..4 {
         t.keys("h");
     }
-    assert_eq!(t.app.week_day, 0);
+    assert_eq!(t.app.cursor.week_day, 0);
     t.keys("lllljx");
     assert!(t.status().starts_with("Done: review."), "{}", t.status());
     t.keys("a");
@@ -530,7 +530,7 @@ fn the_week_is_a_column_a_day() {
     // ] and [ move by weeks.
     t.keys("]");
     assert!(t.screen().contains("next week"), "{}", t.screen());
-    assert_eq!(t.app.columns[0].len(), 1);
+    assert_eq!(t.app.cursor.columns[0].len(), 1);
     t.keys("[[");
     assert!(t.screen().contains("last week"), "{}", t.screen());
 }
@@ -544,6 +544,7 @@ fn the_sidebar_picks_what_the_list_shows() {
         .add("someday");
     let names = |t: &TestApp| -> Vec<String> {
         t.app
+            .cursor
             .sidebar
             .iter()
             .map(|e| format!("{} {}", t.app.planner.view_name(e.view), e.open))
@@ -569,7 +570,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
     t.keys("jjjjj");
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
     t.keys("G");
@@ -597,13 +598,13 @@ fn the_sidebar_picks_what_the_list_shows() {
     // The number keys still jump to the fixed views; 2 is the Inbox,
     // the tasks with no project yet.
     t.keys("2");
-    assert_eq!(t.app.view, View::INBOX);
+    assert_eq!(t.app.cursor.view, View::INBOX);
     assert_eq!(
         t.rows(),
         ["  [ ] water plants  on today 30m", "  [ ] someday"]
     );
     t.keys("3");
-    assert_eq!(t.app.view, View::Today);
+    assert_eq!(t.app.cursor.view, View::Today);
 }
 
 #[test]
@@ -611,21 +612,21 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
     t.key(KeyCode::BackTab).keys("3jjjjjjj");
-    assert_eq!(t.app.planner.view_name(t.app.view), "jiary");
+    assert_eq!(t.app.planner.view_name(t.app.cursor.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
     assert!(t.app.planner.tasks().iter().all(|t| !t.status.is_closed()));
     t.keys("e").ctrl_u().keys("Jiary").key(KeyCode::Enter);
-    assert_eq!(t.app.planner.view_name(t.app.view), "Jiary");
+    assert_eq!(t.app.planner.view_name(t.app.cursor.view), "Jiary");
     t.keys("z");
     assert_eq!(
         t.status(),
         "Archived Jiary; . shows archived projects. u undoes."
     );
     // Gone from the sidebar, it gives way to what's in its place.
-    assert_eq!(t.app.planner.view_name(t.app.view), "home");
+    assert_eq!(t.app.planner.view_name(t.app.cursor.view), "home");
     t.keys("u").keys("j");
-    assert_eq!(t.app.planner.view_name(t.app.view), "Jiary");
+    assert_eq!(t.app.planner.view_name(t.app.cursor.view), "Jiary");
     t.keys("d");
     assert!(
         t.status().starts_with("Deleted project Jiary"),
@@ -634,6 +635,7 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
     );
     assert!(
         t.app
+            .cursor
             .sidebar
             .iter()
             .all(|e| t.app.planner.view_name(e.view) != "Jiary")
@@ -646,7 +648,7 @@ fn switching_views_keeps_the_task() {
     t.add("water plants on:today");
     t.select("water");
     t.keys("8");
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     // Through a view that doesn't list it, and back.
     t.keys("5");
@@ -725,11 +727,11 @@ fn the_palette_runs_commands_by_name() {
     );
     assert!(t.app.cursor_position(Rect::new(0, 0, 80, 24)).is_some());
     t.keys("proj").key(KeyCode::Enter);
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
     assert!(t.app.overlay.is_none());
     // Esc closes it without running anything.
     t.keys("/up").key(KeyCode::Esc);
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
     assert!(t.app.overlay.is_none());
     // Backspace on the bare / closes it too.
     t.keys("/").key(KeyCode::Backspace);
@@ -756,7 +758,7 @@ fn help_shows_every_key_and_any_key_closes_it() {
     // The key that closes it does nothing else.
     t.keys("q");
     assert!(t.app.overlay.is_none());
-    assert_eq!(t.app.view, View::Today);
+    assert_eq!(t.app.cursor.view, View::Today);
 }
 
 #[test]
@@ -784,14 +786,14 @@ fn w_works_switches_and_stops() {
     // 1–5 rate it rather than pick a view, then pick views again.
     t.keys("4");
     assert_eq!(t.status(), "Focus: good. u undoes.");
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
     assert_eq!(t.app.planner.sessions()[0].focus, Some(4));
     // w on the task that runs stops it.
     t.keys("w");
     assert!(t.app.planner.running().is_none());
     t.app.rating.as_mut().unwrap().until = Instant::now();
     t.keys("3");
-    assert_eq!(t.app.view, View::Today);
+    assert_eq!(t.app.cursor.view, View::Today);
 }
 
 #[test]
@@ -1155,7 +1157,7 @@ fn the_input_box_says_whats_wrong_in_it() {
 fn new_tasks_go_to_the_inbox() {
     let mut t = TestApp::new();
     t.add("an idea").add("tidy p:home");
-    let inbox = t.app.sidebar[1];
+    let inbox = t.app.cursor.sidebar[1];
     assert_eq!((inbox.view, inbox.open), (View::INBOX, 1));
     t.keys("2");
     assert_eq!(t.rows(), ["  [ ] an idea"]);
@@ -1165,7 +1167,7 @@ fn new_tasks_go_to_the_inbox() {
         .keys(" p:home")
         .key(KeyCode::Enter);
     assert!(t.rows().is_empty());
-    assert_eq!(t.app.sidebar[1].open, 0);
+    assert_eq!(t.app.cursor.sidebar[1].open, 0);
 }
 
 #[test]
@@ -1316,7 +1318,7 @@ fn a_click_selects_and_a_double_click_opens() {
     let (x, y) = find(&t, "home");
     click(&mut t, x, y, now);
     assert_eq!(t.app.focus, Pane::Sidebar);
-    assert_eq!(t.app.planner.view_name(t.app.view), "home");
+    assert_eq!(t.app.planner.view_name(t.app.cursor.view), "home");
     // The list: a click selects the row; twice quickly, it opens.
     t.keys("2");
     let (x, y) = find(&t, "[ ] first");
@@ -1359,7 +1361,7 @@ fn the_wheel_moves_through_what_its_over() {
     let (x, y) = find(&t, "Upcoming");
     wheel(&mut t, x, y, true);
     assert_eq!(t.app.focus, Pane::List);
-    assert_eq!(t.app.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Projects);
 }
 
 #[test]
@@ -1445,13 +1447,13 @@ fn the_month_is_a_box_a_day() {
     let today = t.app.planner.today();
     t.add("water plants on:today").add("plan on:today");
     t.keys("7");
-    assert_eq!(t.app.view, View::Month);
+    assert_eq!(t.app.cursor.view, View::Month);
     // A whole number of weeks, Monday first, with today's month in it.
     let (first, start, weeks) = janner_core::views::month_grid(today, 0);
-    assert_eq!(t.app.columns.len(), weeks * 7);
+    assert_eq!(t.app.cursor.columns.len(), weeks * 7);
     assert_eq!(start, week_start(first, 0));
     // On today's box: its tasks, and a adds there.
-    assert_eq!(t.app.columns[t.app.week_day].len(), 3);
+    assert_eq!(t.app.cursor.columns[t.app.cursor.week_day].len(), 3);
     // It opened on the task last selected; g goes to the day itself.
     assert_eq!(t.app.selected_task().unwrap().title, "plan");
     t.keys("gj");
@@ -1460,18 +1462,21 @@ fn the_month_is_a_box_a_day() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
     t.key(KeyCode::Esc);
     // j past a day's last task: the same day the week below; k back.
-    let day = t.app.week_day;
+    let day = t.app.cursor.week_day;
     t.keys("j").keys("j");
-    if day + 7 < t.app.columns.len() {
-        assert_eq!((t.app.week_day, t.app.selected), (day + 7, 0));
+    if day + 7 < t.app.cursor.columns.len() {
+        assert_eq!((t.app.cursor.week_day, t.app.cursor.selected), (day + 7, 0));
         t.keys("k");
-        assert_eq!(t.app.week_day, day);
+        assert_eq!(t.app.cursor.week_day, day);
         assert_eq!(t.app.selected_task().unwrap().title, "plan");
     }
     // ] and [: the months after and before, on their first day.
     t.keys("]");
     let (next, start, _) = janner_core::views::month_grid(today, 1);
-    assert_eq!(start + chrono::Days::new(t.app.week_day as u64), next);
+    assert_eq!(
+        start + chrono::Days::new(t.app.cursor.week_day as u64),
+        next
+    );
     assert!(t.screen_at(120, 30).contains("next month"));
     t.keys("[[");
     assert!(t.screen_at(120, 30).contains("last month"));
@@ -1767,8 +1772,8 @@ fn dragging_on_a_timeline_books_the_selected_task() {
         t.keys("]");
     }
     // On tomorrow's column, its task.
-    t.app.week_day = (tomorrow - week_start(tomorrow, 0)).num_days() as usize;
-    t.app.selected = 1;
+    t.app.cursor.week_day = (tomorrow - week_start(tomorrow, 0)).num_days() as usize;
+    t.app.cursor.selected = 1;
     assert_eq!(t.app.selected_task().unwrap().title, "review");
     // The size `mouse` draws at, so the rows are where it clicks.
     t.screen_at(120, 30);
@@ -1920,7 +1925,7 @@ fn tomorrow_plans_the_next_day() {
         .add("carried on:today on:tomorrow")
         .add("report due:fri est:2h");
     t.keys("4");
-    assert_eq!(t.app.view, View::Tomorrow);
+    assert_eq!(t.app.cursor.view, View::Tomorrow);
     let rows = t.rows();
     assert_eq!(
         rows[0],
@@ -2145,9 +2150,9 @@ fn the_calendars_details_are_the_task_or_the_day() {
     t.add("review on:today 9:00 1h est:1h");
     t.keys("6");
     // The week: on the task, its details (focusable, to edit).
-    t.app.week_day =
+    t.app.cursor.week_day =
         (t.app.planner.today() - week_start(t.app.planner.today(), 0)).num_days() as usize;
-    t.app.selected = 1;
+    t.app.cursor.selected = 1;
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Details"), "{screen}");
     assert!(screen.contains("est       1h"), "{screen}");
@@ -2156,7 +2161,7 @@ fn the_calendars_details_are_the_task_or_the_day() {
     assert_eq!(t.app.focus, Pane::Details);
     // On the day itself: the day and its timeline.
     t.key(KeyCode::Esc);
-    t.app.selected = 0;
+    t.app.cursor.selected = 0;
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("1 task"), "{screen}");
     // The month: always the day.
@@ -2195,7 +2200,7 @@ fn c_captures_to_the_inbox_where_you_are() {
     let mut t = TestApp::new();
     t.add("release p:janner").keys("8");
     t.select("release");
-    let (view, selected) = (t.app.view, t.app.selected_task().map(|t| t.id));
+    let (view, selected) = (t.app.cursor.view, t.app.selected_task().map(|t| t.id));
     t.keys("c");
     assert_eq!(t.app.input.as_ref().unwrap().text, "");
     assert!(t.screen_at(120, 30).contains("Capture to the Inbox"));
@@ -2214,7 +2219,7 @@ fn c_captures_to_the_inbox_where_you_are() {
         .unwrap();
     assert_eq!(caught.project_id, None);
     assert!(t.app.planner.bookings_of(caught.id).next().is_none());
-    assert_eq!(t.app.view, view);
+    assert_eq!(t.app.cursor.view, view);
     assert_eq!(t.app.selected_task().map(|t| t.id), selected);
     // From the focus view too.
     t.keys("w")

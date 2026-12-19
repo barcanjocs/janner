@@ -8,6 +8,7 @@ pub mod actions;
 pub mod booking;
 pub mod choices;
 pub mod commands;
+pub mod cursor;
 pub mod days;
 pub mod db;
 pub mod describe;

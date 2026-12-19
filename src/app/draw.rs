@@ -183,7 +183,7 @@ impl App {
         let inner = block.inner(list);
         frame.render_widget(block, list);
         self.hits.borrow_mut().list = inner;
-        match self.view {
+        match self.cursor.view {
             View::Week => self.draw_week(frame, inner),
             View::Month => self.draw_month(frame, inner),
             _ => self.draw_list(frame, inner),
@@ -326,11 +326,14 @@ impl App {
 
     /// The list's title: the view, with which week for the week.
     fn list_title(&self) -> Line<'_> {
-        let mut spans = vec![Span::raw(" "), Span::raw(self.planner.view_name(self.view))];
-        if self.view == View::Week {
-            let monday = week_start(self.planner.today(), self.week_offset);
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::raw(self.planner.view_name(self.cursor.view)),
+        ];
+        if self.cursor.view == View::Week {
+            let monday = week_start(self.planner.today(), self.cursor.week_offset);
             let sunday = monday + chrono::Days::new(6);
-            let relative = match self.week_offset {
+            let relative = match self.cursor.week_offset {
                 0 => "this week".to_string(),
                 1 => "next week".to_string(),
                 -1 => "last week".to_string(),
@@ -343,9 +346,9 @@ impl App {
                 sunday.format("%-d %b %Y")
             )));
         }
-        if self.view == View::Month {
-            let (first, _, _) = month_grid(self.planner.today(), self.month_offset);
-            let relative = match self.month_offset {
+        if self.cursor.view == View::Month {
+            let (first, _, _) = month_grid(self.planner.today(), self.cursor.month_offset);
+            let relative = match self.cursor.month_offset {
                 0 => "this month".to_string(),
                 1 => "next month".to_string(),
                 -1 => "last month".to_string(),
@@ -357,7 +360,7 @@ impl App {
                 first.format("%B %Y")
             )));
         }
-        if let View::Project(id) = self.view
+        if let View::Project(id) = self.cursor.view
             && self
                 .planner
                 .project(id)
@@ -385,7 +388,7 @@ impl App {
         let mut lines = Vec::new();
         // A gap after the Inbox and before Projects.
         let mut entries = Vec::new();
-        for (index, entry) in self.sidebar.iter().enumerate() {
+        for (index, entry) in self.cursor.sidebar.iter().enumerate() {
             if matches!(entry.view, View::Today | View::Projects) {
                 lines.push(Line::default());
                 entries.push(None);
@@ -394,7 +397,7 @@ impl App {
             // The view the list shows: an accent bar on its left and its
             // name in the accent, whichever pane is focused; filled too
             // when the sidebar is.
-            let current = entry.view == self.view;
+            let current = entry.view == self.cursor.view;
             let (indent, style) = match entry.view {
                 View::Project(Some(_)) => ("  ", Style::new()),
                 _ => ("", theme::HEADING),
@@ -449,7 +452,7 @@ impl App {
         // Today and Tomorrow: the day's timeline at the bottom, the full
         // width, about half the height (at most what a row a half hour
         // needs); the tasks above it scroll on their own.
-        let timeline_day = match self.view {
+        let timeline_day = match self.cursor.view {
             View::Today => Some(self.planner.today()),
             View::Tomorrow => Some(self.planner.today() + chrono::Days::new(1)),
             _ => None,
@@ -473,7 +476,7 @@ impl App {
         };
         if let Some((day, below)) = timeline {
             // Centred, as wide as it reads well: two lanes in Today.
-            let lanes = self.view == View::Today;
+            let lanes = self.cursor.view == View::Today;
             let width = match lanes {
                 true => TIMELINE_LANES_WIDTH,
                 false => TIMELINE_WIDTH,
@@ -495,7 +498,7 @@ impl App {
             .into_iter()
             .map(|line| (None, line))
             .collect();
-        for (i, row) in self.rows.iter().enumerate() {
+        for (i, row) in self.cursor.rows.iter().enumerate() {
             if matches!(row, Row::Heading(_)) && i > 0 {
                 drawn.push((None, Line::default()));
             }
@@ -506,7 +509,7 @@ impl App {
         let height = usize::from(area.height).max(1);
         let at = drawn
             .iter()
-            .position(|(row, _)| *row == Some(self.selected))
+            .position(|(row, _)| *row == Some(self.cursor.selected))
             .unwrap_or(0);
         let first = at.saturating_sub(height - 1);
         let style = selected_style(self.focus == Pane::List);
@@ -514,7 +517,7 @@ impl App {
         let mut lines = Vec::new();
         for (row, line) in drawn.into_iter().skip(first).take(height) {
             rows.push(row);
-            lines.push(match row == Some(self.selected) {
+            lines.push(match row == Some(self.cursor.selected) {
                 true => line.style(style),
                 false => line,
             });
@@ -529,7 +532,7 @@ impl App {
                 "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
                 theme::NONE,
             )));
-        } else if self.rows.is_empty() && self.view != View::Overview {
+        } else if self.cursor.rows.is_empty() && self.cursor.view != View::Overview {
             lines.push(Line::from(Span::styled(
                 "Nothing to do here. a adds a task; . shows done ones.",
                 theme::NONE,
@@ -540,23 +543,12 @@ impl App {
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
     }
 
-    /// Whether the details are the selected day: always in the month, in
-    /// the week while the day (its heading) is selected.
     fn shows_day(&self) -> bool {
-        match self.view {
-            View::Month => true,
-            View::Week => self.selected == 0,
-            _ => false,
-        }
+        self.cursor.shows_day()
     }
 
-    /// The day selected in the week or the month.
     fn selected_day(&self) -> chrono::NaiveDate {
-        let first = match self.view {
-            View::Month => month_grid(self.planner.today(), self.month_offset).1,
-            _ => week_start(self.planner.today(), self.week_offset),
-        };
-        first + chrono::Days::new(self.week_day as u64)
+        self.cursor.selected_day(&self.planner)
     }
 
     /// The details as the selected day: how many tasks, then its timeline
@@ -568,8 +560,9 @@ impl App {
         let inner = block.inner(area);
         frame.render_widget(block, area);
         let tasks = self
+            .cursor
             .columns
-            .get(self.week_day)
+            .get(self.cursor.week_day)
             .map_or(0, |c| c.len().saturating_sub(1));
         let [about, _, timeline] = Layout::vertical([
             Constraint::Length(1),
@@ -934,12 +927,12 @@ impl App {
     /// What the view lists, in a few words (see core's `Views::summary`);
     /// Today's day line after a blank one.
     fn view_summary(&self) -> Vec<Line<'_>> {
-        let rows = match self.view {
-            View::Week | View::Month => self.columns.concat(),
-            _ => self.rows.clone(),
+        let rows = match self.cursor.view {
+            View::Week | View::Month => self.cursor.columns.concat(),
+            _ => self.cursor.rows.clone(),
         };
-        let said = self.views().summary(self.view, &rows);
-        let today = self.view == View::Today;
+        let said = self.views().summary(self.cursor.view, &rows);
+        let today = self.cursor.view == View::Today;
         let last = said.len() - 1;
         let mut lines = Vec::new();
         for (i, part) in said.into_iter().enumerate() {
@@ -960,13 +953,16 @@ impl App {
     /// Missed), its halves joined; drawn, see `list_row_line`.
     #[cfg(test)]
     pub(super) fn list_line(&self, index: usize) -> Line<'_> {
-        let Some(row) = self.rows.get(index) else {
+        let Some(row) = self.cursor.rows.get(index) else {
             return Line::default();
         };
-        let under = self.rows[..index].iter().rev().find_map(|row| match row {
-            Row::Heading(heading) => Some(*heading),
-            Row::Task(_) => None,
-        });
+        let under = self.cursor.rows[..index]
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                Row::Heading(heading) => Some(*heading),
+                Row::Task(_) => None,
+            });
         match row {
             Row::Heading(heading) => self.heading_line(*heading),
             Row::Task(id) => match self.planner.task(*id) {
@@ -1067,8 +1063,8 @@ impl App {
         };
         // Lists that mix projects name each task's (the date views, the
         // Overview).
-        let by_day =
-            (self.view.by_day() || self.view == View::Overview) && task.parent_id.is_none();
+        let by_day = (self.cursor.view.by_day() || self.cursor.view == View::Overview)
+            && task.parent_id.is_none();
         let details = self
             .views()
             .row_details(task, under, by_day)
@@ -1094,13 +1090,16 @@ impl App {
     /// after it; a task with its details right-aligned, its title cut
     /// first when they don't both fit.
     fn list_row_line(&self, index: usize, width: usize) -> Line<'_> {
-        let Some(row) = self.rows.get(index) else {
+        let Some(row) = self.cursor.rows.get(index) else {
             return Line::default();
         };
-        let under = self.rows[..index].iter().rev().find_map(|row| match row {
-            Row::Heading(heading) => Some(*heading),
-            Row::Task(_) => None,
-        });
+        let under = self.cursor.rows[..index]
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                Row::Heading(heading) => Some(*heading),
+                Row::Task(_) => None,
+            });
         let length = |spans: &[Span]| {
             spans
                 .iter()
@@ -1156,17 +1155,18 @@ impl App {
     fn draw_week(&self, frame: &mut Frame, area: Rect) {
         let areas = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(area);
         let style = selected_style(self.focus == Pane::List);
-        let monday = week_start(self.planner.today(), self.week_offset);
+        let monday = week_start(self.planner.today(), self.cursor.week_offset);
         // Every day gives its tasks the same room, the busiest's (a third
         // of the column at most), so the hours line up across the week.
         let busiest = self
+            .cursor
             .columns
             .iter()
             .map(|c| c.len().saturating_sub(1))
             .max()
             .unwrap_or(0);
         let room = (busiest as u16).min(area.height / 3).max(1);
-        for (day, (column, area)) in self.columns.iter().zip(areas.iter()).enumerate() {
+        for (day, (column, area)) in self.cursor.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
             let area = Rect {
                 width: area.width.saturating_sub(1),
@@ -1174,7 +1174,7 @@ impl App {
             };
             let width = usize::from(area.width);
             let date = monday + chrono::Days::new(day as u64);
-            let selected = (day == self.week_day).then_some(self.selected);
+            let selected = (day == self.cursor.week_day).then_some(self.cursor.selected);
             let [head, list, _, timeline] = Layout::vertical([
                 Constraint::Length(1),
                 Constraint::Length(room),
@@ -1245,7 +1245,7 @@ impl App {
     /// they don't fit; the selected day's box is drawn heavy and scrolls
     /// to its selected task.
     fn draw_month(&self, frame: &mut Frame, area: Rect) {
-        let (first, start, weeks) = month_grid(self.planner.today(), self.month_offset);
+        let (first, start, weeks) = month_grid(self.planner.today(), self.cursor.month_offset);
         let [names, grid] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
         let columns = Layout::horizontal([Constraint::Ratio(1, 7); 7]).split(names);
@@ -1263,8 +1263,12 @@ impl App {
             for (weekday, cell) in cells.iter().enumerate() {
                 let index = week * 7 + weekday;
                 let day = start + chrono::Days::new(index as u64);
-                let column = self.columns.get(index).map_or(&[][..], Vec::as_slice);
-                let selected = index == self.week_day;
+                let column = self
+                    .cursor
+                    .columns
+                    .get(index)
+                    .map_or(&[][..], Vec::as_slice);
+                let selected = index == self.cursor.week_day;
                 let title_style = match day {
                     _ if day == self.planner.today() => theme::TITLE,
                     _ if day.month() != first.month() => theme::BORDER,
@@ -1294,6 +1298,7 @@ impl App {
                 };
                 let first_task = match selected {
                     true => self
+                        .cursor
                         .selected
                         .saturating_sub(1)
                         .saturating_sub(room.saturating_sub(1)),
@@ -1305,7 +1310,7 @@ impl App {
                 let mut hit_rows = Vec::new();
                 for (i, row) in column.iter().enumerate().skip(1 + first_task).take(room) {
                     let line = self.day_task_line(*row, width, true);
-                    lines.push(match selected && i == self.selected {
+                    lines.push(match selected && i == self.cursor.selected {
                         true => line.style(style),
                         false => line,
                     });
@@ -1606,7 +1611,7 @@ impl App {
     /// day's going. Each with a blank line after.
     fn list_top_lines(&self) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
-        match self.view {
+        match self.cursor.view {
             View::Overview => {
                 let line = match self.views().attention().summary() {
                     Some(summary) => Span::styled(summary, theme::VALUE),
@@ -1725,7 +1730,7 @@ impl App {
                     }
                     _ => hints,
                 };
-                let week = match (self.view, &self.input, &self.overlay, self.focus) {
+                let week = match (self.cursor.view, &self.input, &self.overlay, self.focus) {
                     _ if self.focus_shown() => "",
                     (View::Week, None, None, Pane::List) => "h l day · [ ] week · ",
                     (View::Month, None, None, Pane::List) => "h l day · j k move · [ ] month · ",
