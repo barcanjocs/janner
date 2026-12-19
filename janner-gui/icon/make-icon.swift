@@ -33,13 +33,24 @@ cg.setStrokeColor(NSColor(white: 0, alpha: 0.08).cgColor)
 cg.setLineWidth(2)
 cg.strokePath()
 
-// The J: a stem, and its hook curling left at the foot. (y runs up.)
-let stroke = 110.0
-let stemX = 467.0
-let hookRadius = 95.0
-let hookY = 440.0
+// The J on the right, the blocks in its open side: stacked over the
+// hook's tip, as wide as the hook reaches, so the three square off.
+// (y runs up.) Everything follows from these and is centred in the tile.
+let stroke = 90.0
+let gap = 30.0
+let hookRadius = 110.0
+// As wide as the hook reaches: the blocks' left edge is its tip's.
+let block = 2 * hookRadius - gap
+let height = hookRadius + stroke + 2 * gap + 2 * block
+let width = 2 * hookRadius + stroke
+let left = (size - width) / 2
+let bottom = (size - height) / 2
+let stemX = left + width - stroke / 2
+let hookY = bottom + hookRadius + stroke / 2
+let top = bottom + height
+
 let j = CGMutablePath()
-j.move(to: CGPoint(x: stemX, y: 760))
+j.move(to: CGPoint(x: stemX, y: top - stroke / 2))
 j.addLine(to: CGPoint(x: stemX, y: hookY))
 j.addArc(center: CGPoint(x: stemX - hookRadius, y: hookY), radius: hookRadius,
          startAngle: 0, endAngle: .pi, clockwise: true)
@@ -49,12 +60,12 @@ cg.setLineWidth(stroke)
 cg.setLineCap(.round)
 cg.strokePath()
 
-// The blocks: squares stacked by the J, the green above.
-let block = 200.0
-let blockX = 602.0
-for (y, color) in [(545.0, green), (305.0, ink)] {
+// The blocks: right-aligned a gap off the stem, the green above.
+let blockX = stemX - stroke / 2 - gap - block
+let lowY = hookY + stroke / 2 + gap
+for (y, color) in [(lowY + block + gap, green), (lowY, ink)] {
     let rect = CGRect(x: blockX, y: y, width: block, height: block)
-    cg.addPath(CGPath(roundedRect: rect, cornerWidth: 26, cornerHeight: 26, transform: nil))
+    cg.addPath(CGPath(roundedRect: rect, cornerWidth: 24, cornerHeight: 24, transform: nil))
     cg.setFillColor(color.cgColor)
     cg.fillPath()
 }
