@@ -112,4 +112,10 @@ pub fn apply(family: &Family, appearance: Appearance, window: &mut Window, cx: &
         theme.dark_theme = dark;
     });
     Theme::change(mode, Some(window), cx);
+    // What an action says, out of the way: bottom right, above the hint
+    // bar, not over the details.
+    Theme::update(cx, |theme| {
+        theme.notification.placement = Anchor::BottomRight;
+        theme.notification.margins.bottom = px(28. + 12.);
+    });
 }
