@@ -244,6 +244,15 @@ impl Db {
         Ok(Self { conn })
     }
 
+    /// SQLite's count of commits by other connections (`janner add` while
+    /// the TUI is open): when it moves, what was read is out of date. This
+    /// connection's own commits don't move it.
+    pub fn data_version(&self) -> Result<i64, DbError> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
     /// All projects, archived ones too, by name.
     pub fn projects(&self) -> Result<Vec<Project>, DbError> {
         let mut stmt = self.conn.prepare(&format!(

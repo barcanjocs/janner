@@ -9,4 +9,6 @@ Janner is being built; this manual grows with it.
 - [Tracking time](time.md): working on tasks, focus, interruptions and
   breaks.
 - [Keys](keys.md): every key in one place.
+- [Commands](cli.md): adding tasks and notes from the command line,
+  for scripts and AI agents, while Janner is open.
 - [Your data](data.md): where it lives.

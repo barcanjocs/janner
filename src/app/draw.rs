@@ -849,10 +849,13 @@ impl App {
             let item = Some(Item::Note(note.id));
             let time = written.format("%H:%M  ").to_string();
             let indent = " ".repeat(time.len());
-            for (i, row) in wrap_text(&note.text, width.saturating_sub(time.len()))
-                .into_iter()
-                .enumerate()
-            {
+            // A note written outside (`janner note`) may have line breaks;
+            // each line wraps on its own.
+            let rows = note
+                .text
+                .lines()
+                .flat_map(|line| wrap_text(line, width.saturating_sub(time.len())));
+            for (i, row) in rows.enumerate() {
                 let lead = match i {
                     0 => Span::styled(time.clone(), theme::DETAIL),
                     _ => Span::raw(indent.clone()),

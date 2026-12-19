@@ -112,6 +112,9 @@ pub struct App {
     overlay: Option<Overlay>,
     /// The last change, for `u` to undo.
     undo: Option<Change>,
+    /// `Db::data_version` as of the last reload, to see writes from
+    /// outside (see cli.rs).
+    db_version: i64,
     /// The status line's message until the next key: what just happened,
     /// or the error that stopped it. Errors show here and nowhere else.
     message: Option<Message>,
@@ -261,6 +264,7 @@ impl App {
             input: None,
             overlay: None,
             undo: None,
+            db_version: 0,
             message: None,
             today,
         };
@@ -1342,9 +1346,28 @@ impl App {
         self.message = Some(Message::Error(error.into()));
     }
 
+    /// Reloads when something outside Janner (`janner add`, `janner
+    /// note`) wrote to the db since the last reload, and forgets the last
+    /// change: undoing it could put back rows that were written since.
+    /// Called on every tick.
+    pub fn catch_up(&mut self) {
+        match self.db.data_version() {
+            Ok(version) if version != self.db_version => {
+                self.undo = None;
+                self.reload();
+            }
+            Ok(_) => {}
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
     /// Copies what the views show from the db.
     fn reload(&mut self) {
         self.today = Local::now().date_naive();
+        match self.db.data_version() {
+            Ok(version) => self.db_version = version,
+            Err(e) => self.error(e.to_string()),
+        }
         let loaded = self.db.projects().and_then(|p| {
             let tasks = self.db.tasks()?;
             Ok((

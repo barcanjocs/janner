@@ -14,6 +14,8 @@ In it:
   against, and whether hints show (`hints`, `H`). Plain `key=value` lines; delete it to go back to the
   defaults.
 - `janner.lock`: held while Janner runs, so only one runs at a time.
+  [Commands](cli.md) such as `janner add` don't need it: they work
+  while Janner is open.
 
 Janner never sends your tasks anywhere.
 

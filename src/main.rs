@@ -1,4 +1,5 @@
 mod app;
+mod cli;
 mod db;
 #[cfg(debug_assertions)]
 mod demo;
@@ -27,7 +28,7 @@ fn main() {
             return;
         }
         Some("--help" | "-h") => {
-            println!("{USAGE}");
+            println!("{USAGE}\n\n{}", cli::USAGE);
             return;
         }
         // Made-up data to try Janner on, into an empty db; not in a
@@ -58,6 +59,40 @@ fn main() {
                     eprintln!("janner: {e}");
                     std::process::exit(1);
                 }
+            }
+            return;
+        }
+        // Before the db is opened: it only prints.
+        Some("agent") => {
+            println!("{}", cli::AGENT_GUIDE);
+            return;
+        }
+        Some(command) if cli::COMMANDS.contains(&command) => {
+            let Some(dir) = files::data_dir() else {
+                eprintln!("janner: could not determine the application data directory");
+                std::process::exit(1);
+            };
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("janner: could not create {}: {e}", dir.display());
+                std::process::exit(1);
+            }
+            // No janner.lock: a command is one transaction, and SQLite's
+            // own locks keep it apart from a running Janner's writes.
+            let result = db::Db::open_at(&dir.join(files::DB))
+                .map_err(|e| e.to_string())
+                .and_then(|mut db| {
+                    cli::run(
+                        &mut db,
+                        &args,
+                        &mut io::stdin(),
+                        &mut io::stdout(),
+                        chrono::Utc::now(),
+                        chrono::Local::now().date_naive(),
+                    )
+                });
+            if let Err(e) = result {
+                eprintln!("janner: {e}");
+                std::process::exit(1);
             }
             return;
         }
@@ -135,12 +170,14 @@ fn main() {
     }
 }
 
-const USAGE: &str = "Usage: janner [--version | --help]
+const USAGE: &str = "Usage: janner [--version | --help | <command> ...]
 
 Run without arguments to open the planner.";
 
 fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
     loop {
+        // What `janner add` and the like wrote since the last tick.
+        app.catch_up();
         // The frame says where the cursor goes (only input boxes show it),
         // so ratatui shows or hides it once per frame; hiding it here and
         // showing it again after made it flicker. A synchronized update

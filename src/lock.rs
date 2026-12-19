@@ -4,6 +4,8 @@
 //! lifetime; a second finds it taken and exits. The OS releases the lock
 //! however the first one ends (quit, crash, kill), so a stale lock can't
 //! linger. It is a `flock`, separate from SQLite's own locks on the db.
+//! Commands (`janner add`, see cli.rs) don't take it: each is one
+//! transaction, and the running janner reloads when it sees one.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, Write};

@@ -2153,3 +2153,40 @@ fn c_captures_to_the_inbox_where_you_are() {
     assert!(t.app.focus_shown());
     assert!(t.app.tasks.iter().any(|t| t.title == "an idea"));
 }
+
+#[test]
+fn writes_from_outside_show_on_the_next_tick() {
+    let mut t = TestApp::new();
+    t.add("call the bank");
+    let id = t.app.selected_task().unwrap().id;
+    // Its own writes don't count as outside ones: undo stays.
+    t.app.catch_up();
+    assert!(t.app.undo.is_some());
+
+    // What `janner note` and `janner add` do, from another connection.
+    let mut other = Db::open_at(&t.dir.join("janner.db")).unwrap();
+    other
+        .add_note(id, "line one\nline two", Utc::now())
+        .unwrap();
+    let draft = crate::quick_add::parse("ask about the fee", t.app.today).unwrap();
+    other.add_task(&draft, Some(id), t.app.today).unwrap();
+    assert!(t.app.notes.is_empty());
+
+    t.app.catch_up();
+    assert_eq!(t.app.notes.len(), 1);
+    assert!(t.rows().iter().any(|r| r.contains("ask about the fee")));
+    // Undoing the add now could take what was written since with it.
+    assert!(t.app.undo.is_none());
+    t.keys("u");
+    assert_eq!(t.status(), "Nothing to undo.");
+
+    // A note's line breaks show as lines.
+    t.select("call the bank");
+    let wide = t.screen_at(120, 24);
+    let time = t.app.notes[0]
+        .created_at
+        .with_timezone(&Local)
+        .format("%H:%M");
+    assert!(wide.contains(&format!("{time}  line one")), "{wide}");
+    assert!(wide.contains("       line two"), "{wide}");
+}

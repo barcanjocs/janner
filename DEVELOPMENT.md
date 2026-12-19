@@ -34,6 +34,17 @@ truth for state — this file plus `git log` is all that is needed to resume.
   empty db with made-up projects, tasks, bookings, sessions and notes,
   today's laid out around now, to try the views on (and, later, for
   screenshots). It refuses a db that has tasks.
+- Commands for scripts and agents (asked for 2026-12-19, `src/cli.rs`,
+  `docs/user/cli.md`): `current`, `find`, `show`, `add [--under]`,
+  `note [id] text|-`, and `agent` (instructions for an agent, printed
+  without opening the db; a test checks it names every command), so Claude Code can log summaries and split tasks
+  straight into Janner. They only add and read, and run while the TUI is
+  open: no `janner.lock`, one transaction each. The TUI checks
+  `PRAGMA data_version` every tick (`App::catch_up`), reloads when
+  another connection wrote, and forgets its undo then (undoing could put
+  back rows written since). Agent and user don't edit at the same
+  moment, so edits needn't merge. Notes from stdin can have line breaks:
+  the details show them, the edit box doesn't yet.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for
