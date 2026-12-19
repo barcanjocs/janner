@@ -746,26 +746,7 @@ impl App {
             (Pane::Sidebar, _) => None,
             (Pane::List | Pane::Details, _) => self.current_heading(),
         };
-        match heading {
-            Some(Heading::Project(id)) => match self.planner.project(id) {
-                Some(project) if project.name.contains(' ') => format!(" p:\"{}\"", project.name),
-                Some(project) => format!(" p:{}", project.name),
-                None => String::new(),
-            },
-            Some(Heading::Day(day)) => match (day - self.planner.today()).num_days() {
-                0 => " on:today".to_string(),
-                1 => " on:tomorrow".to_string(),
-                _ => format!(" on:{day}"),
-            },
-            Some(
-                Heading::Doing
-                | Heading::Overdue
-                | Heading::Missed
-                | Heading::NeedsBooking
-                | Heading::LeftFromToday,
-            )
-            | None => String::new(),
-        }
+        self.planner.add_line_for(heading)
     }
 
     fn open_add_subtask(&mut self) {

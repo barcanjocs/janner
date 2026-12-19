@@ -15,7 +15,7 @@ use chrono::{Datelike, Local, Timelike, Utc};
 use crate::theme;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
-use janner_core::task::{Booking, Slot, Status, Task};
+use janner_core::task::{Booking, Status, Task};
 
 use super::help::draw_help;
 use super::modal::{self, PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
@@ -24,6 +24,7 @@ use super::palette::draw_palette;
 use super::text::{plural, truncate, wrap_text};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
 use janner_core::days::{day_heading, fmt_day};
+use janner_core::describe::{self, Tone, WorkKind, fmt_slot};
 use janner_core::details::{self, Field, Item};
 use janner_core::settings::Settings;
 use janner_core::views::{Heading, Row, View, month_grid, overdue, week_start};
@@ -689,7 +690,7 @@ impl App {
                             format!(
                                 "{} {}",
                                 fmt_day(b.day, self.planner.today()),
-                                fmt_booking(b.slot())
+                                fmt_slot(b.slot())
                             )
                         })
                         .collect::<Vec<_>>();
@@ -783,30 +784,12 @@ impl App {
             let count = bookings.len().to_string();
             lines.push((section("Bookings", &count, width), None));
             for booking in bookings.iter().rev() {
-                let worked = self.planner.worked_on(task.id, booking.day).num_minutes();
-                let length = quick_add::format_estimate(booking.minutes);
-                let (how, style) = match booking.day.cmp(&self.planner.today()) {
-                    std::cmp::Ordering::Greater => ("booked".to_string(), theme::DETAIL),
-                    std::cmp::Ordering::Equal => (
-                        format!("{} of {length} so far", quick_add::format_estimate(worked)),
-                        theme::NOTICE,
-                    ),
-                    std::cmp::Ordering::Less if worked >= booking.minutes => {
-                        ("met".to_string(), theme::DETAIL)
-                    }
-                    std::cmp::Ordering::Less if worked > 0 => (
-                        format!("short: {} of {length}", quick_add::format_estimate(worked)),
-                        Style::new().fg(theme::WARN),
-                    ),
-                    std::cmp::Ordering::Less if booking.dismissed => {
-                        ("missed, let go".to_string(), theme::DETAIL)
-                    }
-                    std::cmp::Ordering::Less => ("missed".to_string(), Style::new().fg(theme::BAD)),
-                };
+                let outcome = self.planner.booking_outcome(task.id, booking);
+                let (how, style) = (outcome.text, tone_style(outcome.tone));
                 let when = format!(
                     "{} {}",
                     fmt_day(booking.day, self.planner.today()),
-                    fmt_booking(booking.slot())
+                    fmt_slot(booking.slot())
                 );
                 lines.push((
                     Line::from(vec![
@@ -917,26 +900,6 @@ impl App {
         Line::from(spans)
     }
 
-    /// What a task line says about time: spent against the estimate
-    /// (`1h10/2h`), or either alone.
-    /// Time shows from a minute on, or while it runs.
-    fn time_label(&self, task: &Task) -> Option<String> {
-        let spent = self.planner.spent(task.id, Utc::now());
-        let estimate = task.estimate_minutes.map(quick_add::format_estimate);
-        let running = self
-            .planner
-            .running()
-            .is_some_and(|s| s.task_id == Some(task.id));
-        match (spent.num_minutes() == 0 && !running, estimate) {
-            (true, estimate) => estimate,
-            (false, None) => Some(quick_add::format_estimate(spent.num_minutes())),
-            (false, Some(estimate)) => Some(format!(
-                "{}/{estimate}",
-                quick_add::format_estimate(spent.num_minutes())
-            )),
-        }
-    }
-
     /// A task's mark in a month's box: `○ ` to do, `~ ` in progress, `✓ ` done,
     /// `– ` dropped, `● ` in the accent while it's worked on.
     fn compact_mark(&self, task: &Task, style: Style) -> Span<'static> {
@@ -968,75 +931,26 @@ impl App {
         }
     }
 
-    /// What the view lists, in a few words: how many open tasks, and the
-    /// time estimated for them. Today's adds the day's work and
-    /// interruptions.
+    /// What the view lists, in a few words (see core's `Views::summary`);
+    /// Today's day line after a blank one.
     fn view_summary(&self) -> Vec<Line<'_>> {
         let rows = match self.view {
             View::Week | View::Month => self.columns.concat(),
             _ => self.rows.clone(),
         };
-        let open = rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Task(id) => self.planner.task(*id),
-                Row::Heading(_) => None,
-            })
-            .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
-            .collect::<Vec<_>>();
-        let mut lines = vec![
-            Line::from(Span::styled(
-                self.planner.view_name(self.view),
-                theme::VALUE,
-            )),
-            Line::from(Span::styled(
-                match open.len() {
-                    0 => "nothing open".to_string(),
-                    n => format!("{} open", plural(n, "task")),
-                },
-                theme::DETAIL,
-            )),
-        ];
-        let estimated = open
-            .iter()
-            .filter_map(|t| t.estimate_minutes)
-            .collect::<Vec<_>>();
-        if !estimated.is_empty() {
-            let total = estimated.iter().sum();
-            lines.push(Line::from(Span::styled(
-                format!(
-                    "{} estimated, for {} of them",
-                    quick_add::format_estimate(total),
-                    estimated.len()
-                ),
-                theme::DETAIL,
-            )));
-        }
-        if self.view == View::Today {
-            let today = self
-                .planner
-                .sessions()
-                .iter()
-                .filter(|s| s.started_at.with_timezone(&Local).date_naive() == self.planner.today())
-                .collect::<Vec<_>>();
-            let worked: chrono::TimeDelta = today
-                .iter()
-                .filter(|s| s.is_work())
-                .map(|s| s.duration(Utc::now()))
-                .sum();
-            let interruptions = today
-                .iter()
-                .filter(|s| s.detour == Some(janner_core::session::Detour::Interruption))
-                .count();
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                format!(
-                    "{} worked today, {}",
-                    quick_add::format_estimate(worked.num_minutes()),
-                    plural(interruptions, "interruption")
-                ),
-                theme::DETAIL,
-            )));
+        let said = self.views().summary(self.view, &rows);
+        let today = self.view == View::Today;
+        let last = said.len() - 1;
+        let mut lines = Vec::new();
+        for (i, part) in said.into_iter().enumerate() {
+            if today && i == last {
+                lines.push(Line::default());
+            }
+            let style = match i {
+                0 => theme::VALUE,
+                _ => tone_style(part.tone),
+            };
+            lines.push(Line::from(Span::styled(part.text, style)));
         }
         lines
     }
@@ -1155,89 +1069,12 @@ impl App {
         // Overview).
         let by_day =
             (self.view.by_day() || self.view == View::Overview) && task.parent_id.is_none();
-        let mut details: Vec<Span> = Vec::new();
-        if by_day && let Some(project) = self.planner.project(task.project_id) {
-            details.push(Span::styled(project.name.as_str(), theme::DETAIL));
-        }
-        match under {
-            Some(Heading::Day(day)) => {
-                let slots = self
-                    .planner
-                    .bookings_of(task.id)
-                    .filter(|b| b.day == day)
-                    .map(|b| fmt_booking(b.slot()))
-                    .collect::<Vec<_>>();
-                if !slots.is_empty() {
-                    details.push(Span::styled(slots.join(", "), theme::NOTICE));
-                }
-            }
-            Some(Heading::Missed) => {
-                if let Some(last) = self.planner.missed(task).last() {
-                    details.push(Span::styled(
-                        format!("missed {}", fmt_day(last.day, self.planner.today())),
-                        Style::new().fg(theme::WARN),
-                    ));
-                }
-            }
-            Some(Heading::NeedsBooking) => {
-                let text = match self.planner.to_book(task) {
-                    Some(0) | None => "nothing booked".to_string(),
-                    Some(minutes) => format!("{} to book", quick_add::format_estimate(minutes)),
-                };
-                details.push(Span::styled(text, Style::new().fg(theme::WARN)));
-            }
-            _ => {
-                let mut next = self
-                    .planner
-                    .bookings_of(task.id)
-                    .filter(|b| b.day >= self.planner.today());
-                if let Some(first) = next.next() {
-                    let mut text = format!(
-                        "on {} {}",
-                        fmt_day(first.day, self.planner.today()),
-                        fmt_booking(first.slot())
-                    );
-                    let more = next.count();
-                    if more > 0 {
-                        text.push_str(&format!(" +{more}"));
-                    }
-                    details.push(Span::styled(text, theme::DETAIL));
-                }
-            }
-        }
-        if let Some(day) = task.due {
-            let now = Local::now().naive_local();
-            let style = match day.cmp(&self.planner.today()) {
-                _ if task.status.is_closed() => theme::DETAIL,
-                _ if overdue(task, now) => Style::new().fg(theme::BAD),
-                std::cmp::Ordering::Equal => Style::new().fg(theme::WARN),
-                _ => theme::DETAIL,
-            };
-            let mut text = format!("due {}", fmt_day(day, self.planner.today()));
-            if let Some(time) = task.due_time {
-                text.push_str(&format!(" {}", time.format("%H:%M")));
-            }
-            details.push(Span::styled(text, style));
-        }
-        if let Some(time) = self.time_label(task) {
-            details.push(Span::styled(time, theme::DETAIL));
-        }
-        if let Some(rule) = task.repeat {
-            details.push(Span::styled(format!("every {rule}"), theme::DETAIL));
-        }
-        let subtasks = self
-            .planner
-            .tasks()
-            .iter()
-            .filter(|t| t.parent_id == Some(task.id))
+        let details = self
+            .views()
+            .row_details(task, under, by_day)
+            .into_iter()
+            .map(|said| Span::styled(said.text, tone_style(said.tone)))
             .collect::<Vec<_>>();
-        if !subtasks.is_empty() {
-            let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
-            details.push(Span::styled(
-                format!("{done}/{}", subtasks.len()),
-                theme::DETAIL,
-            ));
-        }
         let left = vec![
             Span::styled(indent, theme::BORDER),
             self.mark_span(task, theme::DETAIL),
@@ -1492,16 +1329,7 @@ impl App {
 
     /// The bookings on `day` of tasks the views show.
     fn day_bookings(&self, day: chrono::NaiveDate) -> Vec<&Booking> {
-        self.planner
-            .bookings()
-            .iter()
-            .filter(|b| b.day == day)
-            .filter(|b| {
-                self.planner
-                    .task(b.task_id)
-                    .is_some_and(|t| self.views().shown(t))
-            })
-            .collect()
+        self.views().day_bookings(day)
     }
 
     /// `day`'s booked time as a column, top to bottom: a heading with the
@@ -1699,42 +1527,24 @@ impl App {
 
     /// What was worked on `day`, as the worked lane shows it: work on a
     /// task booked that day solid, unplanned work shaded, breaks and
-    /// meetings dotted, an interruption a mark; each named where it
-    /// starts. Minutes from midnight, the running session's to now.
+    /// meetings dotted, an interruption a mark (see core's `Views::worked`).
     fn worked_spans(&self, day: chrono::NaiveDate) -> Vec<WorkedSpan> {
-        use janner_core::session::Detour;
-        let minutes = |t: chrono::DateTime<Utc>| {
-            let t = t.with_timezone(&Local).time();
-            i64::from(t.hour() * 60 + t.minute())
-        };
-        let booked = self
-            .day_bookings(day)
-            .iter()
-            .map(|b| b.task_id)
-            .collect::<Vec<_>>();
-        self.planner
-            .sessions()
-            .iter()
-            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
-            .map(|s| {
-                let from = minutes(s.started_at);
-                let to = minutes(s.ended_at.unwrap_or_else(Utc::now)).max(from + 1);
-                let task = s.task_id.and_then(|id| self.planner.task(id));
-                let planned = task.is_some_and(|t| {
-                    booked.contains(&t.id) || t.parent_id.is_some_and(|p| booked.contains(&p))
-                });
-                let (mark, style) = match s.detour {
-                    Some(Detour::Interruption) => ('!', Style::new().fg(theme::WARN)),
-                    Some(_) => ('░', theme::DETAIL),
-                    None if planned => ('█', theme::NOTICE),
-                    None => ('▓', Style::new().fg(theme::WARN)),
+        self.views()
+            .worked(day)
+            .into_iter()
+            .map(|w| {
+                let (mark, style) = match w.kind {
+                    WorkKind::Interruption => ('!', Style::new().fg(theme::WARN)),
+                    WorkKind::Away => ('░', theme::DETAIL),
+                    WorkKind::Planned => ('█', theme::NOTICE),
+                    WorkKind::Unplanned => ('▓', Style::new().fg(theme::WARN)),
                 };
                 WorkedSpan {
-                    from,
-                    to,
+                    from: w.from,
+                    to: w.to,
                     mark,
                     style,
-                    name: self.planner.session_name(s),
+                    name: w.name,
                 }
             })
             .collect()
@@ -1823,59 +1633,9 @@ impl App {
         lines
     }
 
-    /// How `day` is going: `worked 3h10 of 4h30 booked · 1h05 unplanned ·
-    /// 2 interruptions · focus 3.8`, the parts it has.
+    /// How `day` is going (see core's `Views::day_summary`).
     pub(super) fn day_summary(&self, day: chrono::NaiveDate) -> String {
-        let fmt = |minutes: i64| quick_add::format_estimate(minutes);
-        let sessions = self
-            .planner
-            .sessions()
-            .iter()
-            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
-            .collect::<Vec<_>>();
-        let worked: i64 = sessions
-            .iter()
-            .filter(|s| s.is_work())
-            .map(|s| s.duration(Utc::now()).num_minutes())
-            .sum();
-        let booked: i64 = self.day_bookings(day).iter().map(|b| b.minutes).sum();
-        let booked_tasks = self
-            .day_bookings(day)
-            .iter()
-            .map(|b| b.task_id)
-            .collect::<Vec<_>>();
-        let unplanned: i64 = sessions
-            .iter()
-            .filter(|s| s.task_id.is_some_and(|t| !booked_tasks.contains(&t)))
-            .filter(|s| {
-                // A subtask's work counts for its task's booking.
-                s.task_id
-                    .and_then(|t| self.planner.task(t))
-                    .and_then(|t| t.parent_id)
-                    .is_none_or(|p| !booked_tasks.contains(&p))
-            })
-            .map(|s| s.duration(Utc::now()).num_minutes())
-            .sum();
-        let interruptions = sessions
-            .iter()
-            .filter(|s| s.detour == Some(janner_core::session::Detour::Interruption))
-            .count();
-        let rated = sessions.iter().filter_map(|s| s.focus).collect::<Vec<_>>();
-        let mut parts = vec![match booked {
-            0 => format!("worked {}", fmt(worked)),
-            _ => format!("worked {} of {} booked", fmt(worked), fmt(booked)),
-        }];
-        if unplanned > 0 {
-            parts.push(format!("{} unplanned", fmt(unplanned)));
-        }
-        if interruptions > 0 {
-            parts.push(plural(interruptions, "interruption"));
-        }
-        if !rated.is_empty() {
-            let average = rated.iter().map(|&f| f64::from(f)).sum::<f64>() / rated.len() as f64;
-            parts.push(format!("focus {average:.1}"));
-        }
-        parts.join(" · ")
+        self.views().day_summary(day)
     }
 
     /// A heading and, with hints on, what it means after it.
@@ -2070,21 +1830,18 @@ fn cut_spans(spans: Vec<Span<'_>>, width: usize) -> Vec<Span<'_>> {
     out
 }
 
-/// A booking as a task line shows it: `14:00–14:45`, or its length when
-/// it has no time (`30m`).
-fn fmt_booking(slot: Slot) -> String {
-    match slot.span() {
-        Some((start, end)) => format!("{}–{}", start.format("%H:%M"), end.format("%H:%M")),
-        None => quick_add::format_estimate(slot.minutes),
+/// How a tone looks in the terminal.
+pub(super) fn tone_style(tone: Tone) -> Style {
+    match tone {
+        Tone::Plain => Style::new(),
+        Tone::Detail => theme::DETAIL,
+        Tone::Notice => theme::NOTICE,
+        Tone::Warn => Style::new().fg(theme::WARN),
+        Tone::Bad => Style::new().fg(theme::BAD),
     }
 }
 
-/// A task's status as `[ ] `, `[~] ` (in progress), `[x] ` or `[-] `.
+/// A task's status as `[ ] `, `[~] `, `[x] ` or `[-] `.
 fn mark(task: &Task) -> &'static str {
-    match task.status {
-        Status::Todo => "[ ] ",
-        Status::Doing => "[~] ",
-        Status::Done => "[x] ",
-        Status::Dropped => "[-] ",
-    }
+    describe::mark(task.status)
 }

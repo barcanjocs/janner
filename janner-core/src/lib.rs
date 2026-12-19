@@ -8,6 +8,7 @@ pub mod actions;
 pub mod booking;
 pub mod days;
 pub mod db;
+pub mod describe;
 // Made-up data to try a front end on; not in a release build.
 #[cfg(debug_assertions)]
 pub mod demo;
