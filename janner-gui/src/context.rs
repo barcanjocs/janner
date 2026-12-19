@@ -18,6 +18,8 @@ use crate::app::{Janner, Key, Pane};
 pub enum Entry {
     /// Its label, the key it presses, and whether it's a dangerous one.
     Run(String, Key, bool),
+    /// Its label, and the command it runs by name (one with no key).
+    Named(String, &'static str),
     Separator,
 }
 
@@ -43,6 +45,16 @@ pub fn build(
 ) -> PopupMenu {
     entries.iter().fold(menu, |menu, entry| match entry {
         Entry::Separator => menu.separator(),
+        Entry::Named(label, name) => {
+            let (this, name) = (this.clone(), *name);
+            menu.item(
+                PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |janner, cx| {
+                        janner.run_named_from_menu(place, name, window, cx)
+                    });
+                }),
+            )
+        }
         Entry::Run(label, key, danger) => {
             let (this, key, danger) = (this.clone(), *key, *danger);
             let label = label.clone();
@@ -129,6 +141,25 @@ impl Janner {
         cx.notify();
     }
 
+    /// A menu's keyless item picked: what was clicked selected, then the
+    /// command.
+    pub fn run_named_from_menu(
+        &mut self,
+        place: Place,
+        name: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match place {
+            Place::Row { day, index } => self.click_row(day, index, cx),
+            Place::Sidebar(view) => {
+                self.pane = Pane::Sidebar;
+                self.show_view(view, cx);
+            }
+        }
+        self.run_named(name, window, cx);
+    }
+
     /// A task's menu, as it stands: its session, its status, editing,
     /// when it's for, where it goes; moving it where the list is in order.
     pub fn task_menu(&self, task: &Task) -> Vec<Entry> {
@@ -162,7 +193,7 @@ impl Janner {
         entries.extend([
             Entry::Separator,
             run("For today", 't'),
-            run("For tomorrow", 'T'),
+            Entry::Named("For tomorrow".to_string(), "schedule-tomorrow"),
             run("Book a slot…", 'o'),
             run("Move to project…", 'p'),
         ]);
@@ -227,7 +258,10 @@ impl Janner {
         if !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        entries.extend([run("New project…", 'P'), run("New area…", 'A')]);
+        entries.extend([
+            Entry::Named("New project…".to_string(), "new-project"),
+            Entry::Named("New area…".to_string(), "new-area"),
+        ]);
         entries
     }
 
@@ -237,14 +271,14 @@ impl Janner {
             _ => "Show as a board",
         };
         match view {
-            View::Project(None) => vec![run(board, 'v')],
+            View::Project(None) => vec![Entry::Named(board.to_string(), "board")],
             View::Project(Some(id)) => {
                 let archived = self
                     .planner
                     .project(Some(id))
                     .is_some_and(|p| p.archived_at.is_some());
                 vec![
-                    run(board, 'v'),
+                    Entry::Named(board.to_string(), "board"),
                     run("New section…", 'S'),
                     Entry::Separator,
                     run("Edit…", 'e'),

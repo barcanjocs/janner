@@ -8,18 +8,29 @@ use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 
 /// A command: its name (typed after `/`), what it does, and its key,
-/// which is what it runs, so a command can never drift from its key.
+/// which is what it runs, so a command can never drift from its key. The
+/// rare ones have no key: a front end runs them by name
+/// (`Command::key` is `None`).
 pub struct Command {
     pub name: &'static str,
     pub description: &'static str,
-    pub key: char,
+    pub key: Option<char>,
 }
 
 const fn command(name: &'static str, description: &'static str, key: char) -> Command {
     Command {
         name,
         description,
-        key,
+        key: Some(key),
+    }
+}
+
+/// A command found by name in the palette alone.
+const fn named(name: &'static str, description: &'static str) -> Command {
+    Command {
+        name,
+        description,
+        key: None,
     }
 }
 
@@ -45,10 +56,10 @@ pub const COMMANDS: &[Command] = &[
     command("earlier", "started 5 minutes earlier", '{'),
     command("later", "started 5 minutes later", '}'),
     command("schedule-today", "for today, or no day", 't'),
-    command("schedule-tomorrow", "for tomorrow, or no day", 'T'),
+    named("schedule-tomorrow", "for tomorrow, or no day"),
     command("move", "move to a project", 'p'),
     command("book", "book a time slot", 'o'),
-    command("book-next", "the soonest free slot today", 'O'),
+    named("book-next", "the soonest free slot today"),
     command("add", "add a task", 'a'),
     command("capture", "to the Inbox, to sort later", 'c'),
     command("subtask", "add a subtask", 'A'),
@@ -58,8 +69,9 @@ pub const COMMANDS: &[Command] = &[
     command("drop", "drop, or reopen", '-'),
     command("delete", "delete task or project", 'd'),
     command("section", "add a section to the project", 'S'),
-    command("board", "the project as a board, or a list", 'v'),
-    command("new-project", "add a project", 'P'),
+    named("board", "the project as a board, or a list"),
+    named("new-project", "add a project"),
+    named("new-area", "add an area"),
     command("focus-area", "narrow the days to an area, or not", 'F'),
     command("move-down", "move it down in its project", 'J'),
     command("move-up", "move it up in its project", 'K'),
@@ -67,7 +79,7 @@ pub const COMMANDS: &[Command] = &[
     command("undo", "undo the last change", 'u'),
     command("closed", "show or hide closed", '.'),
     command("help", "show all keys", '?'),
-    command("hints", "explanations on or off", 'H'),
+    named("hints", "explanations on or off"),
     command("quit", "quit Janner", 'q'),
 ];
 
@@ -117,18 +129,15 @@ pub const HELP_LEFT: &[Group] = &[
             ("c", "capture to the Inbox"),
             ("e  Enter", "edit; rename a project"),
             ("n", "write a note"),
-            ("t  T", "for today / tomorrow"),
-            ("o  O", "book a slot / the next free"),
+            ("t", "for today (/schedule-tomorrow)"),
+            ("o", "book a slot (/book-next)"),
             ("p", "move to a project"),
             ("x", "done, or reopen"),
             ("-", "drop, or reopen"),
             ("d", "delete"),
             ("J  K", "move it down / up in its project"),
             ("S", "add a section to the project"),
-            ("v", "the project as a board / list"),
             ("F", "focus on an area (the next; off)"),
-            ("P", "add a project"),
-            ("A", "sidebar: add an area"),
             ("H  L", "board: move the card along"),
             ("Enter", "on a section: fold / unfold"),
             ("z", "archive a project"),
@@ -178,9 +187,10 @@ pub const HELP_RIGHT: &[Group] = &[
     (
         "Janner",
         &[
-            ("/", "command palette"),
+            ("/", "command palette; and only there:"),
+            ("", "board, new-project, new-area,"),
+            ("", "book-next, schedule-tomorrow, hints"),
             ("?", "this help"),
-            ("H", "hints on / off"),
             ("q  Ctrl+C", "quit"),
         ],
     ),

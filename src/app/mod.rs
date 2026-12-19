@@ -302,8 +302,8 @@ impl App {
             return self.error(format!("Couldn't save the settings: {e}"));
         }
         match self.settings.hints {
-            true => self.notice("Hints on. H hides them."),
-            false => self.notice("Hints off. H shows them; ? shows every key."),
+            true => self.notice("Hints on. /hints hides them."),
+            false => self.notice("Hints off. /hints shows them; ? shows every key."),
         }
     }
 
@@ -473,13 +473,7 @@ impl App {
             }
             KeyCode::Char('H') if board && !sidebar => self.move_card_along(false),
             KeyCode::Char('L') if board && !sidebar => self.move_card_along(true),
-            KeyCode::Char('v') => self.toggle_board(),
             KeyCode::Char('F') => self.cycle_focus(),
-            KeyCode::Char('P') => {
-                let text = self.planner.new_project_line(self.cursor.view);
-                self.open(Purpose::AddProject, text, 0);
-            }
-            KeyCode::Char('A') if sidebar => self.open(Purpose::AddArea, String::new(), 0),
             KeyCode::Char('J') if sidebar => self.move_area(false),
             KeyCode::Char('K') if sidebar => self.move_area(true),
             KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
@@ -510,7 +504,6 @@ impl App {
             KeyCode::Char('W') => self.open_work(),
             KeyCode::Char('c') => self.open(Purpose::Capture, String::new(), 0),
             KeyCode::Char('f') => self.open_focus(),
-            KeyCode::Char('H') => self.toggle_hints(),
             KeyCode::Char('<') => self.nudge_divider(false),
             KeyCode::Char('>') => self.nudge_divider(true),
             KeyCode::Char('s') => self.stop(),
@@ -527,10 +520,8 @@ impl App {
             KeyCode::Char('A') => self.open_add_subtask(),
             KeyCode::Char('n') => self.open_note(),
             KeyCode::Char('t') => self.schedule(0),
-            KeyCode::Char('T') => self.schedule(1),
             KeyCode::Char('p') => self.open_project_picker(),
             KeyCode::Char('o') => self.open_booker(),
-            KeyCode::Char('O') => self.book_next_free(),
             KeyCode::Char('x') => self.toggle_status(Status::Done),
             KeyCode::Char('-') => self.toggle_status(Status::Dropped),
             _ => {}
@@ -636,6 +627,22 @@ impl App {
         match project {
             Some(project) => self.open(Purpose::AddSection(project), String::new(), 0),
             None => self.error("Sections are in a project: pick one first."),
+        }
+    }
+
+    /// A command that has no key, from the palette (or a menu), by name.
+    pub(super) fn run_named(&mut self, name: &str) {
+        match name {
+            "schedule-tomorrow" => self.schedule(1),
+            "book-next" => self.book_next_free(),
+            "board" => self.toggle_board(),
+            "new-project" => {
+                let text = self.planner.new_project_line(self.cursor.view);
+                self.open(Purpose::AddProject, text, 0);
+            }
+            "new-area" => self.open(Purpose::AddArea, String::new(), 0),
+            "hints" => self.toggle_hints(),
+            _ => {}
         }
     }
 

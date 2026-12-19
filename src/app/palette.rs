@@ -69,7 +69,7 @@ pub(super) fn draw_palette(
                 Span::styled(format!("{:name_width$}", c.name), theme::VALUE),
                 Span::styled(format!("{description:description_width$} "), theme::DETAIL),
                 Span::styled(
-                    c.key.to_string(),
+                    c.key.map(|k| k.to_string()).unwrap_or_default(),
                     theme::DETAIL.add_modifier(Modifier::BOLD),
                 ),
             ]))
@@ -122,7 +122,13 @@ impl App {
             KeyCode::Enter => {
                 if let Some(command) = matches.get(form.selection) {
                     self.overlay = None;
-                    return self.list_key(KeyCode::Char(command.key));
+                    return match command.key {
+                        Some(key) => self.list_key(KeyCode::Char(key)),
+                        None => {
+                            self.run_named(command.name);
+                            false
+                        }
+                    };
                 }
             }
             _ => {}

@@ -53,6 +53,8 @@ pub fn init(cx: &mut App) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Run {
     Key(char),
+    /// One with no key, by name (see `run_named`).
+    Named(&'static str),
     /// Pick a theme.
     Theme,
     /// Light, dark, or as the system is, round.
@@ -96,7 +98,10 @@ pub fn palette_entries(query: &str) -> Vec<PaletteEntry> {
         .map(|c| PaletteEntry {
             name: c.name,
             description: c.description,
-            run: Run::Key(c.key),
+            run: match c.key {
+                Some(key) => Run::Key(key),
+                None => Run::Named(c.name),
+            },
         })
         .collect::<Vec<_>>();
     entries.extend(
@@ -717,8 +722,12 @@ impl Janner {
         self.settings.hints = !self.settings.hints;
         self.save_settings(window, cx);
         match self.settings.hints {
-            true => self.notice("Hints on. H hides them.", window, cx),
-            false => self.notice("Hints off. H shows them; ? shows every key.", window, cx),
+            true => self.notice("Hints on. /hints hides them.", window, cx),
+            false => self.notice(
+                "Hints off. /hints shows them; ? shows every key.",
+                window,
+                cx,
+            ),
         }
     }
 
@@ -1009,6 +1018,20 @@ impl Janner {
             Some(None) => String::new(),
         };
         self.open(Purpose::AddProject, text, 0, window, cx);
+    }
+
+    /// A command that has no key, from the palette or a menu, by name.
+    pub fn run_named(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match name {
+            "schedule-tomorrow" => self.schedule(1, window, cx),
+            "book-next" => self.book_next_free(window, cx),
+            "board" => self.toggle_board(window, cx),
+            "new-project" => self.open_add_project(None, window, cx),
+            "new-area" => self.open(Purpose::AddArea, String::new(), 0, window, cx),
+            "hints" => self.toggle_hints(window, cx),
+            _ => {}
+        }
+        cx.notify();
     }
 
     /// The area the sidebar is on.
@@ -1362,6 +1385,7 @@ impl Janner {
     pub fn run(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
         match run {
             Run::Key(key) => self.list_key(Key::Char(key), window, cx),
+            Run::Named(name) => self.run_named(name, window, cx),
             Run::Theme => self.open_themes(window, cx),
             Run::Appearance => self.cycle_appearance(window, cx),
         }
@@ -1695,10 +1719,7 @@ impl Janner {
             }
             Key::Char('H') if board && !sidebar => self.move_card_along(false, window, cx),
             Key::Char('L') if board && !sidebar => self.move_card_along(true, window, cx),
-            Key::Char('v') => self.toggle_board(window, cx),
             Key::Char('F') => self.cycle_focus(window, cx),
-            Key::Char('P') => self.open_add_project(None, window, cx),
-            Key::Char('A') if sidebar => self.open(Purpose::AddArea, String::new(), 0, window, cx),
             Key::Char('J') if sidebar => self.move_area(false, window, cx),
             Key::Char('K') if sidebar => self.move_area(true, window, cx),
             Key::Left | Key::Char('h') if grid && self.pane == Pane::List => {
@@ -1728,7 +1749,6 @@ impl Janner {
             Key::Char('W') => self.open_work(window, cx),
             Key::Char('c') => self.open(Purpose::Capture, String::new(), 0, window, cx),
             Key::Char('f') => self.open_focus(window, cx),
-            Key::Char('H') => self.toggle_hints(window, cx),
             Key::Char('<') => self.nudge_divider(false, window, cx),
             Key::Char('>') => self.nudge_divider(true, window, cx),
             Key::Char('s') => self.stop(window, cx),
@@ -1751,10 +1771,8 @@ impl Janner {
             Key::Char('A') => self.open_subtask(window, cx),
             Key::Char('n') => self.open_note(window, cx),
             Key::Char('t') => self.schedule(0, window, cx),
-            Key::Char('T') => self.schedule(1, window, cx),
             Key::Char('p') => self.open_project_picker(window, cx),
             Key::Char('o') => self.open_booker(window, cx),
-            Key::Char('O') => self.book_next_free(window, cx),
             Key::Char('x') => self.toggle_status(Status::Done, window, cx),
             Key::Char('-') => self.toggle_status(Status::Dropped, window, cx),
             _ => {}

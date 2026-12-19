@@ -39,7 +39,7 @@ impl Janner {
         content: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let veil = cx.theme().background.opacity(0.92);
+        let veil = cx.theme().background.opacity(0.5);
         self.panel_over(veil, width, content, cx)
     }
 

@@ -108,13 +108,13 @@ as it needs, and shows on each day it's booked, and on its due day.
   or `14:15`), `Enter` books. It turns red where it overlaps another
   booking (you can still book it). With the mouse, click a row to move
   it there and drag to set its end.
-- `O` books it at the soonest free time today, as long as `o` would, in
+- `/book-next` books it at the soonest free time today, as long as `o` would, in
   one key.
 - Dragging across a timeline (Today's, Tomorrow's, or a day's in the
   Week) marks out a slot and asks what goes in it: an open task (the
   selected one first; type to find another) or a new one, typed as quick
   add takes it (`call mum p:home`), made in that slot.
-- `t` books the selected task for today, `T` for tomorrow (no time, the
+- `t` books the selected task for today, `/schedule-tomorrow` for tomorrow (no time, the
   default length); the same key again takes that day's booking off.
 - In the details, the *on* field lists its bookings from today on,
   comma-separated (`mon 14:00 45m, wed`), to change or clear; the
@@ -148,7 +148,7 @@ there afterwards.
 Projects head the list, by name, after the tasks without one. Each shows
 how many open tasks it has.
 
-- **Make** one with `P`: a line like a project's own, `garden @outdoors
+- **Make** one with `/new-project` (or the `+` beside Projects in the desktop app): a line like a project's own, `garden @outdoors
   a:Home` (its activity and area are optional). From an area, or a
   project in one, the line starts with its `a:`. Naming a new project in
   a task's `p:` makes it too. Names ignore case: `p:Jiary` and `p:jiary`
@@ -166,7 +166,7 @@ how many open tasks it has.
 ## Areas
 
 Areas group projects by the part of life they belong to: Work, Home,
-Health. Add one with `A` in the sidebar, or put a project in one with
+Health. Add one with `/new-area` (or **New area** at the foot of the desktop app's sidebar), or put a project in one with
 `a:` on its line (`e` on the project:
 `janner @programming a:Work`); the area is made if there's none by that
 name, and deleting the `a:` word takes the project out again.

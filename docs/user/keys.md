@@ -27,9 +27,8 @@ See [Tracking time](time.md).
 | `c` | Capture a task to the Inbox, from anywhere, without leaving where you are |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
-| `t` / `T` | Book it for today / tomorrow; again takes that day off |
+| `t` | Book it for today; again takes the day off (`/schedule-tomorrow` for tomorrow) |
 | `o` | Book a time slot, on the day's timeline (see [Bookings](tasks.md#bookings)) |
-| `O` | Book the soonest free slot today |
 | `p` | Move it to a project (or a new one, or the Inbox) |
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |
@@ -37,10 +36,7 @@ See [Tracking time](time.md).
 | `z` | Archive or unarchive the selected project; on a missed task, let it go |
 | `J` / `K` | Move it down / up in its project (past a section's end, into the next) |
 | `S` | Add a section to the project |
-| `v` | The project as a board (To do, Doing, Done), or back to its list |
 | `F` | Focus the Overview and the days on an area (the next; after the last, none) |
-| `P` | Add a project (in the area you're in) |
-| `A` | In the sidebar: add an area |
 | `H` / `L` | On a board: move the card a column left / right (its status follows) |
 | `Enter` | On a section's heading: fold / unfold it (`e` renames, `d` deletes, `J` `K` move it) |
 | `u` | Undo the last change |
@@ -67,7 +63,6 @@ the other task keys need the list.
 | `<` / `>` | Move the focused pane's border left / right (remembered) |
 | `/` | Command palette |
 | `?` | All keys |
-| `H` | Hints (explanations, key hints) on or off, remembered |
 | `q` or `Ctrl+C` | Quit |
 
 See [Views](views.md).
@@ -111,6 +106,20 @@ In the Dailies' list (see [Views](views.md#dailies)):
 Pasting puts the text in the open box, as one piece: in a note its line
 breaks stay, anywhere else they become spaces. With no box open, a paste
 does nothing.
+
+## In the palette only
+
+Some commands are used too rarely to take a key. `/` and their name run
+them (a few letters do: `/boa`):
+
+| Command | Action |
+|---------|--------|
+| `/board` | The project as a board (To do, Doing, Done), or back to its list |
+| `/new-project` | Add a project (in the area you're in) |
+| `/new-area` | Add an area |
+| `/book-next` | Book the soonest free slot today (tomorrow, in Tomorrow) |
+| `/schedule-tomorrow` | Book it for tomorrow; again takes the day off |
+| `/hints` | Explanations and key hints on or off, remembered |
 
 ## Right-click menus (desktop app)
 

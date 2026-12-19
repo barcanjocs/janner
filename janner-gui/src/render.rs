@@ -1336,13 +1336,13 @@ impl Janner {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
                     Pane::Sidebar => {
-                        "j k pick · Enter its tasks · a add a task · P new project · A new area · ? help"
+                        "j k pick · Enter its tasks · a add a task · + new project · ? help"
                     }
                     Pane::Details => {
                         "j k pick · e edit · n note · x done · w work · Esc list · ? help"
                     }
                     Pane::List if self.cursor.is_board() => {
-                        "h l column · H L move it along · J K up/down · drag cards · v list · ? help"
+                        "h l column · H L move it along · J K up/down · drag cards · ? help"
                     }
                     Pane::List if self.cursor.view == View::Dailies => {
                         "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
@@ -1485,7 +1485,7 @@ impl Render for Janner {
                     // The focus view leaves only the session: the panes
                     // fade themselves, as a veil over them dims boxes
                     // but leaves text bright.
-                    .when(self.focus_shown(), |panes| panes.opacity(0.12)),
+                    .when(self.focus_shown(), |panes| panes.opacity(0.4)),
             )
             .children(self.render_hints(cx))
             .children(self.render_overlay(window, cx))

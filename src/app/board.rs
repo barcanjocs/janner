@@ -42,8 +42,10 @@ impl App {
             return self.error(format!("Couldn't save the settings: {e}"));
         }
         match self.cursor.is_board() {
-            true => self.notice("A board: H L move a card along, J K up and down. v for the list."),
-            false => self.notice("The list. v for the board."),
+            true => {
+                self.notice("A board: H L move a card along, J K up and down. /board for the list.")
+            }
+            false => self.notice("The list. /board for the board."),
         }
     }
 

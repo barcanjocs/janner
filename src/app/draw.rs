@@ -1863,13 +1863,13 @@ impl App {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
                     (None, None, Pane::Sidebar) => {
-                        "j k pick · Enter its tasks · a add a task · P new project · A new area · ? help"
+                        "j k pick · Enter its tasks · a add a task · /new-project · /new-area · ? help"
                     }
                     (None, None, Pane::Details) => {
                         "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.is_board() => {
-                        "h l column · H L move it along · J K up/down · a add · e edit · v list · ? help"
+                        "h l column · H L move it along · J K up/down · a add · e edit · /board · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.view == View::Dailies => {
                         "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"

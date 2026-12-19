@@ -88,6 +88,11 @@ impl TestApp {
             .key(KeyCode::Enter)
     }
 
+    /// A command by name, from the palette (`/`): for those with no key.
+    fn command(&mut self, name: &str) -> &mut Self {
+        self.keys("/").keys(name).key(KeyCode::Enter)
+    }
+
     fn ctrl_u(&mut self) -> &mut Self {
         self.app
             .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
@@ -713,7 +718,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("43 commands"),
+        t.screen_at(80, 24).contains("44 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1178,10 +1183,10 @@ fn t_and_capital_t_schedule_and_unschedule() {
     assert_eq!(t.status(), "an idea is booked for today. u undoes.");
     assert_eq!(days(&t), [t.app.planner.today()]);
     // T books tomorrow too: a task can be booked for many days.
-    t.keys("T");
+    t.command("schedule-tomorrow");
     assert_eq!(days(&t), [t.app.planner.today(), tomorrow]);
     // Again, it takes that day off.
-    t.keys("T");
+    t.command("schedule-tomorrow");
     assert_eq!(
         t.status(),
         "an idea isn't booked for tomorrow any more. u undoes."
@@ -1740,7 +1745,7 @@ fn o_picks_a_slot_on_the_days_timeline() {
 #[test]
 fn capital_o_books_the_soonest_free_time_today() {
     let mut t = TestApp::new();
-    t.add("a").select("[ ] a").keys("O");
+    t.add("a").select("[ ] a").command("book-next");
     let status = t.status();
     // Before the working day's over: booked today; after, it says so.
     match t.app.planner.bookings().first() {
@@ -1948,7 +1953,7 @@ fn tomorrow_plans_the_next_day() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");
     t.key(KeyCode::Esc).select("unfinished").keys("o");
     assert_eq!(slot(&t).0, tomorrow);
-    t.key(KeyCode::Esc).keys("O");
+    t.key(KeyCode::Esc).command("book-next");
     assert!(
         t.status().starts_with("Booked unfinished for tomorrow"),
         "{}",
@@ -1994,12 +1999,15 @@ fn h_turns_the_hints_off_and_on() {
     ));
     t.keys("1");
     assert!(t.rows().iter().any(|r| r.contains("booked, not worked on")));
-    t.keys("H");
-    assert_eq!(t.status(), "Hints off. H shows them; ? shows every key.");
+    t.command("hints");
+    assert_eq!(
+        t.status(),
+        "Hints off. /hints shows them; ? shows every key."
+    );
     t.keys("j");
     assert_eq!(t.status(), "? keys");
     assert!(!t.rows().iter().any(|r| r.contains("booked, not worked on")));
-    t.keys("H");
+    t.command("hints");
     assert!(t.app.settings.hints);
 }
 
@@ -2551,7 +2559,7 @@ fn v_shows_a_project_as_a_board_and_h_l_move_cards_along() {
         .add("intro p:janner/docs");
     let janner = t.app.planner.projects()[0].id;
     t.app.show_view(View::Project(Some(janner)));
-    t.keys("v");
+    t.command("board");
     assert!(t.app.cursor.is_board());
     let screen = t.screen_at(120, 16);
     assert!(screen.contains("To do  3"), "{screen}");
@@ -2584,15 +2592,15 @@ fn v_shows_a_project_as_a_board_and_h_l_move_cards_along() {
     t.keys("h");
     assert_eq!(t.app.cursor.week_day, 1);
     // v again: the list; and it's remembered for the project.
-    t.keys("v");
+    t.command("board");
     assert!(!t.app.cursor.is_board());
-    t.keys("v");
+    t.command("board");
     t.app.show_view(View::Overview);
     t.app.show_view(View::Project(Some(janner)));
     assert!(t.app.cursor.is_board());
     // Elsewhere there's no board.
     t.app.show_view(View::Today);
-    t.keys("v");
+    t.command("board");
     assert!(!t.app.cursor.is_board());
 }
 
@@ -2645,7 +2653,7 @@ fn areas_group_projects_in_the_sidebar_and_f_focuses_one() {
 #[test]
 fn p_adds_a_project_and_a_in_the_sidebar_an_area() {
     let mut t = TestApp::new();
-    t.keys("P")
+    t.command("new-project")
         .keys("garden @outdoors a:Home")
         .key(KeyCode::Enter);
     let garden = t
@@ -2660,11 +2668,11 @@ fn p_adds_a_project_and_a_in_the_sidebar_an_area() {
     assert_eq!(t.app.focus, Pane::Sidebar);
     assert_eq!(t.app.planner.area(garden.area_id).unwrap().name, "Home");
     // P from a project in an area starts the line with it.
-    t.keys("P");
+    t.command("new-project");
     assert_eq!(t.app.input.as_ref().unwrap().text, " a:Home");
     t.key(KeyCode::Esc);
     // A in the sidebar: a new area, shown.
-    t.keys("A").keys("Work").key(KeyCode::Enter);
+    t.command("new-area").keys("Work").key(KeyCode::Enter);
     let work = t
         .app
         .planner
@@ -2675,6 +2683,6 @@ fn p_adds_a_project_and_a_in_the_sidebar_an_area() {
         .id;
     assert_eq!(t.app.cursor.view, View::Area(work));
     // Taken names are refused, the line kept open to fix.
-    t.keys("P").keys("garden").key(KeyCode::Enter);
+    t.command("new-project").keys("garden").key(KeyCode::Enter);
     assert!(t.app.input.is_some());
 }

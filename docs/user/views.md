@@ -38,7 +38,7 @@ sit on the right, so titles line up on the left and details on the
 right. Only tasks are picked: `j` `k` step over the headings. Projects
 are renamed, archived and deleted from their entries in the sidebar.
 
-`H` turns the explanations off (what headings mean, the key hints on
+`/hints` turns the explanations off (what headings mean, the key hints on
 the status line, the hints in boxes) and on again; Janner remembers.
 With them off, `?` still shows every key.
 
@@ -115,12 +115,12 @@ For planning the next day the evening before:
 - **Tomorrow**: what's booked or due then, those with a time first, with
   tomorrow's timeline under them, as Today's.
 - **Left from today**: tasks booked today that are still open and not
-  booked tomorrow, to carry over (`t` and `T` book today and tomorrow
+  booked tomorrow, to carry over (`t` books today, `/schedule-tomorrow` tomorrow
   as anywhere; `o` here opens on tomorrow).
 - **Needs booking**: as in Today.
 
 Here `a` adds a task for tomorrow, `o` opens the booking picker on
-tomorrow, and `O` books tomorrow's first free time.
+tomorrow, and `/book-next` books tomorrow's first free time.
 
 ## Week
 
@@ -178,7 +178,7 @@ Going through it is a key or two a task:
 - `p` moves the selected task to a project: type part of its name (`hm`
   finds *home*), `↑` `↓` to pick, `Enter`. A name no project has makes a
   new one; *Inbox* puts it back. A subtask moves with its task.
-- `t` books it for today and `T` for tomorrow; the same key again takes
+- `t` books it for today and `/schedule-tomorrow` for tomorrow; again takes
   that day's booking off.
 
 Once it has a project, it leaves the Inbox, and the next task is
@@ -196,11 +196,11 @@ project.
 
 ## Boards
 
-`v` shows a project's list (or the Inbox's) as a board: three columns,
+`/board` shows a project's list (or the Inbox's) as a board: three columns,
 **To do**, **Doing** and **Done**, its cards the project's tasks. Its
 sections run across as bands, each with its heading, so a column shows
 where every part of the project stands. Janner remembers which projects
-are boards; `v` again goes back to the list. In the desktop app, the
+are boards; `/board` again goes back to the list. In the desktop app, the
 **Board** button in the list's header does the same.
 
 - `h` `l` (or `←` `→`) go to the column before or after, in the same band;
