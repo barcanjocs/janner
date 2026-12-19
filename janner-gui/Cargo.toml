@@ -14,6 +14,7 @@ janner-core = { path = "../janner-core" }
 serde_json = "1"
 # Menu bar clicks into the app (menubar.rs); the version GPUI uses.
 async-channel = "2"
+raw-window-handle = "0.6"
 
 [features]
 # Drive the app from a script, for screenshots: see DEVELOPMENT.md.
@@ -41,5 +42,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSStatusBarButton",
     "NSStatusItem",
     "NSView",
+    "NSScreen",
+    "NSWindow",
 ] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString"] }

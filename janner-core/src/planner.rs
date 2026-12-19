@@ -315,6 +315,17 @@ impl Planner {
         booked
     }
 
+    /// What's booked next today, starting after `now`, open: the soonest.
+    pub fn booked_next(&self, now: NaiveTime) -> Option<(&Task, &Booking)> {
+        self.bookings
+            .iter()
+            .filter(|b| b.day == self.today)
+            .filter(|b| b.start.is_some_and(|start| start > now))
+            .filter_map(|b| Some((self.task(b.task_id)?, b)))
+            .filter(|(task, _)| !task.status.is_closed())
+            .min_by_key(|(_, b)| b.start)
+    }
+
     /// Task `id`'s bookings from today on, as quick add writes them.
     pub fn future_slots(&self, id: i64) -> Vec<Slot> {
         self.bookings_of(id)
@@ -526,5 +537,14 @@ mod tests {
         assert_eq!(names(at(9, 45)), ["call the bank", "pay rent"]);
         // A slot's end is the next one's start, not its own.
         assert_eq!(names(at(10, 0)), Vec::<String>::new());
+        // Next: the soonest still to start.
+        let next = |t| {
+            tmp.planner
+                .booked_next(t)
+                .map(|(task, _)| task.title.clone())
+        };
+        assert_eq!(next(at(8, 0)).as_deref(), Some("call the bank"));
+        assert_eq!(next(at(9, 10)).as_deref(), Some("pay rent"));
+        assert_eq!(next(at(9, 45)), None);
     }
 }

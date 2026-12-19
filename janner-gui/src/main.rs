@@ -17,6 +17,7 @@ mod dailies;
 mod drag;
 mod menubar;
 mod overlays;
+mod panel;
 mod render;
 mod sections;
 mod sidebar;
@@ -65,37 +66,42 @@ fn main() {
         }
     };
 
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            app::init(cx);
-            #[cfg(target_os = "macos")]
-            dock_icon();
-            // Janner draws its own title bar (the strip, in render.rs).
-            let base = TitleBar::window_options();
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1320.), px(820.)), cx)),
-                titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
-                    title: Some("Janner".into()),
-                    ..titlebar
-                }),
-                ..base
-            };
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| {
-                    app::Janner::new(
-                        planner,
-                        settings,
-                        Some(settings_path),
-                        themes_dir,
-                        window,
-                        cx,
-                    )
-                })
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // The Dock icon clicked while the window is hidden (closed, Janner
+    // running on in the menu bar): the window back.
+    app.on_reopen(|cx| {
+        menubar::show_main_window();
+        cx.activate(true);
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        app::init(cx);
+        #[cfg(target_os = "macos")]
+        dock_icon();
+        // Janner draws its own title bar (the strip, in render.rs).
+        let base = TitleBar::window_options();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1320.), px(820.)), cx)),
+            titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
+                title: Some("Janner".into()),
+                ..titlebar
+            }),
+            ..base
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| {
+                app::Janner::new(
+                    planner,
+                    settings,
+                    Some(settings_path),
+                    themes_dir,
+                    window,
+                    cx,
+                )
             })
-            .detach_and_log_err(cx);
-        });
+        })
+        .detach_and_log_err(cx);
+    });
 }
 
 /// Janner's icon in the Dock (icon/icon.png; icon/make-icon.sh draws it).

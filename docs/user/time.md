@@ -48,20 +48,26 @@ Janner's window closed or behind other windows:
 ```
 
 Janner's logo, the J, is always there; with nothing running it's the
-logo alone. `◌` marks a step away (`◌ 00:05:12 Break`). Its menu shows the task with its project and time against
-the estimate, and offers:
+logo alone. `◌` marks a step away (`◌ 00:05:12 Break`).
 
-- **Stop**, **Step away** (interruption, break or meeting), and
-  **Write a note…**, which brings Janner forward with the note box open.
-- While stepped away, **Back to** the task; with nothing running,
-  **Resume** the last one.
-- Under **Booked now**, **Start** for each task booked for this time
-  today.
-- **Open Janner** and **Quit Janner**.
+A click on it opens Janner's panel under it:
 
-Closing the window hides Janner rather than quitting it: it carries on
-in the menu bar, and its Dock icon or **Open Janner** brings it back.
-**Quit Janner** (or `Cmd+Q`) ends it, which you'll need before running
+- The session large: its clock, the task, its project and time against
+  the estimate, with a bar that fills (yellow once past it).
+- Its moves as buttons: **Stop**, **Break**, **Meeting**, **Interrupted**
+  and **Note…** (which brings Janner forward with the note box open).
+  Stepped away, **Back to** the task; with nothing running, **Resume**
+  the last one.
+- The away question, when one is waiting (see *Time away*).
+- How today is going: worked against booked, interruptions, focus.
+- What's booked now, each to start with a click; else what's next today.
+- **Open Janner** and **Quit**.
+
+It closes when you click anywhere else, or the J again.
+
+Closing Janner's window hides it rather than quitting: Janner carries on
+in the menu bar, and its Dock icon or **Open Janner** brings the window
+back. **Quit** (or `Cmd+Q`) ends it, which you'll need before running
 `janner` in a terminal, since one of the two is open at a time.
 
 ## Time away (desktop app, macOS)
@@ -83,7 +89,7 @@ k Work   b A break   m A meeting   s Stopped at 12:03
 
 `u` undoes the answer. The question waits until it's answered, or the
 work ends some other way. With the window hidden, it's at the top of the
-menu bar item's menu, and a `?` shows before the clock.
+menu bar's panel, and a `?` shows before the clock.
 
 `away_minutes` in `settings.conf` sets how long counts as away; `0`
 turns the question off.

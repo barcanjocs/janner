@@ -27,7 +27,6 @@ use janner_core::settings::{Appearance, Divider, Settings};
 
 use crate::away::{Away, Watch};
 use crate::menubar::MenuBar;
-use crate::status::MenuAction;
 use crate::themes::Family;
 use janner_core::task::{BOOKING_STEP, Status, Task};
 use janner_core::views::{Heading, Row, View, Views};
@@ -398,11 +397,11 @@ pub struct Janner {
     /// Follows the system between light and dark, when the settings say.
     _appearance: Subscription,
     _tick: gpui_kit::Task<()>,
-    /// The menu bar item (macOS; status.rs), what its menu's tags mean,
-    /// and the task its clicks come in by.
+    /// The menu bar item (macOS; status.rs), the task its clicks come in
+    /// by, and the panel a click opens (panel.rs), while it's open.
     pub menu_bar: Option<MenuBar>,
-    pub menu_actions: Vec<MenuAction>,
-    _menu_picks: Option<gpui_kit::Task<()>>,
+    _menu_clicks: Option<gpui_kit::Task<()>>,
+    pub panel: Option<AnyWindowHandle>,
     /// Time away from the running task, asked about (away.rs), and what
     /// watches for it.
     pub away: Option<Away>,
@@ -444,26 +443,27 @@ impl Janner {
         cursor.boards = settings.board_views();
         cursor.focus = settings.focus_area;
         cursor.rebuild(&planner, true);
-        let (menu_bar, picks) = match MenuBar::new() {
-            Some((bar, picks)) => (Some(bar), Some(picks)),
+        let (menu_bar, clicks) = match MenuBar::new() {
+            Some((bar, clicks)) => (Some(bar), Some(clicks)),
             None => (None, None),
         };
-        let menu_picks = picks.map(|picks| {
+        let menu_clicks = clicks.map(|clicks| {
             cx.spawn_in(window, async move |this, cx| {
-                while let Ok(tag) = picks.recv().await {
-                    let picked =
-                        this.update_in(cx, |this, window, cx| this.menu_pick(tag, window, cx));
-                    if picked.is_err() {
+                while let Ok(click) = clicks.recv().await {
+                    let clicked =
+                        this.update_in(cx, |this, window, cx| this.toggle_panel(click, window, cx));
+                    if clicked.is_err() {
                         break;
                     }
                 }
             })
         });
-        // With the menu bar item there, closing the window hides Janner:
-        // it keeps going, in the bar, until it's quit.
+        // With the menu bar item there, closing the window hides it alone:
+        // Janner keeps going, in the bar, until it's quit.
         if menu_bar.is_some() {
-            window.on_window_should_close(cx, |_, cx| {
-                cx.hide();
+            crate::menubar::remember_main_window(window);
+            window.on_window_should_close(cx, |_, _| {
+                crate::menubar::hide_main_window();
                 false
             });
         }
@@ -488,8 +488,8 @@ impl Janner {
             _appearance: appearance,
             _tick: tick,
             menu_bar,
-            menu_actions: Vec::new(),
-            _menu_picks: menu_picks,
+            _menu_clicks: menu_clicks,
+            panel: None,
             away: None,
             folded_areas: Default::default(),
             away_watch: Watch::default(),

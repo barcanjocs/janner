@@ -1,46 +1,46 @@
-//! The menu bar item (macOS): what's running and for how long, always in
-//! sight, and a menu to stop, step away, come back, note it or start
-//! what's booked now, with Janner's window closed or behind others.
+//! The menu bar item (macOS): Janner's J, and while something runs its
+//! clock and name beside it, always in sight. A click opens Janner's
+//! panel under it (panel.rs).
 //!
-//! This is AppKit's side only: an `NSStatusItem` showing a title and a
-//! menu of `Entry`s. A click sends the item's tag down a channel; the app
-//! (`Janner::menu_pick`) knows what each tag means. Elsewhere than macOS
-//! there's no menu bar: `MenuBar::new` gives `None`.
+//! This is AppKit's side only: an `NSStatusItem` with a title and the
+//! logo, whose click sends where it is down a channel; and Janner's main
+//! window, hidden and shown on its own (closing it leaves Janner running
+//! in the bar, which the panel needs: a hidden app shows no windows).
+//! Elsewhere than macOS there's no menu bar: `MenuBar::new` gives `None`.
 
-/// One line of the menu.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Entry {
-    /// Clickable; picking it sends the tag.
-    Action(String, isize),
-    /// Greyed out: what's running, a heading.
-    Label(String),
-    Separator,
-    /// A submenu of its own entries.
-    Sub(String, Vec<Entry>),
+/// A click on the item: where its bottom middle is, in points from the
+/// main screen's top left (as GPUI places windows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    pub x: f32,
+    pub y: f32,
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{MenuBar, unhide};
+pub use mac::{MenuBar, hide_main_window, remember_main_window, show_main_window};
 
 #[cfg(not(target_os = "macos"))]
 pub struct MenuBar;
 
 #[cfg(not(target_os = "macos"))]
 impl MenuBar {
-    pub fn new() -> Option<(Self, async_channel::Receiver<isize>)> {
+    pub fn new() -> Option<(Self, async_channel::Receiver<Click>)> {
         None
     }
     pub fn set_title(&mut self, _title: &str) {}
-    pub fn set_menu(&mut self, _entries: Vec<Entry>) -> bool {
-        false
-    }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn unhide() {}
+pub fn remember_main_window(_window: &gpui_kit::Window) {}
+#[cfg(not(target_os = "macos"))]
+pub fn hide_main_window() {}
+#[cfg(not(target_os = "macos"))]
+pub fn show_main_window() {}
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use std::cell::RefCell;
+
     use async_channel::{Receiver, Sender};
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol};
@@ -48,31 +48,50 @@ mod mac {
         AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
     };
     use objc2_app_kit::{
-        NSApplication, NSCellImagePosition, NSFont, NSFontWeightRegular, NSImage, NSMenu,
-        NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+        NSButton, NSCellImagePosition, NSFont, NSFontWeightRegular, NSImage, NSScreen, NSStatusBar,
+        NSStatusItem, NSVariableStatusItemLength, NSView, NSWindow,
     };
     use objc2_foundation::{NSData, NSSize, NSString};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    use super::Click;
 
     /// Janner's J in the menu bar (icon/menubar.png, from make-icon.sh):
     /// a template, so macOS tints it to the bar; 2x, 18 points high.
     const LOGO: &[u8] = include_bytes!("../icon/menubar.png");
 
-    use super::Entry;
+    thread_local! {
+        /// Janner's main window, to hide and show by itself.
+        static MAIN: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+    }
 
     define_class!(
         // SAFETY: NSObject has no subclassing requirements, and Target
         // doesn't implement Drop.
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "JannerMenuTarget"]
-        #[ivars = Sender<isize>]
+        #[name = "JannerStatusTarget"]
+        #[ivars = Sender<Click>]
         struct Target;
 
         impl Target {
-            /// A menu item picked: its tag goes to the app.
-            #[unsafe(method(pick:))]
-            fn pick(&self, item: &NSMenuItem) {
-                let _ = self.ivars().try_send(item.tag());
+            /// The item clicked: where its bottom middle is goes to the app.
+            #[unsafe(method(clicked:))]
+            fn clicked(&self, button: &NSButton) {
+                let Some(window) = button.window() else {
+                    return;
+                };
+                let frame = window.frame();
+                let mtm = MainThreadMarker::from(self);
+                // AppKit counts up from the main screen's bottom; GPUI down
+                // from its top.
+                let screen_height = NSScreen::screens(mtm)
+                    .firstObject()
+                    .map_or(frame.origin.y + frame.size.height, |s| s.frame().size.height);
+                let _ = self.ivars().try_send(Click {
+                    x: (frame.origin.x + frame.size.width / 2.0) as f32,
+                    y: (screen_height - frame.origin.y) as f32,
+                });
             }
         }
 
@@ -80,7 +99,7 @@ mod mac {
     );
 
     impl Target {
-        fn new(mtm: MainThreadMarker, send: Sender<isize>) -> Retained<Self> {
+        fn new(mtm: MainThreadMarker, send: Sender<Click>) -> Retained<Self> {
             let this = Self::alloc(mtm).set_ivars(send);
             unsafe { msg_send![super(this), init] }
         }
@@ -88,22 +107,23 @@ mod mac {
 
     pub struct MenuBar {
         item: Retained<NSStatusItem>,
-        target: Retained<Target>,
+        // Kept alive: the button holds it weakly.
+        _target: Retained<Target>,
         mtm: MainThreadMarker,
         title: String,
-        entries: Vec<Entry>,
     }
 
     impl MenuBar {
         /// The item, in the menu bar from now until it's dropped, and
         /// where its clicks arrive.
-        pub fn new() -> Option<(Self, Receiver<isize>)> {
+        pub fn new() -> Option<(Self, Receiver<Click>)> {
             let mtm = MainThreadMarker::new()?;
             let (send, receive) = async_channel::unbounded();
+            let target = Target::new(mtm, send);
             let item =
                 NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-            // Digits of one width, so the clock doesn't jiggle the item.
             if let Some(button) = item.button(mtm) {
+                // Digits of one width, so the clock doesn't jiggle the item.
                 let size = NSFont::menuBarFontOfSize(0.0).pointSize();
                 let font = unsafe {
                     NSFont::monospacedDigitSystemFontOfSize_weight(size, NSFontWeightRegular)
@@ -118,18 +138,21 @@ mod mac {
                     button.setImage(Some(&logo));
                     button.setImagePosition(NSCellImagePosition::ImageLeft);
                 }
+                unsafe {
+                    button.setTarget(Some(&target));
+                    button.setAction(Some(sel!(clicked:)));
+                }
             }
             let bar = Self {
                 item,
-                target: Target::new(mtm, send),
+                _target: target,
                 mtm,
                 title: String::new(),
-                entries: Vec::new(),
             };
             Some((bar, receive))
         }
 
-        /// What the menu bar shows; set only when it changed.
+        /// What the menu bar shows after the logo; set only when it changed.
         pub fn set_title(&mut self, title: &str) {
             if self.title == title {
                 return;
@@ -137,58 +160,6 @@ mod mac {
             self.title = title.to_string();
             if let Some(button) = self.item.button(self.mtm) {
                 button.setTitle(&NSString::from_str(title));
-            }
-        }
-
-        /// The menu, built again only when it changed. Whether it was.
-        pub fn set_menu(&mut self, entries: Vec<Entry>) -> bool {
-            if self.entries == entries {
-                return false;
-            }
-            let menu = self.menu(&entries);
-            self.item.setMenu(Some(&menu));
-            self.entries = entries;
-            true
-        }
-
-        fn menu(&self, entries: &[Entry]) -> Retained<NSMenu> {
-            let menu = NSMenu::new(self.mtm);
-            // Enabled as each entry says, not as AppKit guesses.
-            menu.setAutoenablesItems(false);
-            for entry in entries {
-                let item = match entry {
-                    Entry::Separator => NSMenuItem::separatorItem(self.mtm),
-                    Entry::Label(text) => {
-                        let item = self.item_titled(text, false);
-                        item.setEnabled(false);
-                        item
-                    }
-                    Entry::Action(text, tag) => {
-                        let item = self.item_titled(text, true);
-                        item.setTag(*tag);
-                        unsafe { item.setTarget(Some(&self.target)) };
-                        item
-                    }
-                    Entry::Sub(text, entries) => {
-                        let item = self.item_titled(text, false);
-                        item.setSubmenu(Some(&self.menu(entries)));
-                        item
-                    }
-                };
-                menu.addItem(&item);
-            }
-            menu
-        }
-
-        fn item_titled(&self, text: &str, picks: bool) -> Retained<NSMenuItem> {
-            let action = picks.then_some(sel!(pick:));
-            unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(self.mtm),
-                    &NSString::from_str(text),
-                    action,
-                    &NSString::from_str(""),
-                )
             }
         }
     }
@@ -199,11 +170,35 @@ mod mac {
         }
     }
 
-    /// Janner back from hidden (`cx.hide()`, which closing its window
-    /// does), for the menu's Open.
-    pub fn unhide() {
-        if let Some(mtm) = MainThreadMarker::new() {
-            NSApplication::sharedApplication(mtm).unhide(None);
-        }
+    /// Keeps `window` (Janner's main one) to hide and show by itself.
+    pub fn remember_main_window(window: &gpui_kit::Window) {
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+            return;
+        };
+        // SAFETY: AppKit's handle is the window's content view, alive as
+        // long as the window is.
+        let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+        MAIN.with(|main| *main.borrow_mut() = view.window());
+    }
+
+    /// The main window out of sight, Janner running on.
+    pub fn hide_main_window() {
+        MAIN.with(|main| {
+            if let Some(window) = main.borrow().as_ref() {
+                window.orderOut(None);
+            }
+        });
+    }
+
+    /// The main window back, in front.
+    pub fn show_main_window() {
+        MAIN.with(|main| {
+            if let Some(window) = main.borrow().as_ref() {
+                window.makeKeyAndOrderFront(None);
+            }
+        });
     }
 }
