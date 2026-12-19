@@ -12,6 +12,10 @@ use janner_core::views::{BOARD_COLUMNS, Heading, Row};
 use crate::app::{Janner, Pane};
 use crate::drag::DraggedTask;
 
+/// A band of a column: its section (`None`, the tasks in none) and its
+/// cards, each with its index in the column.
+type Band = (Option<i64>, Vec<(usize, Row)>);
+
 impl Janner {
     /// `v`: the project's list as a board, or back; remembered.
     pub fn toggle_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -97,7 +101,7 @@ impl Janner {
         // Each column's bands: its tasks in no section, then each
         // section's, by the heading's index.
         let split = |column: &[Row]| {
-            let mut bands: Vec<(Option<i64>, Vec<(usize, Row)>)> = vec![(None, Vec::new())];
+            let mut bands: Vec<Band> = vec![(None, Vec::new())];
             for (i, row) in column.iter().enumerate() {
                 match row {
                     Row::Heading(Heading::Section(id)) => bands.push((Some(*id), Vec::new())),
