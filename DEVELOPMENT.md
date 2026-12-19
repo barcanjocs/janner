@@ -431,7 +431,12 @@ Each item should be startable from its scope note alone.
       and Week;
       a clear message when a URL fails (say, publishing turned off).
 - [ ] **8. Releases.** README with pictures, user manual, release workflow
-      and `install.sh`, modeled on Jiary's.
+      and `install.sh`, modeled on Jiary's. Done but the pictures
+      (2026-12-19, v0.1.0): `install.sh` and
+      `.github/workflows/release.yml` are Jiary's, renamed; the workflow
+      also checks the tag against `Cargo.toml`'s version. Release notes
+      in `docs/releases/<tag>.md`. To release: bump `Cargo.toml`, write
+      the notes, `./check`, commit, push, then the maintainer tags.
 
 ## Conventions
 
