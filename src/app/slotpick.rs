@@ -12,13 +12,15 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, ListItem, ListState, Paragraph};
 
 use crate::theme;
+use janner_core::booking::clock;
 use janner_core::db::DbError;
 use janner_core::quick_add;
 use janner_core::task::Slot;
 
 use super::modal::{WrappedInput, modal_inner_width, palette_layout, picker_list};
-use super::text::{fmt_day, truncate};
+use super::text::truncate;
 use super::{App, Overlay};
+use janner_core::days::fmt_day;
 
 pub(super) struct SlotPicker {
     pub(super) day: NaiveDate,
@@ -34,10 +36,6 @@ pub(super) enum SlotChoice {
     Task(i64),
     /// A task to make, as typed (quick add's line).
     New(String),
-}
-
-fn clock(minutes: i64) -> String {
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
 impl App {

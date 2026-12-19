@@ -4,6 +4,8 @@
 //! its views list and its details show. The TUI (the `janner` crate) and
 //! any other front end build on it; nothing here draws or reads keys.
 
+pub mod booking;
+pub mod days;
 pub mod db;
 // Made-up data to try a front end on; not in a release build.
 #[cfg(debug_assertions)]

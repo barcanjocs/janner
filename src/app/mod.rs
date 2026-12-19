@@ -26,8 +26,8 @@ use janner_core::settings::{Divider, Settings};
 use janner_core::task::{Status, Task};
 use janner_core::views::{Entry, Heading, Row, View, Views, month_grid, week_start};
 
+use janner_core::days::fmt_day;
 use palette::PaletteForm;
-use text::fmt_day;
 
 mod booker;
 mod details;

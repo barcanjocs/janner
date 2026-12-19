@@ -205,7 +205,7 @@ pub fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
 /// The views as a front end shows them: closed tasks and archived
 /// projects too, or not (`.` in the TUI).
 pub struct Views<'a> {
-    planner: &'a Planner,
+    pub(crate) planner: &'a Planner,
     show_closed: bool,
 }
 

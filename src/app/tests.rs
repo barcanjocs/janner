@@ -401,7 +401,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [ ] water plants  on today 30m",
             &format!(
                 "  [ ] later  on {} 30m",
-                super::text::fmt_day(
+                janner_core::days::fmt_day(
                     t.app.planner.today() + chrono::Days::new(9),
                     t.app.planner.today()
                 )
