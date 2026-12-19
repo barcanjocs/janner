@@ -533,18 +533,7 @@ impl Janner {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.click_row(Some(day_index), index, cx)
                         }))
-                        .child(
-                            gpui_kit::component::checkbox::Checkbox::new(ElementId::named_usize(
-                                "day-detail-done",
-                                id as usize,
-                            ))
-                            .checked(task.status == Status::Done)
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.toggle_status_of(id, Status::Done, window, cx)
-                                },
-                            )),
-                        )
+                        .child(self.status_mark("day-detail-done", id, task.status, cx))
                         .child(
                             div()
                                 .flex_1()

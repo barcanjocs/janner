@@ -4,11 +4,12 @@
 
 use chrono::{Local, Utc};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
 };
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, TitleBar};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, TitleBar,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -25,6 +26,48 @@ use crate::app::{Janner, Overlay, Pane};
 use crate::style;
 
 impl Janner {
+    /// A task's status as a box, the TUI's marks drawn: empty to do, a dot
+    /// in progress (`[~]`), a tick done (`[x]`), a dash dropped (`[-]`).
+    /// A click marks it done, or back to to do.
+    pub fn status_mark(
+        &self,
+        name: &'static str,
+        id: i64,
+        status: Status,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let box_ = div()
+            .id(ElementId::named_usize(name, id as usize))
+            .size(px(16.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .border_1()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.toggle_status_of(id, Status::Done, window, cx)
+            }));
+        match status {
+            Status::Todo => box_.border_color(theme.muted_foreground.opacity(0.6)),
+            Status::Doing => box_
+                .border_color(theme.primary)
+                .child(div().size(px(6.)).rounded_full().bg(theme.primary)),
+            Status::Done => box_.border_color(theme.primary).bg(theme.primary).child(
+                Icon::new(IconName::Check)
+                    .xsmall()
+                    .text_color(theme.primary_foreground),
+            ),
+            Status::Dropped => box_
+                .border_color(theme.muted_foreground)
+                .child(div().w(px(8.)).h(px(1.5)).bg(theme.muted_foreground)),
+        }
+        .into_any_element()
+    }
+
     /// What runs, as `● 0:42:07  write the release notes · janner ·
     /// writing`; just after work ends, the focus question; with nothing
     /// running, how to start.
@@ -359,14 +402,7 @@ impl Janner {
                     this.open_edit(window, cx);
                 }
             }))
-            .child(
-                Checkbox::new(ElementId::named_usize("done", id as usize))
-                    .checked(task.status == Status::Done)
-                    .indeterminate(task.status == Status::Doing)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.toggle_status_of(id, Status::Done, window, cx)
-                    })),
-            )
+            .child(self.status_mark("done", id, task.status, cx))
             .child(
                 div()
                     .flex_1()
@@ -809,13 +845,7 @@ impl Janner {
                         .h_flex()
                         .gap_2()
                         .text_sm()
-                        .child(
-                            Checkbox::new(ElementId::named_usize("sub-done", sub_id as usize))
-                                .checked(sub.status == Status::Done)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.toggle_status_of(sub_id, Status::Done, window, cx)
-                                })),
-                        )
+                        .child(self.status_mark("sub-done", sub_id, sub.status, cx))
                         .child(
                             div()
                                 .when(sub.status.is_closed(), |t| {
