@@ -170,6 +170,8 @@ enum Purpose {
     AddSection(i64),
     RenameSection(i64),
     RenameArea(i64),
+    AddProject,
+    AddArea,
 }
 
 impl Purpose {
@@ -190,6 +192,8 @@ impl Purpose {
             Purpose::AddSection(_) => "Add a section".to_string(),
             Purpose::RenameSection(_) => "Rename the section".to_string(),
             Purpose::RenameArea(_) => "Rename the area".to_string(),
+            Purpose::AddProject => "New project".to_string(),
+            Purpose::AddArea => "New area".to_string(),
         }
     }
 
@@ -206,6 +210,8 @@ impl Purpose {
             Purpose::Capture => "what came up; sort it later",
             Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
             Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
+            Purpose::AddProject => "garden @outdoors a:Home",
+            Purpose::AddArea => "Work, Home, Health…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -469,6 +475,11 @@ impl App {
             KeyCode::Char('L') if board && !sidebar => self.move_card_along(true),
             KeyCode::Char('v') => self.toggle_board(),
             KeyCode::Char('F') => self.cycle_focus(),
+            KeyCode::Char('P') => {
+                let text = self.planner.new_project_line(self.cursor.view);
+                self.open(Purpose::AddProject, text, 0);
+            }
+            KeyCode::Char('A') if sidebar => self.open(Purpose::AddArea, String::new(), 0),
             KeyCode::Char('J') if sidebar => self.move_area(false),
             KeyCode::Char('K') if sidebar => self.move_area(true),
             KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
@@ -1035,6 +1046,13 @@ impl App {
             Purpose::AddSection(project) => self.planner.add_section(project, &text),
             Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
             Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
+            Purpose::AddProject => self.planner.add_project(&text),
+            Purpose::AddArea => self.planner.add_area(&text),
+        };
+        let made = match input.purpose {
+            Purpose::AddProject => Some(true),
+            Purpose::AddArea => Some(false),
+            _ => None,
         };
         let added_daily = matches!(input.purpose, Purpose::AddDaily);
         let added_section = match input.purpose {
@@ -1051,6 +1069,27 @@ impl App {
         // A new daily is the last.
         if added_daily {
             self.select_end(true);
+        }
+        // A new project or area is shown, its sidebar entry picked.
+        if let Some(project) = made {
+            let view = match project {
+                true => self
+                    .planner
+                    .projects()
+                    .iter()
+                    .max_by_key(|p| p.id)
+                    .map(|p| View::Project(Some(p.id))),
+                false => self
+                    .planner
+                    .areas()
+                    .iter()
+                    .max_by_key(|a| a.id)
+                    .map(|a| View::Area(a.id)),
+            };
+            if let Some(view) = view {
+                self.show_view(view);
+                self.focus = Pane::Sidebar;
+            }
         }
         // A new section is its project's last: its heading selected.
         if let Some(project) = added_section

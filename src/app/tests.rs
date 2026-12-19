@@ -713,7 +713,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("42 commands"),
+        t.screen_at(80, 24).contains("43 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2640,4 +2640,41 @@ fn areas_group_projects_in_the_sidebar_and_f_focuses_one() {
     t.app.show_view(View::Area(work));
     assert!(t.rows().iter().any(|r| r.contains("fix it")));
     assert!(!t.rows().iter().any(|r| r.contains("buy milk")));
+}
+
+#[test]
+fn p_adds_a_project_and_a_in_the_sidebar_an_area() {
+    let mut t = TestApp::new();
+    t.keys("P")
+        .keys("garden @outdoors a:Home")
+        .key(KeyCode::Enter);
+    let garden = t
+        .app
+        .planner
+        .projects()
+        .iter()
+        .find(|p| p.name == "garden")
+        .unwrap()
+        .clone();
+    assert_eq!(t.app.cursor.view, View::Project(Some(garden.id)));
+    assert_eq!(t.app.focus, Pane::Sidebar);
+    assert_eq!(t.app.planner.area(garden.area_id).unwrap().name, "Home");
+    // P from a project in an area starts the line with it.
+    t.keys("P");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " a:Home");
+    t.key(KeyCode::Esc);
+    // A in the sidebar: a new area, shown.
+    t.keys("A").keys("Work").key(KeyCode::Enter);
+    let work = t
+        .app
+        .planner
+        .areas()
+        .iter()
+        .find(|a| a.name == "Work")
+        .unwrap()
+        .id;
+    assert_eq!(t.app.cursor.view, View::Area(work));
+    // Taken names are refused, the line kept open to fix.
+    t.keys("P").keys("garden").key(KeyCode::Enter);
+    assert!(t.app.input.is_some());
 }

@@ -148,8 +148,11 @@ there afterwards.
 Projects head the list, by name, after the tasks without one. Each shows
 how many open tasks it has.
 
-- **Make** one by naming it in a task's `p:`. Names ignore case: `p:Jiary`
-  and `p:jiary` are the same project.
+- **Make** one with `P`: a line like a project's own, `garden @outdoors
+  a:Home` (its activity and area are optional). From an area, or a
+  project in one, the line starts with its `a:`. Naming a new project in
+  a task's `p:` makes it too. Names ignore case: `p:Jiary` and `p:jiary`
+  are the same project.
 - **Rename** one with `e` on its heading. Its tasks follow. The same
   line takes an activity, `janner @programming`: the kind of work its
   tasks are unless they say otherwise. Deleting the `@` word clears it.
@@ -163,7 +166,8 @@ how many open tasks it has.
 ## Areas
 
 Areas group projects by the part of life they belong to: Work, Home,
-Health. Put a project in one with `a:` on its line (`e` on the project:
+Health. Add one with `A` in the sidebar, or put a project in one with
+`a:` on its line (`e` on the project:
 `janner @programming a:Work`); the area is made if there's none by that
 name, and deleting the `a:` word takes the project out again.
 

@@ -223,6 +223,15 @@ impl Janner {
     /// A sidebar entry's menu: a project's, the Inbox's, an area's; none
     /// for the fixed views.
     pub fn sidebar_menu(&self, view: View) -> Vec<Entry> {
+        let mut entries = self.sidebar_entry_menu(view);
+        if !entries.is_empty() {
+            entries.push(Entry::Separator);
+        }
+        entries.extend([run("New project…", 'P'), run("New area…", 'A')]);
+        entries
+    }
+
+    fn sidebar_entry_menu(&self, view: View) -> Vec<Entry> {
         let board = match view {
             View::Project(project) if self.cursor.boards.contains(&project) => "Show as a list",
             _ => "Show as a board",

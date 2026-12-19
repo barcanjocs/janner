@@ -18,6 +18,19 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// A new area, last; not when there's one by that name.
+    pub fn add_area(&mut self, name: &str) -> Result<(i64, Change), DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let name = name_or_err(name)?;
+        if let Some(found) = named(&tx, name)? {
+            return invalid(format!("There's an area {} already.", found.name));
+        }
+        let id = area_for(&tx, name, &mut change)?;
+        tx.commit()?;
+        Ok((id, change))
+    }
+
     pub fn rename_area(&mut self, id: i64, name: &str) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();

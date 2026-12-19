@@ -301,19 +301,48 @@ impl Janner {
             .iter()
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
-        let mut areas: Vec<(String, Vec<SidebarMenuItem>)> = Vec::new();
+        let mut areas: Vec<(String, Option<i64>, Vec<SidebarMenuItem>)> = Vec::new();
         for entry in &rest[loose_end..] {
             if let View::Area(id) = entry.view {
                 let mut label = self.planner.view_name(entry.view).to_string();
                 if self.cursor.focus == Some(id) {
                     label.push_str("  ◉ focus");
                 }
-                areas.push((label, Vec::new()));
+                areas.push((label, Some(id), Vec::new()));
             }
-            if let Some((_, items)) = areas.last_mut() {
+            if let Some((_, _, items)) = areas.last_mut() {
                 items.push(item(self, *entry, cx));
             }
         }
+        // A group's `+`: a new project there (in that area).
+        let janner = cx.weak_entity();
+        let plus = move |area: Option<i64>| {
+            let janner = janner.clone();
+            move |_: &mut Window, _: &mut App| {
+                let janner = janner.clone();
+                Button::new(SharedString::from(format!(
+                    "new-project-{}",
+                    area.unwrap_or(0)
+                )))
+                .ghost()
+                .xsmall()
+                .icon(IconName::Plus)
+                .tooltip("New project (P)")
+                .on_click(move |_, window, cx| {
+                    let _ =
+                        janner.update(cx, |this, cx| this.open_add_project(Some(area), window, cx));
+                })
+            }
+        };
+        let new_area = Button::new("new-area")
+            .ghost()
+            .small()
+            .icon(IconName::Plus)
+            .label("New area")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.pane = Pane::Sidebar;
+                this.open(crate::app::Purpose::AddArea, String::new(), 0, window, cx);
+            }));
         div()
             .w(width)
             .h_full()
@@ -330,11 +359,16 @@ impl Janner {
                     .child(SidebarGroup::new("").child(SidebarMenu::new().children(dailies)))
                     .child(SidebarGroup::new("Plan").child(SidebarMenu::new().children(fixed)))
                     .child(
-                        SidebarGroup::new("Projects").child(SidebarMenu::new().children(projects)),
+                        SidebarGroup::new("Projects")
+                            .suffix(plus(None))
+                            .child(SidebarMenu::new().children(projects)),
                     )
-                    .children(areas.into_iter().map(|(label, items)| {
-                        SidebarGroup::new(label).child(SidebarMenu::new().children(items))
-                    })),
+                    .children(areas.into_iter().map(|(label, area, items)| {
+                        SidebarGroup::new(label)
+                            .suffix(plus(area))
+                            .child(SidebarMenu::new().children(items))
+                    }))
+                    .footer(div().px_2().pb_2().child(new_area)),
             )
     }
 
@@ -1302,7 +1336,7 @@ impl Janner {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
                     Pane::Sidebar => {
-                        "j k pick · Enter its tasks · a add · u undo · / commands · ? help · q quit"
+                        "j k pick · Enter its tasks · a add a task · P new project · A new area · ? help"
                     }
                     Pane::Details => {
                         "j k pick · e edit · n note · x done · w work · Esc list · ? help"

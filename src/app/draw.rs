@@ -1824,7 +1824,11 @@ impl App {
                         | Purpose::RenameDaily(_)
                         | Purpose::AddSection(_)
                         | Purpose::RenameSection(_)
-                        | Purpose::RenameArea(_) => "Enter saves · Esc cancels",
+                        | Purpose::RenameArea(_)
+                        | Purpose::AddArea => "Enter saves · Esc cancels",
+                        Purpose::AddProject => {
+                            "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
+                        }
                         Purpose::Note(_) => {
                             "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
                         }
@@ -1859,7 +1863,7 @@ impl App {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
                     (None, None, Pane::Sidebar) => {
-                        "j k pick · Enter its tasks · a add · u undo · / commands · ? help · q quit"
+                        "j k pick · Enter its tasks · a add a task · P new project · A new area · ? help"
                     }
                     (None, None, Pane::Details) => {
                         "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"

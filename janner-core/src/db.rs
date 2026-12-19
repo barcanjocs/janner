@@ -728,6 +728,38 @@ impl Db {
     }
 
     /// Renames a project and sets its activity (none clears it).
+    /// A new project: its name, `@activity` and area (made if there's
+    /// none by that name). Not when there's a project by that name.
+    pub fn add_project(
+        &mut self,
+        name: &str,
+        activity: Option<&str>,
+        area: Option<&str>,
+    ) -> Result<(i64, Change), DbError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return invalid("A project needs a name.");
+        }
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        if let Some(found) = project_named(&tx, name)? {
+            return invalid(format!("There's a project {} already.", found.name));
+        }
+        let id = project_for(&tx, name, &mut change)?;
+        let mut made = project(&tx, id)?;
+        made.activity = activity
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(str::to_string);
+        made.area_id = match area.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(area) => Some(areas::area_for(&tx, area, &mut change)?),
+            None => None,
+        };
+        upsert_project(&tx, &made)?;
+        tx.commit()?;
+        Ok((id, change))
+    }
+
     pub fn edit_project(
         &mut self,
         id: i64,

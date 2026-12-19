@@ -440,6 +440,33 @@ impl Planner {
         Ok(Done::new(change, summary, Some(id)))
     }
 
+    /// A new project from its line: `name @activity a:area`.
+    pub fn add_project(&mut self, line: &str) -> Result<Done, DbError> {
+        let line = quick_add::parse_project(line).map_err(DbError::Invalid)?;
+        let (_, change) =
+            self.db
+                .add_project(&line.name, line.activity.as_deref(), line.area.as_deref())?;
+        let summary = match &line.area {
+            Some(area) => format!("Added the project {} to {area}.", line.name.trim()),
+            None => format!("Added the project {}.", line.name.trim()),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    /// A new area, last in the sidebar.
+    pub fn add_area(&mut self, name: &str) -> Result<Done, DbError> {
+        let (_, change) = self.db.add_area(name)?;
+        Ok(Done::new(
+            change,
+            format!(
+                "Added the area {}. a:{} on a project's line puts it there.",
+                name.trim(),
+                name.trim()
+            ),
+            None,
+        ))
+    }
+
     pub fn rename_area(&mut self, id: i64, name: &str) -> Result<Done, DbError> {
         let change = self.db.rename_area(id, name)?;
         Ok(Done::new(
@@ -1294,6 +1321,24 @@ mod tests {
         // Undoing the line that made it takes the area away.
         tmp.act(|p| p.rename_project(janner, "janner a:Side"));
         assert_eq!(tmp.planner.areas().len(), 2);
+        tmp.planner.undo().unwrap();
+        assert_eq!(tmp.planner.areas().len(), 1);
+    }
+
+    #[test]
+    fn projects_and_areas_are_added_on_their_own() {
+        let mut tmp = Tmp::new();
+        let added = tmp.act(|p| p.add_project("side quest @writing a:Home"));
+        assert_eq!(added.summary, "Added the project side quest to Home.");
+        let project = tmp.planner.projects()[0].clone();
+        assert_eq!(project.activity.as_deref(), Some("writing"));
+        assert_eq!(tmp.planner.area(project.area_id).unwrap().name, "Home");
+        assert!(tmp.planner.add_project("Side Quest").is_err(), "taken");
+        assert!(tmp.planner.add_project(" ").is_err());
+        tmp.act(|p| p.add_area("Work"));
+        assert_eq!(tmp.planner.areas().len(), 2);
+        assert!(tmp.planner.add_area("work").is_err(), "taken");
+        // Undone, the area goes; then the project and the area it made.
         tmp.planner.undo().unwrap();
         assert_eq!(tmp.planner.areas().len(), 1);
     }

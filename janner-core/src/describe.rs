@@ -473,6 +473,21 @@ fn p_word(place: &str) -> String {
 }
 
 impl Planner {
+    /// What a new project's line starts with: ` a:Work` when `view` is an
+    /// area, or a project in one.
+    pub fn new_project_line(&self, view: View) -> String {
+        let area = match view {
+            View::Area(id) => Some(id),
+            View::Project(project) => self.project(project).and_then(|p| p.area_id),
+            _ => None,
+        };
+        match self.area(area) {
+            Some(area) if area.name.contains(' ') => format!(" a:\"{}\"", area.name),
+            Some(area) => format!(" a:{}", area.name),
+            None => String::new(),
+        }
+    }
+
     /// Section `id` in the details: its name, its project, how many tasks
     /// it holds and the time estimated for them.
     pub fn section_details(&self, id: i64) -> Vec<Said> {

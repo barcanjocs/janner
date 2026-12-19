@@ -149,6 +149,8 @@ pub enum Purpose {
     AddSection(i64),
     RenameSection(i64),
     RenameArea(i64),
+    AddProject,
+    AddArea,
 }
 
 impl Purpose {
@@ -168,6 +170,8 @@ impl Purpose {
             Purpose::AddSection(_) => "Add a section".to_string(),
             Purpose::RenameSection(_) => "Rename the section".to_string(),
             Purpose::RenameArea(_) => "Rename the area".to_string(),
+            Purpose::AddProject => "New project".to_string(),
+            Purpose::AddArea => "New area".to_string(),
         }
     }
 
@@ -182,6 +186,8 @@ impl Purpose {
             Purpose::Capture => "what came up; sort it later",
             Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
             Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
+            Purpose::AddProject => "garden @outdoors a:Home",
+            Purpose::AddArea => "Work, Home, Health…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -218,7 +224,11 @@ impl Purpose {
             | Purpose::RenameDaily(_)
             | Purpose::AddSection(_)
             | Purpose::RenameSection(_)
-            | Purpose::RenameArea(_) => "Enter saves · Esc cancels",
+            | Purpose::RenameArea(_)
+            | Purpose::AddArea => "Enter saves · Esc cancels",
+            Purpose::AddProject => {
+                "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
+            }
         }
     }
 }
@@ -811,6 +821,8 @@ impl Janner {
             Purpose::AddSection(project) => self.planner.add_section(project, &text),
             Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
             Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
+            Purpose::AddProject => self.planner.add_project(&text),
+            Purpose::AddArea => self.planner.add_area(&text),
         };
         match result {
             Ok(done) if purpose == Purpose::AddDaily => {
@@ -818,6 +830,29 @@ impl Janner {
                 self.done(done, window, cx);
                 // The new one is the last.
                 self.cursor.select_end(true);
+            }
+            // A new project or area is shown, its sidebar entry picked.
+            Ok(done) if matches!(purpose, Purpose::AddProject | Purpose::AddArea) => {
+                self.close_line(window, cx);
+                self.done(done, window, cx);
+                let view = match purpose {
+                    Purpose::AddProject => self
+                        .planner
+                        .projects()
+                        .iter()
+                        .max_by_key(|p| p.id)
+                        .map(|p| View::Project(Some(p.id))),
+                    _ => self
+                        .planner
+                        .areas()
+                        .iter()
+                        .max_by_key(|a| a.id)
+                        .map(|a| View::Area(a.id)),
+                };
+                if let Some(view) = view {
+                    self.show_view(view, cx);
+                    self.pane = Pane::Sidebar;
+                }
             }
             // A new section is its project's last: its heading selected.
             Ok(done) if matches!(purpose, Purpose::AddSection(_)) => {
@@ -958,6 +993,22 @@ impl Janner {
             }
             None => self.error("Select a task to add a subtask to.", window, cx),
         }
+    }
+
+    /// `P`: a new project's line: in the area the view is in, or (from a
+    /// sidebar group's `+`, `Some`) in that group's area, or none.
+    pub fn open_add_project(
+        &mut self,
+        group: Option<Option<i64>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = match group {
+            None => self.planner.new_project_line(self.cursor.view),
+            Some(Some(area)) => self.planner.new_project_line(View::Area(area)),
+            Some(None) => String::new(),
+        };
+        self.open(Purpose::AddProject, text, 0, window, cx);
     }
 
     /// The area the sidebar is on.
@@ -1646,6 +1697,8 @@ impl Janner {
             Key::Char('L') if board && !sidebar => self.move_card_along(true, window, cx),
             Key::Char('v') => self.toggle_board(window, cx),
             Key::Char('F') => self.cycle_focus(window, cx),
+            Key::Char('P') => self.open_add_project(None, window, cx),
+            Key::Char('A') if sidebar => self.open(Purpose::AddArea, String::new(), 0, window, cx),
             Key::Char('J') if sidebar => self.move_area(false, window, cx),
             Key::Char('K') if sidebar => self.move_area(true, window, cx),
             Key::Left | Key::Char('h') if grid && self.pane == Pane::List => {
