@@ -314,6 +314,10 @@ impl Janner {
                 let (first, ..) = janner_core::views::month_grid(today, self.cursor.month_offset);
                 first.format("%B %Y").to_string()
             }
+            View::Dailies => format!(
+                "{name} · {}",
+                crate::dailies::when(&self.planner, self.cursor.daily_offset)
+            ),
             _ => name,
         }
     }
@@ -495,14 +499,20 @@ impl Janner {
                 div()
                     .h_flex()
                     .gap_1()
-                    .when(view.is_grid(), |bar| {
+                    .when(view.is_grid() || view == View::Dailies, |bar| {
                         bar.child(
                             Button::new("before")
                                 .ghost()
                                 .small()
                                 .icon(IconName::ChevronLeft)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.list_key(crate::app::Key::Char('['), window, cx)
+                                    let key = crate::app::Key::Char('[');
+                                    if this.cursor.view == View::Dailies {
+                                        this.pane = Pane::List;
+                                    }
+                                    if !this.dailies_key(key, window, cx) {
+                                        this.list_key(key, window, cx)
+                                    }
                                 })),
                         )
                         .child(
@@ -511,7 +521,13 @@ impl Janner {
                                 .small()
                                 .icon(IconName::ChevronRight)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.list_key(crate::app::Key::Char(']'), window, cx)
+                                    let key = crate::app::Key::Char(']');
+                                    if this.cursor.view == View::Dailies {
+                                        this.pane = Pane::List;
+                                    }
+                                    if !this.dailies_key(key, window, cx) {
+                                        this.list_key(key, window, cx)
+                                    }
                                 })),
                         )
                     })
@@ -549,10 +565,23 @@ impl Janner {
                             Some(task) => self.task_row(index, task, under, cx),
                             None => div().into_any_element(),
                         },
+                        Row::Daily(id) => self.daily_row(index, *id, cx),
                     });
                 }
                 let empty = rows.iter().all(|r| matches!(r, Row::Heading(_)));
-                if empty {
+                if empty && view == View::Dailies {
+                    elements.push(
+                        div()
+                            .px_4()
+                            .py_2()
+                            .text_color(theme.muted_foreground)
+                            .child(
+                                "No dailies yet. a adds one, like Gym, Mood or Productivity, \
+                                 to rate 1 to 5 each day.",
+                            )
+                            .into_any_element(),
+                    );
+                } else if empty {
                     elements.push(
                         div()
                             .px_4()
@@ -639,6 +668,12 @@ impl Janner {
             .p_4();
         if self.pane != Pane::Sidebar && self.cursor.shows_day() {
             return panel.child(content.child(self.render_day(cx)));
+        }
+        if self.cursor.view == View::Dailies
+            && self.pane != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_daily()
+        {
+            return panel.child(content.child(self.daily_details(id, cx)));
         }
         let Some(task) = self.details_task() else {
             let rows = match self.cursor.view {
@@ -1133,6 +1168,9 @@ impl Janner {
                     Pane::Details => {
                         "j k pick · e edit · n note · x done · w work · Esc list · ? help"
                     }
+                    Pane::List if self.cursor.view == View::Dailies => {
+                        "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
+                    }
                     Pane::List if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
                     }
@@ -1167,6 +1205,7 @@ fn view_icon(view: View) -> Option<IconName> {
         View::Today => IconName::Sun,
         View::Tomorrow | View::Week | View::Month => IconName::Calendar,
         View::Projects => IconName::FolderOpen,
+        View::Dailies => IconName::Star,
         View::Project(Some(_)) => return None,
     })
 }

@@ -7,7 +7,7 @@ Janner keeps everything in one folder:
 
 In it:
 
-- `janner.db`: your tasks, projects, time and notes, one SQLite file.
+- `janner.db`: your tasks, projects, time, notes and dailies, one SQLite file.
 - `settings.conf`: what Janner remembers between runs: how wide the
   sidebar and the details are (in percent of the screen), and your
   working day (`day_start`, `day_end`, in hours) that booked time shows

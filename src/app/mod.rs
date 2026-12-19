@@ -162,6 +162,9 @@ enum Purpose {
     /// One field of a task, from the details.
     Field(i64, Field),
     Rename(i64),
+    /// A new daily (in the Dailies).
+    AddDaily,
+    RenameDaily(i64),
 }
 
 impl Purpose {
@@ -177,6 +180,8 @@ impl Purpose {
             Purpose::EditNote(_) => "Edit the note".to_string(),
             Purpose::Field(_, field) => field.title().to_string(),
             Purpose::Rename(_) => "Edit the project".to_string(),
+            Purpose::AddDaily => "Add a daily".to_string(),
+            Purpose::RenameDaily(_) => "Rename the daily".to_string(),
         }
     }
 
@@ -191,6 +196,7 @@ impl Purpose {
         match self {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
             Purpose::Capture => "what came up; sort it later",
+            Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -392,7 +398,7 @@ impl App {
                 false
             }
             None if self.focus_shown() => self.focus_key(key.code),
-            None => self.list_key(key.code),
+            None => !self.dailies_key(key.code) && self.list_key(key.code),
         }
     }
 
@@ -408,7 +414,7 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
             KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='7') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize]),
             // Sidebar → list → details (when shown), and round.
             KeyCode::Tab => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
@@ -486,6 +492,59 @@ impl App {
             _ => {}
         }
         false
+    }
+
+    /// The Dailies' own keys, on its list: 1–5 rate the selected daily
+    /// on the day shown (and move on to the next), h l the day, t today;
+    /// a e d J K the list itself. False for the keys it leaves to the
+    /// rest (the palette's commands go straight there, so its views
+    /// still pick views).
+    fn dailies_key(&mut self, code: KeyCode) -> bool {
+        if self.cursor.view != View::Dailies || self.focus != Pane::List {
+            return false;
+        }
+        let selected = self.cursor.selected_daily();
+        match code {
+            KeyCode::Char(c @ '1'..='5') => {
+                let Some(id) = selected else {
+                    self.error("Nothing to rate yet: a adds a daily.");
+                    return true;
+                };
+                let day = self.cursor.daily_day(&self.planner);
+                let rating = c as u8 - b'0';
+                let result = self.planner.rate_daily(id, day, rating);
+                self.act(result);
+                if self.planner.daily_rating(id, day) == Some(rating) {
+                    self.move_by(1);
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') => self.cursor.move_daily_day(-1),
+            KeyCode::Right | KeyCode::Char('l') => self.cursor.move_daily_day(1),
+            KeyCode::Char('t') => self.cursor.daily_offset = 0,
+            KeyCode::Char('a') => self.open(Purpose::AddDaily, String::new(), 0),
+            KeyCode::Char('e') | KeyCode::Enter => {
+                if let Some(daily) = selected.and_then(|id| self.planner.daily(id)) {
+                    let (id, text) = (daily.id, daily.name.clone());
+                    let end = text.chars().count();
+                    self.open(Purpose::RenameDaily(id), text, end);
+                }
+            }
+            KeyCode::Char('d') => {
+                if let Some(id) = selected {
+                    let result = self.planner.remove_daily(id);
+                    self.act(result);
+                }
+            }
+            KeyCode::Char(c @ ('J' | 'K')) => {
+                if let Some(id) = selected {
+                    let result = self.planner.move_daily(id, c == 'K');
+                    self.act(result);
+                    self.cursor.select(Row::Daily(id), true);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn move_in_sidebar(&mut self, delta: isize) {
@@ -813,7 +872,10 @@ impl App {
             // No task back: the view and its selection stay as they were.
             Purpose::Capture => self.planner.capture(&text),
             Purpose::Rename(id) => self.planner.rename_project(id, &text),
+            Purpose::AddDaily => self.planner.add_daily(&text),
+            Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
         };
+        let added_daily = matches!(input.purpose, Purpose::AddDaily);
         let done = match result {
             Ok(done) => done,
             Err(e) => return self.error(e.to_string()),
@@ -821,6 +883,10 @@ impl App {
         self.input = None;
         let (task, note, summary) = (done.task, done.note, done.summary.clone());
         self.changed(done.change, done.summary);
+        // A new daily is the last.
+        if added_daily {
+            self.select_end(true);
+        }
         let Some(id) = task else { return };
         self.select(Row::Task(id), true);
         // A note just written is selected in the details.

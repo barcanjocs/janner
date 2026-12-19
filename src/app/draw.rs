@@ -13,6 +13,7 @@ use std::time::Instant;
 use chrono::{Datelike, Local, Timelike, Utc};
 
 use crate::theme;
+use janner_core::dailies;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::task::{Booking, Status, Task};
@@ -360,6 +361,14 @@ impl App {
                 first.format("%B %Y")
             )));
         }
+        if self.cursor.view == View::Dailies {
+            let day = self.cursor.daily_day(&self.planner);
+            spans.push(Span::raw(format!(
+                " · {} · {}",
+                day.format("%a %-d %b"),
+                daily_when(self.cursor.daily_offset)
+            )));
+        }
         if let View::Project(id) = self.cursor.view
             && self
                 .planner
@@ -527,7 +536,14 @@ impl App {
         if timeline.is_some() {
             return frame.render_widget(Paragraph::new(lines), area);
         }
-        if self.planner.tasks().is_empty() {
+        if self.cursor.view == View::Dailies {
+            if self.cursor.rows.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    "No dailies yet. a adds one, like Gym, Mood or Productivity, to rate 1 to 5 each day.",
+                    theme::NONE,
+                )));
+            }
+        } else if self.planner.tasks().is_empty() {
             lines.push(Line::from(Span::styled(
                 "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
                 theme::NONE,
@@ -614,6 +630,26 @@ impl App {
             Pane::List | Pane::Details => self.selected_task(),
             Pane::Sidebar => None,
         };
+        if self.cursor.view == View::Dailies
+            && self.focus != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_daily()
+        {
+            let day = self.cursor.daily_day(&self.planner);
+            let lines = self
+                .planner
+                .daily_details(id, day)
+                .into_iter()
+                .enumerate()
+                .map(|(i, said)| {
+                    let style = match i {
+                        0 => theme::TITLE,
+                        _ => tone_style(said.tone),
+                    };
+                    Line::from(Span::styled(said.text, style))
+                })
+                .collect::<Vec<_>>();
+            return frame.render_widget(Paragraph::new(lines), inner);
+        }
         let Some(task) = task else {
             return frame.render_widget(Paragraph::new(self.view_summary()), inner);
         };
@@ -983,7 +1019,7 @@ impl App {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) => None,
+                Row::Task(_) | Row::Daily(_) => None,
             });
         match row {
             Row::Heading(heading) => self.heading_line(*heading),
@@ -991,6 +1027,7 @@ impl App {
                 Some(task) => self.task_line(task, under),
                 None => Line::default(),
             },
+            Row::Daily(_) => self.list_row_line(index, 60),
         }
     }
 
@@ -1120,7 +1157,7 @@ impl App {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) => None,
+                Row::Task(_) | Row::Daily(_) => None,
             });
         let length = |spans: &[Span]| {
             spans
@@ -1165,6 +1202,30 @@ impl App {
                 left.push(Span::raw(" ".repeat(gap.max(2))));
                 left.extend(right);
                 Line::from(left)
+            }
+            // The name, and its rating on the day shown as dots.
+            Row::Daily(id) => {
+                let Some(daily) = self.planner.daily(*id) else {
+                    return Line::default();
+                };
+                let day = self.cursor.daily_day(&self.planner);
+                let rating = self.planner.daily_rating(*id, day);
+                let number = rating.map_or("–".to_string(), |r| r.to_string());
+                let dots = format!("{} {number}", dailies::dots(rating));
+                let name = truncate(&daily.name, width.saturating_sub(dots.chars().count() + 3));
+                let gap = width.saturating_sub(name.chars().count() + dots.chars().count() + 1);
+                Line::from(vec![
+                    Span::raw(" "),
+                    Span::raw(name),
+                    Span::raw(" ".repeat(gap)),
+                    Span::styled(
+                        dots,
+                        match rating {
+                            Some(_) => theme::NOTICE,
+                            None => theme::DETAIL,
+                        },
+                    ),
+                ])
             }
         }
     }
@@ -1598,7 +1659,7 @@ impl App {
                     style,
                 ))
             }
-            Row::Heading(_) => Line::default(),
+            Row::Heading(_) | Row::Daily(_) => Line::default(),
             Row::Task(id) => {
                 let Some(task) = self.planner.task(id) else {
                     return Line::default();
@@ -1697,6 +1758,7 @@ impl App {
                         Purpose::Rename(_) => {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
+                        Purpose::AddDaily | Purpose::RenameDaily(_) => "Enter saves · Esc cancels",
                         Purpose::Note(_) => {
                             "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
                         }
@@ -1735,6 +1797,9 @@ impl App {
                     }
                     (None, None, Pane::Details) => {
                         "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"
+                    }
+                    (None, None, Pane::List) if self.cursor.view == View::Dailies => {
+                        "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
                     }
                     (None, None, Pane::List) if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
@@ -1871,4 +1936,13 @@ pub(super) fn tone_style(tone: Tone) -> Style {
 /// A task's status as `[ ] `, `[~] `, `[x] ` or `[-] `.
 fn mark(task: &Task) -> &'static str {
     describe::mark(task.status)
+}
+
+/// How far back the Dailies' day is: `today`, `yesterday`, `3 days ago`.
+fn daily_when(offset: i64) -> String {
+    match offset {
+        0 => "today".to_string(),
+        -1 => "yesterday".to_string(),
+        n => format!("{} days ago", -n),
+    }
 }

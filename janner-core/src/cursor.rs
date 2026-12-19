@@ -26,6 +26,8 @@ pub struct Cursor {
     pub week_offset: i64,
     /// Months from this one that the month shows.
     pub month_offset: i64,
+    /// Days from today that the Dailies show: today or before.
+    pub daily_offset: i64,
     /// The task last selected when the view changed, selected again in
     /// the next view that lists it.
     pub view_task: Option<i64>,
@@ -44,6 +46,7 @@ impl Cursor {
             selected: 0,
             week_offset: 0,
             month_offset: 0,
+            daily_offset: 0,
             view_task: None,
         };
         cursor.rebuild(planner, true);
@@ -161,6 +164,7 @@ impl Cursor {
                 let (_, start, _) = month_grid(today, 0);
                 self.week_day = (today - start).num_days() as usize;
             }
+            View::Dailies => self.daily_offset = 0,
             _ => {}
         }
         self.view = view;
@@ -170,6 +174,24 @@ impl Cursor {
         match self.view_task {
             Some(id) => self.select(Row::Task(id), false),
             None => self.move_by(0),
+        }
+    }
+
+    /// The day the Dailies show.
+    pub fn daily_day(&self, planner: &Planner) -> NaiveDate {
+        planner.today() + chrono::TimeDelta::days(self.daily_offset)
+    }
+
+    /// The Dailies a day back or on; never past today.
+    pub fn move_daily_day(&mut self, delta: i64) {
+        self.daily_offset = (self.daily_offset + delta).min(0);
+    }
+
+    /// The daily selected, in the Dailies.
+    pub fn selected_daily(&self) -> Option<i64> {
+        match self.selected_row()? {
+            Row::Daily(id) => Some(id),
+            _ => None,
         }
     }
 
@@ -246,7 +268,10 @@ impl Cursor {
             self.selected = self.selected.saturating_add_signed(delta).min(last);
             return;
         }
-        let is_task = |cursor: &Self, i: usize| matches!(cursor.rows.get(i), Some(Row::Task(_)));
+        // What can be selected: a task, or a daily.
+        let is_task = |cursor: &Self, i: usize| {
+            matches!(cursor.rows.get(i), Some(Row::Task(_) | Row::Daily(_)))
+        };
         let mut at = self.selected.min(last);
         for _ in 0..delta.unsigned_abs() {
             let next = match delta > 0 {
@@ -277,7 +302,10 @@ impl Cursor {
         let back = if last { -1 } else { 1 };
         self.move_by(0);
         // move_by(0) goes down first: from the end, go up instead.
-        if last && !self.view.is_grid() && !matches!(self.selected_row(), Some(Row::Task(_))) {
+        if last
+            && !self.view.is_grid()
+            && !matches!(self.selected_row(), Some(Row::Task(_) | Row::Daily(_)))
+        {
             self.move_by(back);
         }
     }
@@ -289,7 +317,7 @@ impl Cursor {
     pub fn selected_task<'a>(&self, planner: &'a Planner) -> Option<&'a Task> {
         match self.selected_row()? {
             Row::Task(id) => planner.task(id),
-            Row::Heading(_) => None,
+            Row::Heading(_) | Row::Daily(_) => None,
         }
     }
 
@@ -301,7 +329,7 @@ impl Cursor {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) => None,
+                Row::Task(_) | Row::Daily(_) => None,
             })
     }
 

@@ -255,6 +255,64 @@ impl Planner {
         Ok(Done::new(change, summary, None))
     }
 
+    /// A new daily, last in the list.
+    pub fn add_daily(&mut self, name: &str) -> Result<Done, DbError> {
+        let (_, change) = self.db.add_daily(name, Utc::now())?;
+        Ok(Done::new(
+            change,
+            format!("Added {} to the dailies.", name.trim()),
+            None,
+        ))
+    }
+
+    pub fn rename_daily(&mut self, id: i64, name: &str) -> Result<Done, DbError> {
+        let change = self.db.rename_daily(id, name)?;
+        Ok(Done::new(
+            change,
+            format!("Renamed to {}.", name.trim()),
+            None,
+        ))
+    }
+
+    /// Daily `id` off the list, its ratings kept.
+    pub fn remove_daily(&mut self, id: i64) -> Result<Done, DbError> {
+        let Some(daily) = self.daily(id).cloned() else {
+            return invalid(format!("There's no daily #{id}."));
+        };
+        let change = self.db.archive_daily(id, Utc::now())?;
+        Ok(Done::new(
+            change,
+            format!("Removed {} from the dailies.", daily.name),
+            None,
+        ))
+    }
+
+    /// Daily `id` one up the list, or down.
+    pub fn move_daily(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let name = self.daily(id).map_or(String::new(), |d| d.name.clone());
+        let change = self.db.move_daily(id, up)?;
+        let way = if up { "up" } else { "down" };
+        Ok(Done::new(change, format!("Moved {name} {way}."), None))
+    }
+
+    /// Rates daily `id` on `day`, 1 to 5; the rating it has already
+    /// clears it.
+    pub fn rate_daily(&mut self, id: i64, day: NaiveDate, rating: u8) -> Result<Done, DbError> {
+        let Some(daily) = self.daily(id).cloned() else {
+            return invalid(format!("There's no daily #{id}."));
+        };
+        let when = fmt_day(day, self.today());
+        let (rating, summary) = match self.daily_rating(id, day) == Some(rating) {
+            true => (None, format!("{} cleared for {when}.", daily.name)),
+            false => (
+                Some(rating),
+                format!("{}: {rating} for {when}.", daily.name),
+            ),
+        };
+        let change = self.db.rate_daily(id, day, rating)?;
+        Ok(Done::new(change, summary, None))
+    }
+
     /// The running session's start moved by `minutes`.
     pub fn shift_start(&mut self, minutes: i64) -> Result<Done, DbError> {
         let change = self.db.shift_start(minutes, Utc::now())?;
@@ -572,6 +630,26 @@ mod tests {
         let stopped = tmp.act(|p| p.count_away(now, now, None));
         assert_eq!(stopped.summary, format!("Stopped write at {}.", hm(now)));
         assert!(tmp.planner.running().is_none());
+    }
+
+    #[test]
+    fn rating_a_daily_again_with_the_same_clears_it() {
+        let mut tmp = Tmp::new();
+        let added = tmp.act(|p| p.add_daily("Gym"));
+        assert_eq!(added.summary, "Added Gym to the dailies.");
+        let id = tmp.planner.dailies().next().unwrap().id;
+        let today = tmp.planner.today();
+        assert_eq!(tmp.planner.unrated(today), 1);
+        let rated = tmp.act(|p| p.rate_daily(id, today, 4));
+        assert_eq!(rated.summary, "Gym: 4 for today.");
+        assert_eq!(tmp.planner.daily_rating(id, today), Some(4));
+        assert_eq!(tmp.planner.unrated(today), 0);
+        let cleared = tmp.act(|p| p.rate_daily(id, today, 4));
+        assert_eq!(cleared.summary, "Gym cleared for today.");
+        assert_eq!(tmp.planner.daily_rating(id, today), None);
+        let removed = tmp.act(|p| p.remove_daily(id));
+        assert_eq!(removed.summary, "Removed Gym from the dailies.");
+        assert_eq!(tmp.planner.dailies().count(), 0);
     }
 
     #[test]

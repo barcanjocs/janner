@@ -142,6 +142,9 @@ pub enum Purpose {
     EditNote(i64),
     Field(i64, Field),
     Rename(i64),
+    /// A new daily (in the Dailies).
+    AddDaily,
+    RenameDaily(i64),
 }
 
 impl Purpose {
@@ -156,6 +159,8 @@ impl Purpose {
             Purpose::EditNote(_) => "Edit the note".to_string(),
             Purpose::Field(_, field) => field.title().to_string(),
             Purpose::Rename(_) => "Edit the project".to_string(),
+            Purpose::AddDaily => "Add a daily".to_string(),
+            Purpose::RenameDaily(_) => "Rename the daily".to_string(),
         }
     }
 
@@ -168,6 +173,7 @@ impl Purpose {
         match self {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
             Purpose::Capture => "what came up; sort it later",
+            Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -200,6 +206,7 @@ impl Purpose {
                 "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
             }
             Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
+            Purpose::AddDaily | Purpose::RenameDaily(_) => "Enter saves · Esc cancels",
         }
     }
 }
@@ -784,8 +791,16 @@ impl Janner {
             Purpose::Field(id, field) => self.planner.edit_field(id, field, &text),
             Purpose::Capture => self.planner.capture(&text),
             Purpose::Rename(id) => self.planner.rename_project(id, &text),
+            Purpose::AddDaily => self.planner.add_daily(&text),
+            Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
         };
         match result {
+            Ok(done) if purpose == Purpose::AddDaily => {
+                self.close_line(window, cx);
+                self.done(done, window, cx);
+                // The new one is the last.
+                self.cursor.select_end(true);
+            }
             Ok(done) => {
                 self.close_line(window, cx);
                 // A capture leaves the view and its selection as they were.
@@ -879,6 +894,9 @@ impl Janner {
     }
 
     pub fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cursor.view == View::Dailies {
+            return self.open(Purpose::AddDaily, String::new(), 0, window, cx);
+        }
         let text = self.add_context();
         self.open(Purpose::Add { parent: None }, text, 0, window, cx);
     }
@@ -1456,7 +1474,7 @@ impl Janner {
             Key::CtrlU => self.scroll_details(-1.),
             Key::Char('?') => self.overlay = Some(Overlay::Help),
             Key::Char('/') => self.open_palette(window, cx),
-            Key::Char(c @ '1'..='7') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
+            Key::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
             Key::Tab => {
                 self.pane = match self.pane {
                     Pane::Sidebar => Pane::List,
@@ -1616,7 +1634,9 @@ impl Janner {
         }
         match key {
             Some(key) => {
-                self.list_key(key, window, cx);
+                if !self.dailies_key(key, window, cx) {
+                    self.list_key(key, window, cx);
+                }
                 true
             }
             None => false,

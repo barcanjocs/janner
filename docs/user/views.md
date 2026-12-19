@@ -3,8 +3,9 @@
 Janner is made to fill the screen, in three panes:
 
 - **The sidebar**, on the left: the Overview and the Inbox, then Today,
-  Tomorrow, Week and Month, then Projects with every project
-  under it, each with how many open tasks it has.
+  Tomorrow, Week, Month and the Dailies, then Projects with every
+  project under it, each with how many open tasks it has (the Dailies:
+  how many are left to rate today).
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
   subtasks and its notes, where its fields are edited one at a time (see
@@ -24,8 +25,9 @@ Janner opens on the **Overview**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
-- `1` to `7` jump to the Overview, the Inbox, Today, Tomorrow, Week,
-  Month and Projects from anywhere.
+- `1` to `8` jump to the Overview, the Inbox, Today, Tomorrow, Week,
+  Month, Projects and the Dailies from anywhere (in the Dailies' list,
+  `1` to `5` rate instead; the sidebar and the palette still switch).
 
 Switching keeps the selected task selected when the new view lists it
 too.
@@ -191,6 +193,29 @@ Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
 sidebar, or from a project's heading in Projects; see
 [Tasks and projects](tasks.md#projects). `a` adds a task in the selected
 project.
+
+## Dailies
+
+Things you rate once a day, 1 to 5, a set of your own: gym, mood,
+sleep, productivity. `8` shows today's, a row each, with five dots:
+
+```
+ Dailies · Sat 19 Dec · today
+ Gym                     ●●●●○ 4
+ Mood                    ●●●○○ 3
+ Productivity            ○○○○○ –
+```
+
+- `1` to `5` rate the selected one and move on to the next, so a day's
+  check-in is a few keys (`4` `3` `5`). The same rating again clears it.
+  In the desktop app, clicking a dot rates it too.
+- `h` `l` (or `←` `→`) go to the day before and after, to fill in a day
+  you missed; `t` comes back to today. Never past today.
+- `a` adds a daily, `e` renames it, `J` `K` move it down and up, and `d`
+  removes it. A removed daily keeps its ratings; `u` brings it back.
+
+The details show the selected daily's last two weeks, a line a day, and
+their average.
 
 ## Which day a task is on
 

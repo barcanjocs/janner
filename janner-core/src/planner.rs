@@ -4,10 +4,11 @@
 //! the `Change` to `record`; `catch_up` takes in what others (the CLI)
 //! wrote meanwhile.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, Utc};
 
+use crate::dailies::Daily;
 use crate::db::{Change, Db, DbError};
 use crate::session::Session;
 use crate::task::{Booking, Note, Project, Slot, Task};
@@ -20,6 +21,9 @@ pub struct Planner {
     sessions: Vec<Session>,
     notes: Vec<Note>,
     bookings: Vec<Booking>,
+    /// All dailies, archived ones too, in order; and their ratings.
+    dailies: Vec<Daily>,
+    ratings: BTreeMap<(i64, NaiveDate), u8>,
     /// The day quick add's dates count from and the views read against;
     /// renewed on every reload.
     today: NaiveDate,
@@ -40,6 +44,8 @@ impl Planner {
             sessions: Vec::new(),
             notes: Vec::new(),
             bookings: Vec::new(),
+            dailies: Vec::new(),
+            ratings: BTreeMap::new(),
             today: Local::now().date_naive(),
             db_version: 0,
             undo: None,
@@ -57,6 +63,13 @@ impl Planner {
         self.sessions = self.db.sessions()?;
         self.notes = self.db.notes()?;
         self.bookings = self.db.bookings()?;
+        self.dailies = self.db.dailies()?;
+        self.ratings = self
+            .db
+            .daily_ratings()?
+            .into_iter()
+            .filter_map(|r| Some(((r.daily_id, r.day), r.rating?)))
+            .collect();
         Ok(())
     }
 
@@ -130,6 +143,46 @@ impl Planner {
     /// All notes, oldest first.
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// The dailies listed (not archived), in order.
+    pub fn dailies(&self) -> impl Iterator<Item = &Daily> {
+        self.dailies.iter().filter(|d| d.archived_at.is_none())
+    }
+
+    pub fn daily(&self, id: i64) -> Option<&Daily> {
+        self.dailies.iter().find(|d| d.id == id)
+    }
+
+    /// Daily `id`'s rating on `day`, if it has one.
+    pub fn daily_rating(&self, id: i64, day: NaiveDate) -> Option<u8> {
+        self.ratings.get(&(id, day)).copied()
+    }
+
+    /// Daily `id`'s ratings over the `days` days up to `last`, oldest
+    /// first, and their average (of the days rated).
+    pub fn daily_history(
+        &self,
+        id: i64,
+        last: NaiveDate,
+        days: u64,
+    ) -> (Vec<(NaiveDate, Option<u8>)>, Option<f64>) {
+        let history = (0..days)
+            .rev()
+            .filter_map(|back| last.checked_sub_days(chrono::Days::new(back)))
+            .map(|day| (day, self.daily_rating(id, day)))
+            .collect::<Vec<_>>();
+        let rated = history.iter().filter_map(|(_, r)| *r).collect::<Vec<_>>();
+        let average = (!rated.is_empty())
+            .then(|| rated.iter().map(|&r| f64::from(r)).sum::<f64>() / rated.len() as f64);
+        (history, average)
+    }
+
+    /// How many listed dailies `day` has no rating for.
+    pub fn unrated(&self, day: NaiveDate) -> usize {
+        self.dailies()
+            .filter(|d| self.daily_rating(d.id, day).is_none())
+            .count()
     }
 
     /// All bookings, by day and time.

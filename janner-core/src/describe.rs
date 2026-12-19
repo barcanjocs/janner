@@ -374,11 +374,30 @@ impl<'a> Views<'a> {
     /// and interruptions.
     pub fn summary(&self, view: View, rows: &[Row]) -> Vec<Said> {
         let planner = self.planner;
+        if view == View::Dailies {
+            let count = planner.dailies().count();
+            let left = planner.unrated(planner.today());
+            return vec![
+                Said::new("Dailies", Tone::Plain),
+                Said::new(
+                    match count {
+                        1 => "1 daily".to_string(),
+                        n => format!("{n} dailies"),
+                    },
+                    Tone::Detail,
+                ),
+                match (count, left) {
+                    (0, _) => Said::new("a adds one: Gym, Mood, Productivity…", Tone::Detail),
+                    (_, 0) => Said::new("all rated today", Tone::Notice),
+                    (_, n) => Said::new(format!("{n} to rate today"), Tone::Warn),
+                },
+            ];
+        }
         let open = rows
             .iter()
             .filter_map(|row| match row {
                 Row::Task(id) => planner.task(*id),
-                Row::Heading(_) => None,
+                Row::Heading(_) | Row::Daily(_) => None,
             })
             .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
             .collect::<Vec<_>>();
@@ -431,6 +450,52 @@ impl<'a> Views<'a> {
                 Tone::Detail,
             ));
         }
+        said
+    }
+}
+
+/// How many days a daily's details look back over.
+pub const DAILY_HISTORY: u64 = 14;
+
+impl Planner {
+    /// Daily `id` in the details, as of `day`: its name, its rating that
+    /// day, then the two weeks up to it, newest first (`Sat 19  ●●●●○`),
+    /// and their average.
+    pub fn daily_details(&self, id: i64, day: NaiveDate) -> Vec<Said> {
+        let Some(daily) = self.daily(id) else {
+            return Vec::new();
+        };
+        let when = fmt_day(day, self.today());
+        let mut said = vec![
+            Said::new(daily.name.clone(), Tone::Plain),
+            match self.daily_rating(id, day) {
+                Some(rating) => Said::new(format!("{rating} of 5 {when}"), Tone::Notice),
+                None => Said::new(format!("not rated {when}: 1–5 rates it"), Tone::Warn),
+            },
+            Said::new("", Tone::Plain),
+            Said::new(format!("The {DAILY_HISTORY} days to {when}"), Tone::Plain),
+        ];
+        let (history, average) = self.daily_history(id, day, DAILY_HISTORY);
+        let rated = history.iter().filter(|(_, r)| r.is_some()).count();
+        for (on, rating) in history.into_iter().rev() {
+            let number = rating.map_or("–".to_string(), |r| r.to_string());
+            said.push(Said::new(
+                format!(
+                    "{:<8}{} {number}",
+                    on.format("%a %-d"),
+                    crate::dailies::dots(rating)
+                ),
+                Tone::Detail,
+            ));
+        }
+        said.push(Said::new("", Tone::Plain));
+        said.push(match average {
+            Some(average) => Said::new(
+                format!("average {average:.1}, {rated} of {DAILY_HISTORY} days rated"),
+                Tone::Detail,
+            ),
+            None => Said::new("none rated yet", Tone::Detail),
+        });
         said
     }
 }

@@ -25,6 +25,8 @@ pub enum View {
     Month,
     /// Every task, by project.
     Projects,
+    /// A day's dailies, each rated 1 to 5 (dailies.rs).
+    Dailies,
     /// One project's tasks, or (`None`) the Inbox: the tasks without one,
     /// not yet sorted into a project.
     Project(Option<i64>),
@@ -36,13 +38,27 @@ impl View {
     pub const INBOX: View = View::Project(None);
 
     /// The sidebar's first entries, always there; `1`–`8` pick them.
-    pub const FIXED: [View; 7] = [
+    pub const FIXED: [View; 8] = [
         View::Overview,
         View::INBOX,
         View::Today,
         View::Tomorrow,
         View::Week,
         View::Month,
+        View::Projects,
+        View::Dailies,
+    ];
+
+    /// The sidebar's order of them: the Dailies with the days, before
+    /// Projects, whose projects follow it.
+    pub const SIDEBAR: [View; 8] = [
+        View::Overview,
+        View::INBOX,
+        View::Today,
+        View::Tomorrow,
+        View::Week,
+        View::Month,
+        View::Dailies,
         View::Projects,
     ];
 
@@ -138,6 +154,8 @@ pub struct Entry {
 pub enum Row {
     Heading(Heading),
     Task(i64),
+    /// A daily, in the Dailies.
+    Daily(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +188,7 @@ impl Planner {
             View::Week => "Week",
             View::Month => "Month",
             View::Projects => "Projects",
+            View::Dailies => "Dailies",
             View::Project(id) => self.project(id).map_or("Inbox", |p| p.name.as_str()),
         }
     }
@@ -306,7 +325,7 @@ impl<'a> Views<'a> {
             .iter()
             .filter(|p| self.show_closed || p.archived_at.is_none())
             .map(|p| View::Project(Some(p.id)));
-        View::FIXED
+        View::SIDEBAR
             .into_iter()
             .chain(projects)
             .map(|view| Entry {
@@ -320,6 +339,8 @@ impl<'a> Views<'a> {
     fn open_count(&self, view: View) -> usize {
         let rows = match view {
             View::Overview => return self.attention().count(),
+            // The dailies today has no rating for.
+            View::Dailies => return self.planner.unrated(self.planner.today()),
             View::Week => self.build_columns(0).concat(),
             View::Month => {
                 let (first, start, _) = month_grid(self.planner.today(), 0);
@@ -336,7 +357,7 @@ impl<'a> Views<'a> {
         rows.iter()
             .filter_map(|row| match row {
                 Row::Task(id) => self.planner.task(*id),
-                Row::Heading(_) => None,
+                Row::Heading(_) | Row::Daily(_) => None,
             })
             .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
             .count()
@@ -463,6 +484,7 @@ impl<'a> Views<'a> {
                 }
             }
             View::Week | View::Month => {}
+            View::Dailies => rows.extend(self.planner.dailies().map(|d| Row::Daily(d.id))),
             View::Projects => {
                 let groups = std::iter::once(None).chain(
                     self.planner

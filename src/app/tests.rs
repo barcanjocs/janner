@@ -543,6 +543,7 @@ fn the_sidebar_picks_what_the_list_shows() {
             "Tomorrow 1",
             "Week 1",
             "Month 1",
+            "Dailies 0",
             "Projects 4",
             "home 1",
             "jiary 1",
@@ -553,6 +554,8 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
     t.keys("jjjj");
+    assert_eq!(t.app.cursor.view, View::Dailies);
+    t.keys("j");
     assert_eq!(t.app.cursor.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
@@ -704,7 +707,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("36 commands"),
+        t.screen_at(80, 24).contains("37 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2377,4 +2380,91 @@ fn a_selected_days_tasks_show_under_its_schedule() {
     // Cut short in the day's box, whole under the day's schedule.
     assert!(screen.contains("pay re…"), "{screen}");
     assert!(screen.contains("[ ] pay rent"), "{screen}");
+}
+
+#[test]
+fn dailies_are_added_and_rated_one_to_five_a_day() {
+    let mut t = TestApp::new();
+    t.keys("8");
+    assert_eq!(t.app.cursor.view, View::Dailies);
+    assert!(t.screen_at(120, 16).contains("No dailies yet"));
+    for name in ["Gym", "Mood", "Productivity"] {
+        t.keys("a").keys(name).key(KeyCode::Enter);
+    }
+    // The new one is selected; back to the first.
+    assert_eq!(t.app.cursor.selected, 2);
+    t.keys("g");
+    // 4 rates Gym and moves on to Mood; 3 rates Mood.
+    t.keys("43");
+    let today = t.app.planner.today();
+    let ids = t.app.planner.dailies().map(|d| d.id).collect::<Vec<_>>();
+    assert_eq!(t.app.planner.daily_rating(ids[0], today), Some(4));
+    assert_eq!(t.app.planner.daily_rating(ids[1], today), Some(3));
+    assert_eq!(t.app.cursor.selected, 2);
+    let rows = t.rows();
+    assert!(
+        rows[0].starts_with(" Gym") && rows[0].ends_with("●●●●○ 4"),
+        "{rows:?}"
+    );
+    assert!(rows[2].ends_with("○○○○○ –"), "{rows:?}");
+    // The sidebar counts what's left to rate today.
+    let entry = t
+        .app
+        .cursor
+        .sidebar
+        .iter()
+        .find(|e| e.view == View::Dailies)
+        .unwrap();
+    assert_eq!(entry.open, 1);
+
+    // Yesterday is its own; never past today.
+    t.keys("h");
+    let screen = t.screen_at(120, 16);
+    assert!(screen.contains("· yesterday"), "{screen}");
+    t.keys("g5");
+    assert_eq!(
+        t.app
+            .planner
+            .daily_rating(ids[0], today - chrono::Days::new(1)),
+        Some(5)
+    );
+    t.keys("ll");
+    assert_eq!(t.app.cursor.daily_offset, 0);
+
+    // The same rating again clears it; u puts it back.
+    t.keys("g4");
+    assert_eq!(t.app.planner.daily_rating(ids[0], today), None);
+    t.keys("u");
+    assert_eq!(t.app.planner.daily_rating(ids[0], today), Some(4));
+
+    // Renamed, moved down, removed.
+    t.keys("g")
+        .key(KeyCode::Char('e'))
+        .ctrl_u()
+        .keys("Lifting")
+        .key(KeyCode::Enter);
+    t.keys("J");
+    let names = t
+        .app
+        .planner
+        .dailies()
+        .map(|d| d.name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["Mood", "Lifting", "Productivity"]);
+    assert_eq!(t.app.cursor.selected_daily(), Some(ids[0]));
+    t.keys("d");
+    assert_eq!(t.app.planner.dailies().count(), 2);
+
+    // The details: a daily's last two weeks.
+    t.keys("g");
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("3 of 5 today"), "{screen}");
+    assert!(
+        screen.contains("average 3.0, 1 of 14 days rated"),
+        "{screen}"
+    );
+
+    // From the sidebar, 1–5 still pick views.
+    t.key(KeyCode::Backspace).keys("1");
+    assert_eq!(t.app.cursor.view, View::Overview);
 }

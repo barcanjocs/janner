@@ -829,3 +829,87 @@ fn time_away_becomes_a_detour_or_the_end_of_the_work() {
     tmp.db.start_detour(Detour::Break, at(100)).unwrap();
     assert!(tmp.db.count_away(at(100), at(130), None).is_err());
 }
+
+#[test]
+fn dailies_are_added_renamed_moved_and_archived_with_undo() {
+    let mut tmp = TmpDb::new();
+    let names = |tmp: &TmpDb| {
+        tmp.db
+            .dailies()
+            .unwrap()
+            .into_iter()
+            .filter(|d| d.archived_at.is_none())
+            .map(|d| d.name)
+            .collect::<Vec<_>>()
+    };
+    assert!(tmp.db.add_daily("  ", at(0)).is_err());
+    let (gym, _) = tmp.db.add_daily("Gym", at(0)).unwrap();
+    let (mood, made) = tmp.db.add_daily(" Mood ", at(0)).unwrap();
+    let (work, _) = tmp.db.add_daily("Productivity", at(0)).unwrap();
+    assert_eq!(names(&tmp), ["Gym", "Mood", "Productivity"]);
+
+    // Up and down; nothing past either end.
+    let up = tmp.db.move_daily(work, true).unwrap();
+    assert_eq!(names(&tmp), ["Gym", "Productivity", "Mood"]);
+    assert!(tmp.db.move_daily(gym, true).unwrap().is_empty());
+    tmp.db.undo(&up).unwrap();
+    assert_eq!(names(&tmp), ["Gym", "Mood", "Productivity"]);
+    tmp.db.move_daily(gym, false).unwrap();
+    assert_eq!(names(&tmp), ["Mood", "Gym", "Productivity"]);
+
+    let renamed = tmp.db.rename_daily(mood, "Mood ").unwrap();
+    assert!(renamed.is_empty(), "the same name");
+    let renamed = tmp.db.rename_daily(mood, "Feeling").unwrap();
+    assert_eq!(names(&tmp)[0], "Feeling");
+    tmp.db.undo(&renamed).unwrap();
+    assert_eq!(names(&tmp)[0], "Mood");
+
+    // Archived: off the list, its ratings kept; undo brings it back.
+    tmp.db.rate_daily(gym, today(), Some(4)).unwrap();
+    let gone = tmp.db.archive_daily(gym, at(1)).unwrap();
+    assert_eq!(names(&tmp), ["Mood", "Productivity"]);
+    assert_eq!(tmp.db.daily_ratings().unwrap().len(), 1);
+    // Moving past an archived one skips it.
+    tmp.db.move_daily(work, true).unwrap();
+    assert_eq!(names(&tmp), ["Productivity", "Mood"]);
+    tmp.db.undo(&gone).unwrap();
+    assert!(names(&tmp).contains(&"Gym".to_string()));
+
+    // Undoing an add takes the daily away.
+    tmp.db.undo(&made).unwrap();
+    assert!(!names(&tmp).contains(&"Mood".to_string()));
+}
+
+#[test]
+fn a_daily_is_rated_once_a_day_one_to_five() {
+    let mut tmp = TmpDb::new();
+    let (gym, _) = tmp.db.add_daily("Gym", at(0)).unwrap();
+    let day = today();
+    let rating = |tmp: &TmpDb, on: NaiveDate| {
+        tmp.db
+            .daily_ratings()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.daily_id == gym && r.day == on)
+            .and_then(|r| r.rating)
+    };
+    assert!(tmp.db.rate_daily(gym, day, Some(0)).is_err());
+    assert!(tmp.db.rate_daily(gym, day, Some(6)).is_err());
+    assert!(tmp.db.rate_daily(99, day, Some(3)).is_err());
+    let first = tmp.db.rate_daily(gym, day, Some(3)).unwrap();
+    let again = tmp.db.rate_daily(gym, day, Some(5)).unwrap();
+    assert_eq!(rating(&tmp, day), Some(5));
+    // Another day is its own.
+    tmp.db.rate_daily(gym, date("2026-11-21"), Some(1)).unwrap();
+    assert_eq!(rating(&tmp, day), Some(5));
+    // Undo goes back a step at a time: 3, then none.
+    tmp.db.undo(&again).unwrap();
+    assert_eq!(rating(&tmp, day), Some(3));
+    tmp.db.undo(&first).unwrap();
+    assert_eq!(rating(&tmp, day), None);
+    // Cleared, and the same twice changes nothing.
+    tmp.db.rate_daily(gym, day, Some(2)).unwrap();
+    tmp.db.rate_daily(gym, day, None).unwrap();
+    assert_eq!(rating(&tmp, day), None);
+    assert!(tmp.db.rate_daily(gym, day, None).unwrap().is_empty());
+}

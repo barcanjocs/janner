@@ -11,6 +11,7 @@ use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
 use crate::task::{BOOKING_DEFAULT, Booking, Draft, Note, Project, Slot, Status, Task};
@@ -99,6 +100,21 @@ const MIGRATIONS: &[&str] = &[
     WHEN NEW.ended_at IS NULL AND EXISTS
         (SELECT 1 FROM sessions WHERE ended_at IS NULL AND id IS NOT NEW.id)
     BEGIN SELECT RAISE(ABORT, 'another session is running'); END;",
+    // 2: dailies, things rated 1 to 5 once a day (dailies.rs). Archived,
+    // never deleted once rated, so their ratings stay.
+    "CREATE TABLE dailies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        archived_at TEXT
+    );
+    CREATE TABLE daily_ratings (
+        daily_id INTEGER NOT NULL REFERENCES dailies(id),
+        day TEXT NOT NULL,
+        rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        PRIMARY KEY (daily_id, day)
+    );",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
@@ -166,6 +182,9 @@ pub struct Change {
     created_sessions: Vec<i64>,
     created_notes: Vec<i64>,
     created_bookings: Vec<i64>,
+    dailies_before: Vec<Daily>,
+    ratings_before: Vec<Rating>,
+    created_dailies: Vec<i64>,
 }
 
 impl Change {
@@ -234,6 +253,25 @@ impl Change {
         self.created_projects.extend(later.created_projects);
         self.created_tasks.extend(later.created_tasks);
         self.created_sessions.extend(later.created_sessions);
+        let dailies = self.dailies_before.iter().map(|d| d.id).collect::<Vec<_>>();
+        self.dailies_before.extend(
+            later
+                .dailies_before
+                .into_iter()
+                .filter(|d| !dailies.contains(&d.id)),
+        );
+        let ratings = self
+            .ratings_before
+            .iter()
+            .map(|r| (r.daily_id, r.day))
+            .collect::<Vec<_>>();
+        self.ratings_before.extend(
+            later
+                .ratings_before
+                .into_iter()
+                .filter(|r| !ratings.contains(&(r.daily_id, r.day))),
+        );
+        self.created_dailies.extend(later.created_dailies);
     }
 }
 
@@ -955,6 +993,7 @@ impl Db {
         {
             upsert_booking(&tx, booking)?;
         }
+        dailies::undo(&tx, change)?;
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         }
@@ -1449,6 +1488,8 @@ fn parse_stamp(text: &str) -> Option<DateTime<Utc>> {
         .ok()
         .map(|at| at.with_timezone(&Utc))
 }
+
+mod dailies;
 
 #[cfg(test)]
 mod tests;

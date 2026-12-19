@@ -50,7 +50,7 @@ the other task keys need the list.
 | `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
 | `Enter` | Sidebar: go to its tasks |
 | `Backspace` | Back to the sidebar |
-| `1` … `7` | Overview, Inbox, Today, Tomorrow, Week, Month, Projects |
+| `1` … `8` | Overview, Inbox, Today, Tomorrow, Week, Month, Projects, Dailies |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |
 | `h` `l` or `←` `→` | Previous / next day (Week, Month) |
@@ -63,6 +63,20 @@ the other task keys need the list.
 | `q` or `Ctrl+C` | Quit |
 
 See [Views](views.md).
+
+## Dailies
+
+In the Dailies' list (see [Views](views.md#dailies)):
+
+| Key | Action |
+|-----|--------|
+| `1` … `5` | Rate the selected daily on the day shown, and move to the next; the same again clears it |
+| `h` `l` or `←` `→` | The day before / after (never past today) |
+| `t` | Back to today |
+| `a` | Add a daily |
+| `e` or `Enter` | Rename it |
+| `J` / `K` | Move it down / up |
+| `d` | Remove it (its ratings are kept; `u` undoes) |
 
 ## In the details
 
