@@ -160,6 +160,26 @@ how many open tasks it has.
   project. A project with time tracked on its tasks can't be deleted,
   only archived, so the time keeps its project.
 
+## Areas
+
+Areas group projects by the part of life they belong to: Work, Home,
+Health. Put a project in one with `a:` on its line (`e` on the project:
+`janner @programming a:Work`); the area is made if there's none by that
+name, and deleting the `a:` word takes the project out again.
+
+- In the sidebar, projects in no area stay under Projects; each area
+  follows with its own projects under it. Its entry (**Everything** in
+  the desktop app) lists all its projects' tasks, by project.
+- On an area in the sidebar, `e` renames it, `J` `K` move it up and down,
+  and `d` deletes it: its projects stay, in no area. `u` undoes.
+- **Focus:** `F` narrows the Overview, Today, Tomorrow, Week and Month to
+  one area's tasks, and their counts in the sidebar with them; their
+  titles say which (`Today · Work`). `F` again goes to the next area, and
+  after the last, back to everything. On an area in the sidebar, `F`
+  focuses that one (again: off). The Inbox, projects, areas and the
+  day's timeline stay whole: what's booked is your day, whatever the
+  area. Janner remembers the focus.
+
 ## Sections
 
 A big project splits into sections: named parts, like `v0.1.4`, `Docs`

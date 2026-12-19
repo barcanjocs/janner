@@ -169,6 +169,7 @@ enum Purpose {
     /// A new section, in a project.
     AddSection(i64),
     RenameSection(i64),
+    RenameArea(i64),
 }
 
 impl Purpose {
@@ -188,6 +189,7 @@ impl Purpose {
             Purpose::RenameDaily(_) => "Rename the daily".to_string(),
             Purpose::AddSection(_) => "Add a section".to_string(),
             Purpose::RenameSection(_) => "Rename the section".to_string(),
+            Purpose::RenameArea(_) => "Rename the area".to_string(),
         }
     }
 
@@ -264,6 +266,7 @@ impl App {
         match Settings::load(&path) {
             Ok(settings) => {
                 self.cursor.boards = settings.board_views();
+                self.cursor.focus = settings.focus_area;
                 self.settings = settings;
                 self.rebuild(true);
             }
@@ -465,6 +468,9 @@ impl App {
             KeyCode::Char('H') if board && !sidebar => self.move_card_along(false),
             KeyCode::Char('L') if board && !sidebar => self.move_card_along(true),
             KeyCode::Char('v') => self.toggle_board(),
+            KeyCode::Char('F') => self.cycle_focus(),
+            KeyCode::Char('J') if sidebar => self.move_area(false),
+            KeyCode::Char('K') if sidebar => self.move_area(true),
             KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
                 self.move_day(-1);
             }
@@ -748,7 +754,71 @@ impl App {
         }
     }
 
+    /// The area the sidebar is on.
+    fn selected_area(&self) -> Option<i64> {
+        match (self.focus, self.cursor.view) {
+            (Pane::Sidebar, View::Area(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// `F`: on an area in the sidebar, focus on it (again: off); else the
+    /// next area in focus, and after the last, none.
+    fn cycle_focus(&mut self) {
+        let areas = self
+            .planner
+            .areas()
+            .iter()
+            .map(|a| a.id)
+            .collect::<Vec<_>>();
+        if areas.is_empty() {
+            return self.error("No areas yet: a:work on a project's line (e) puts it in one.");
+        }
+        self.cursor.focus = match self.selected_area() {
+            Some(id) if self.cursor.focus == Some(id) => None,
+            Some(id) => Some(id),
+            None => match self
+                .cursor
+                .focus
+                .and_then(|f| areas.iter().position(|&a| a == f))
+            {
+                Some(at) => areas.get(at + 1).copied(),
+                None => areas.first().copied(),
+            },
+        };
+        self.rebuild(true);
+        self.settings.focus_area = self.cursor.focus;
+        if let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            return self.error(format!("Couldn't save the settings: {e}"));
+        }
+        match self.planner.area(self.cursor.focus) {
+            Some(area) => self.notice(format!(
+                "Focus: {}. The Overview and the days show its tasks alone; F for the next.",
+                area.name
+            )),
+            None => self.notice("No focus: every area's tasks show."),
+        }
+    }
+
+    /// `J` `K` on an area in the sidebar: it down or up.
+    fn move_area(&mut self, up: bool) {
+        if let Some(id) = self.selected_area() {
+            let result = self.planner.move_area(id, up);
+            self.act(result);
+        }
+    }
+
     fn open_edit(&mut self) {
+        if let Some(area) = self
+            .selected_area()
+            .and_then(|id| self.planner.area(Some(id)))
+        {
+            let (id, text) = (area.id, area.name.clone());
+            let end = text.chars().count();
+            return self.open(Purpose::RenameArea(id), text, end);
+        }
         if self.focus != Pane::Sidebar
             && let Some(section) = self
                 .cursor
@@ -763,7 +833,11 @@ impl App {
             let Some(project) = self.planner.project(Some(id)) else {
                 return;
             };
-            let text = quick_add::format_project(&project.name, project.activity.as_deref());
+            let text = quick_add::format_project(
+                &project.name,
+                project.activity.as_deref(),
+                self.planner.area(project.area_id).map(|a| a.name.as_str()),
+            );
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor);
         }
@@ -960,6 +1034,7 @@ impl App {
             Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
             Purpose::AddSection(project) => self.planner.add_section(project, &text),
             Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
+            Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
         };
         let added_daily = matches!(input.purpose, Purpose::AddDaily);
         let added_section = match input.purpose {
@@ -1105,6 +1180,19 @@ impl App {
     }
 
     fn delete(&mut self) {
+        if let Some(id) = self.selected_area() {
+            let result = self.planner.delete_area(id);
+            self.act(result);
+            if self.planner.area(Some(id)).is_none() && self.cursor.focus == Some(id) {
+                self.cursor.focus = None;
+                self.settings.focus_area = None;
+                if let Some(path) = &self.settings_path {
+                    let _ = self.settings.save(path);
+                }
+                self.rebuild(true);
+            }
+            return;
+        }
         if self.focus != Pane::Sidebar
             && let Some(id) = self.cursor.selected_section()
         {

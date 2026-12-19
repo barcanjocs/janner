@@ -52,6 +52,8 @@ pub struct Project {
     pub notes: Option<String>,
     /// What its tasks' work is unless they say (`@programming`).
     pub activity: Option<String>,
+    /// The area it's in (`a:work` on its line), if any.
+    pub area_id: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
 }
@@ -143,6 +145,17 @@ pub struct Note {
     pub task_id: i64,
     pub created_at: DateTime<Utc>,
     pub text: String,
+}
+
+/// A part of life a project belongs to: work, home, health. The sidebar
+/// groups projects by area; focusing one narrows the day views to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    pub id: i64,
+    pub name: String,
+    /// Where it goes in the sidebar: the lowest first.
+    pub position: i64,
+    pub created_at: DateTime<Utc>,
 }
 
 /// A part of a project, a heading over its tasks (`p:janner/docs`).

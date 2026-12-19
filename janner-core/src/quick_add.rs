@@ -205,25 +205,45 @@ pub fn split_place(value: &str) -> (Option<String>, Option<String>) {
     }
 }
 
-/// A project's line, as `e` opens it: its name and `@activity`, the
-/// activity its tasks' work has unless they say.
-pub fn parse_project(input: &str) -> Result<(String, Option<String>), String> {
+/// A project's line, as `e` opens it: its name, its `@activity` and its
+/// area (`a:work`, made if there's none by that name).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProjectLine {
+    pub name: String,
+    pub activity: Option<String>,
+    pub area: Option<String>,
+}
+
+pub fn parse_project(input: &str) -> Result<ProjectLine, String> {
+    let mut line = ProjectLine::default();
     let mut name = Vec::new();
-    let mut found = None;
     for word in words(input) {
-        match activity(&word) {
-            Some(_) if found.is_some() => return Err("@ is there twice.".to_string()),
-            Some(activity) => found = Some(activity.to_string()),
-            None => name.push(word.text),
+        let area = (!word.quoted)
+            .then(|| word.text.split_once(':'))
+            .flatten()
+            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("a"))
+            .map(|(_, value)| value.trim().to_string());
+        match (activity(&word), area) {
+            (Some(_), _) if line.activity.is_some() => return Err("@ is there twice.".to_string()),
+            (Some(activity), _) => line.activity = Some(activity.to_string()),
+            (None, Some(_)) if line.area.is_some() => return Err("a: is there twice.".to_string()),
+            (None, Some(area)) if area.is_empty() => return Err("a: needs an area.".to_string()),
+            (None, Some(area)) => line.area = Some(area),
+            (None, None) => name.push(word.text),
         }
     }
-    Ok((name.join(" "), found))
+    line.name = name.join(" ");
+    Ok(line)
 }
 
 /// A project's line for `parse_project`.
-pub fn format_project(name: &str, activity: Option<&str>) -> String {
+pub fn format_project(name: &str, activity: Option<&str>, area: Option<&str>) -> String {
     let mut words = title_words(name);
     words.extend(activity.map(format_activity));
+    words.extend(area.map(|area| match area.contains(' ') {
+        true => format!("a:\"{area}\""),
+        false => format!("a:{area}"),
+    }));
     words.join(" ")
 }
 
@@ -658,17 +678,23 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_line_is_its_name_and_activity() {
+    fn a_projects_line_is_its_name_activity_and_area() {
+        let line = |name: &str, activity: Option<&str>, area: Option<&str>| ProjectLine {
+            name: name.to_string(),
+            activity: activity.map(str::to_string),
+            area: area.map(str::to_string),
+        };
         assert_eq!(
-            parse_project("side project @programming"),
-            Ok(("side project".to_string(), Some("programming".to_string())))
+            parse_project("side project @programming a:work"),
+            Ok(line("side project", Some("programming"), Some("work")))
         );
-        assert_eq!(parse_project("home"), Ok(("home".to_string(), None)));
-        let line = format_project("@work", Some("deep work"));
-        assert_eq!(line, "\"@work\" @\"deep work\"");
+        assert_eq!(parse_project("home"), Ok(line("home", None, None)));
+        let text = format_project("@work", Some("deep work"), Some("day job"));
+        assert_eq!(text, "\"@work\" @\"deep work\" a:\"day job\"");
         assert_eq!(
-            parse_project(&line),
-            Ok(("@work".to_string(), Some("deep work".to_string())))
+            parse_project(&text),
+            Ok(line("@work", Some("deep work"), Some("day job")))
         );
+        assert!(parse_project("x a:one a:two").is_err());
     }
 }

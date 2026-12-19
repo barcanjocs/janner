@@ -148,6 +148,7 @@ pub enum Purpose {
     /// A new section, in a project.
     AddSection(i64),
     RenameSection(i64),
+    RenameArea(i64),
 }
 
 impl Purpose {
@@ -166,6 +167,7 @@ impl Purpose {
             Purpose::RenameDaily(_) => "Rename the daily".to_string(),
             Purpose::AddSection(_) => "Add a section".to_string(),
             Purpose::RenameSection(_) => "Rename the section".to_string(),
+            Purpose::RenameArea(_) => "Rename the area".to_string(),
         }
     }
 
@@ -215,7 +217,8 @@ impl Purpose {
             Purpose::AddDaily
             | Purpose::RenameDaily(_)
             | Purpose::AddSection(_)
-            | Purpose::RenameSection(_) => "Enter saves · Esc cancels",
+            | Purpose::RenameSection(_)
+            | Purpose::RenameArea(_) => "Enter saves · Esc cancels",
         }
     }
 }
@@ -422,6 +425,7 @@ impl Janner {
         focus.focus(window, cx);
         let mut cursor = Cursor::new(&planner);
         cursor.boards = settings.board_views();
+        cursor.focus = settings.focus_area;
         cursor.rebuild(&planner, true);
         let (menu_bar, picks) = match MenuBar::new() {
             Some((bar, picks)) => (Some(bar), Some(picks)),
@@ -806,6 +810,7 @@ impl Janner {
             Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
             Purpose::AddSection(project) => self.planner.add_section(project, &text),
             Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
+            Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
         };
         match result {
             Ok(done) if purpose == Purpose::AddDaily => {
@@ -955,7 +960,73 @@ impl Janner {
         }
     }
 
+    /// The area the sidebar is on.
+    fn selected_area(&self) -> Option<i64> {
+        match (self.pane, self.cursor.view) {
+            (Pane::Sidebar, View::Area(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// `F`: on an area in the sidebar, focus on it (again: off); else the
+    /// next area in focus, and after the last, none.
+    pub fn cycle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let areas = self
+            .planner
+            .areas()
+            .iter()
+            .map(|a| a.id)
+            .collect::<Vec<_>>();
+        if areas.is_empty() {
+            return self.error(
+                "No areas yet: a:work on a project's line (e) puts it in one.",
+                window,
+                cx,
+            );
+        }
+        self.cursor.focus = match self.selected_area() {
+            Some(id) if self.cursor.focus == Some(id) => None,
+            Some(id) => Some(id),
+            None => match self
+                .cursor
+                .focus
+                .and_then(|f| areas.iter().position(|&a| a == f))
+            {
+                Some(at) => areas.get(at + 1).copied(),
+                None => areas.first().copied(),
+            },
+        };
+        self.cursor.rebuild(&self.planner, true);
+        self.settings.focus_area = self.cursor.focus;
+        self.save_settings(window, cx);
+        let said = match self.planner.area(self.cursor.focus) {
+            Some(area) => format!(
+                "Focus: {}. The Overview and the days show its tasks alone; F for the next.",
+                area.name
+            ),
+            None => "No focus: every area's tasks show.".to_string(),
+        };
+        self.notice(said, window, cx);
+        cx.notify();
+    }
+
+    /// `J` `K` on an area in the sidebar: it down or up.
+    fn move_area(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected_area() {
+            let result = self.planner.move_area(id, up);
+            self.act(result, window, cx);
+        }
+    }
+
     pub fn open_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(area) = self
+            .selected_area()
+            .and_then(|id| self.planner.area(Some(id)))
+        {
+            let (id, text) = (area.id, area.name.clone());
+            let end = text.chars().count();
+            return self.open(Purpose::RenameArea(id), text, end, window, cx);
+        }
         if self.pane != Pane::Sidebar
             && let Some(id) = self.cursor.selected_section()
         {
@@ -965,7 +1036,11 @@ impl Janner {
             let Some(project) = self.planner.project(Some(id)) else {
                 return;
             };
-            let text = quick_add::format_project(&project.name, project.activity.as_deref());
+            let text = quick_add::format_project(
+                &project.name,
+                project.activity.as_deref(),
+                self.planner.area(project.area_id).map(|a| a.name.as_str()),
+            );
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor, window, cx);
         }
@@ -1570,6 +1645,9 @@ impl Janner {
             Key::Char('H') if board && !sidebar => self.move_card_along(false, window, cx),
             Key::Char('L') if board && !sidebar => self.move_card_along(true, window, cx),
             Key::Char('v') => self.toggle_board(window, cx),
+            Key::Char('F') => self.cycle_focus(window, cx),
+            Key::Char('J') if sidebar => self.move_area(false, window, cx),
+            Key::Char('K') if sidebar => self.move_area(true, window, cx),
             Key::Left | Key::Char('h') if grid && self.pane == Pane::List => {
                 self.cursor.move_day(-1)
             }
@@ -1814,6 +1892,17 @@ impl Janner {
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected_area() {
+            let result = self.planner.delete_area(id);
+            self.act(result, window, cx);
+            if self.planner.area(Some(id)).is_none() && self.cursor.focus == Some(id) {
+                self.cursor.focus = None;
+                self.settings.focus_area = None;
+                self.save_settings(window, cx);
+                self.cursor.rebuild(&self.planner, true);
+            }
+            return;
+        }
         if self.pane != Pane::Sidebar
             && let Some(id) = self.cursor.selected_section()
         {

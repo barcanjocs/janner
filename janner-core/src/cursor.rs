@@ -32,6 +32,9 @@ pub struct Cursor {
     /// (`v`): To do, Doing and Done side by side, the sections bands
     /// across them. The front end keeps it, in its settings.
     pub boards: BTreeSet<Option<i64>>,
+    /// The area in focus: the day views and the Overview show its tasks
+    /// alone (`F`). The front end keeps it, in its settings.
+    pub focus: Option<i64>,
     /// Days from today that the Dailies show: today or before.
     pub daily_offset: i64,
     /// The task last selected when the view changed, selected again in
@@ -54,6 +57,7 @@ impl Cursor {
             month_offset: 0,
             boards: BTreeSet::new(),
             daily_offset: 0,
+            focus: None,
             view_task: None,
         };
         cursor.rebuild(planner, true);
@@ -61,7 +65,7 @@ impl Cursor {
     }
 
     pub fn views<'a>(&self, planner: &'a Planner) -> Views<'a> {
-        Views::new(planner, self.show_closed)
+        Views::new(planner, self.show_closed).focused(self.focus)
     }
 
     /// What the current view's calendar shows: the week's or the month's

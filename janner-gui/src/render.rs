@@ -237,7 +237,11 @@ impl Janner {
                     .is_some_and(|p| p.archived_at.is_some()),
                 _ => false,
             };
-            let mut name = this.planner.view_name(view).to_string();
+            let mut name = match view {
+                // Under its own name, as its group's label.
+                View::Area(_) => "Everything".to_string(),
+                _ => this.planner.view_name(view).to_string(),
+            };
             if archived {
                 name.push_str("  (archived)");
             }
@@ -269,11 +273,34 @@ impl Janner {
             .filter(|e| View::FIXED.contains(&e.view) && e.view != View::Dailies)
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
-        let projects = entries
+        // Projects in no area; then each area's group: the area, then its
+        // projects (the sidebar's order).
+        let rest = entries
             .iter()
             .filter(|e| !View::FIXED.contains(&e.view))
+            .copied()
+            .collect::<Vec<_>>();
+        let loose_end = rest
+            .iter()
+            .position(|e| matches!(e.view, View::Area(_)))
+            .unwrap_or(rest.len());
+        let projects = rest[..loose_end]
+            .iter()
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
+        let mut areas: Vec<(String, Vec<SidebarMenuItem>)> = Vec::new();
+        for entry in &rest[loose_end..] {
+            if let View::Area(id) = entry.view {
+                let mut label = self.planner.view_name(entry.view).to_string();
+                if self.cursor.focus == Some(id) {
+                    label.push_str("  ◉ focus");
+                }
+                areas.push((label, Vec::new()));
+            }
+            if let Some((_, items)) = areas.last_mut() {
+                items.push(item(self, *entry, cx));
+            }
+        }
         div()
             .w(width)
             .h_full()
@@ -291,7 +318,10 @@ impl Janner {
                     .child(SidebarGroup::new("Plan").child(SidebarMenu::new().children(fixed)))
                     .child(
                         SidebarGroup::new("Projects").child(SidebarMenu::new().children(projects)),
-                    ),
+                    )
+                    .children(areas.into_iter().map(|(label, items)| {
+                        SidebarGroup::new(label).child(SidebarMenu::new().children(items))
+                    })),
             )
     }
 
@@ -320,6 +350,25 @@ impl Janner {
             View::Month => {
                 let (first, ..) = janner_core::views::month_grid(today, self.cursor.month_offset);
                 first.format("%B %Y").to_string()
+            }
+            view if view.follows_focus() && self.planner.area(self.cursor.focus).is_some() => {
+                let area = self
+                    .planner
+                    .area(self.cursor.focus)
+                    .map_or("", |a| a.name.as_str());
+                let title = match view {
+                    View::Week => {
+                        let monday = week_start(today, self.cursor.week_offset);
+                        format!("{name} of {}", monday.format("%-d %b"))
+                    }
+                    View::Month => {
+                        let (first, ..) =
+                            janner_core::views::month_grid(today, self.cursor.month_offset);
+                        first.format("%B %Y").to_string()
+                    }
+                    _ => name,
+                };
+                format!("{title} · {area}")
             }
             View::Dailies => format!(
                 "{name} · {}",
@@ -1227,6 +1276,9 @@ impl Janner {
             (None, None) => {
                 let project = self.selected_project().is_some();
                 match self.pane {
+                    Pane::Sidebar if matches!(self.cursor.view, View::Area(_)) => {
+                        "F focus on it · e rename · J K move · d delete · ? help"
+                    }
                     Pane::Sidebar if project => {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
@@ -1280,6 +1332,7 @@ fn view_icon(view: View) -> Option<IconName> {
         View::Tomorrow | View::Week | View::Month => IconName::Calendar,
         View::Projects => IconName::FolderOpen,
         View::Dailies => IconName::Star,
+        View::Area(_) => IconName::LayoutDashboard,
         View::Project(Some(_)) => return None,
     })
 }

@@ -13,7 +13,8 @@ In it:
   working day (`day_start`, `day_end`, in hours) that booked time shows
   against, whether hints show (`hints`, `H`), and after how many
   minutes away the desktop app asks about it (`away_minutes`), and which
-  projects show as boards (`boards`, by id). Plain `key=value` lines; delete it to go back to the
+  projects show as boards (`boards`, by id), and the area in focus
+  (`focus_area`). Plain `key=value` lines; delete it to go back to the
   defaults.
 - `janner.lock`: held while Janner runs, so only one runs at a time.
   [Commands](cli.md) such as `janner add` don't need it: they work

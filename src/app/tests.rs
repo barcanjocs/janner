@@ -713,7 +713,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("41 commands"),
+        t.screen_at(80, 24).contains("42 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2594,4 +2594,50 @@ fn v_shows_a_project_as_a_board_and_h_l_move_cards_along() {
     t.app.show_view(View::Today);
     t.keys("v");
     assert!(!t.app.cursor.is_board());
+}
+
+#[test]
+fn areas_group_projects_in_the_sidebar_and_f_focuses_one() {
+    let mut t = TestApp::on_today();
+    t.add("fix it p:janner on:today")
+        .add("buy milk p:home on:today");
+    let janner = t
+        .app
+        .planner
+        .projects()
+        .iter()
+        .find(|p| p.name == "janner")
+        .unwrap()
+        .id;
+    // a: on the project's line (e from its sidebar entry) puts it in Work.
+    t.app.show_view(View::Project(Some(janner)));
+    t.app.focus = Pane::Sidebar;
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" a:Work")
+        .key(KeyCode::Enter);
+    let screen = t.screen_at(120, 24);
+    assert!(screen.contains("Work"), "{screen}");
+
+    // F focuses the area: Today shows its tasks alone, and says so.
+    t.app.focus = Pane::List;
+    t.app.show_view(View::Today);
+    t.keys("F");
+    let today = t.rows().join("\n");
+    assert!(
+        today.contains("fix it") && !today.contains("buy milk"),
+        "{today}"
+    );
+    let screen = t.screen_at(120, 24);
+    assert!(screen.contains("Today · Work"), "{screen}");
+    assert!(screen.contains("Work ◉"), "{screen}");
+    // F again, past the last area: no focus.
+    t.keys("F");
+    assert!(t.rows().join("\n").contains("buy milk"));
+
+    // The area's own view: its projects' tasks, by project.
+    let work = t.app.planner.areas()[0].id;
+    t.app.show_view(View::Area(work));
+    assert!(t.rows().iter().any(|r| r.contains("fix it")));
+    assert!(!t.rows().iter().any(|r| r.contains("buy milk")));
 }

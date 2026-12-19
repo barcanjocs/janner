@@ -11,7 +11,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, Utc};
 use crate::dailies::Daily;
 use crate::db::{Change, Db, DbError};
 use crate::session::Session;
-use crate::task::{Booking, Note, Project, Section, Slot, Task};
+use crate::task::{Area, Booking, Note, Project, Section, Slot, Task};
 
 pub struct Planner {
     /// Where changes are made; `record` each one after.
@@ -19,6 +19,8 @@ pub struct Planner {
     projects: Vec<Project>,
     /// By project and position.
     sections: Vec<Section>,
+    /// In order.
+    areas: Vec<Area>,
     tasks: Vec<Task>,
     sessions: Vec<Session>,
     notes: Vec<Note>,
@@ -43,6 +45,7 @@ impl Planner {
             db,
             projects: Vec::new(),
             sections: Vec::new(),
+            areas: Vec::new(),
             tasks: Vec::new(),
             sessions: Vec::new(),
             notes: Vec::new(),
@@ -63,6 +66,7 @@ impl Planner {
         self.db_version = self.db.data_version()?;
         self.projects = self.db.projects()?;
         self.sections = self.db.sections()?;
+        self.areas = self.db.areas()?;
         self.tasks = self.db.tasks()?;
         self.sessions = self.db.sessions()?;
         self.notes = self.db.notes()?;
@@ -132,6 +136,16 @@ impl Planner {
     /// All projects, archived ones too, by name.
     pub fn projects(&self) -> &[Project] {
         &self.projects
+    }
+
+    /// All areas, in order.
+    pub fn areas(&self) -> &[Area] {
+        &self.areas
+    }
+
+    pub fn area(&self, id: Option<i64>) -> Option<&Area> {
+        let id = id?;
+        self.areas.iter().find(|a| a.id == id)
     }
 
     pub fn section(&self, id: Option<i64>) -> Option<&Section> {

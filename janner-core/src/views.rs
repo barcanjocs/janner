@@ -30,6 +30,8 @@ pub enum View {
     /// One project's tasks, or (`None`) the Inbox: the tasks without one,
     /// not yet sorted into a project.
     Project(Option<i64>),
+    /// An area's projects' tasks, by project.
+    Area(i64),
 }
 
 impl View {
@@ -67,6 +69,15 @@ impl View {
         matches!(
             self,
             View::Today | View::Tomorrow | View::Week | View::Month
+        )
+    }
+
+    /// Narrowed to the area in focus, when there's one: the day views and
+    /// the Overview. The rest show what's in them whatever the focus.
+    pub fn follows_focus(self) -> bool {
+        matches!(
+            self,
+            View::Overview | View::Today | View::Tomorrow | View::Week | View::Month
         )
     }
 
@@ -215,6 +226,7 @@ impl Planner {
             View::Month => "Month",
             View::Projects => "Projects",
             View::Dailies => "Dailies",
+            View::Area(id) => self.area(Some(id)).map_or("Area", |a| a.name.as_str()),
             View::Project(id) => self.project(id).map_or("Inbox", |p| p.name.as_str()),
         }
     }
@@ -272,9 +284,13 @@ pub fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
 
 /// The views as a front end shows them: closed tasks and archived
 /// projects too, or not (`.` in the TUI).
+#[derive(Clone, Copy)]
 pub struct Views<'a> {
     pub(crate) planner: &'a Planner,
     show_closed: bool,
+    /// The area in focus: the day views and the Overview show its tasks
+    /// alone.
+    focus: Option<i64>,
 }
 
 impl<'a> Views<'a> {
@@ -282,7 +298,38 @@ impl<'a> Views<'a> {
         Self {
             planner,
             show_closed,
+            focus: None,
         }
+    }
+
+    /// Narrowed to area `focus`, where a view follows it.
+    pub fn focused(self, focus: Option<i64>) -> Self {
+        Self { focus, ..self }
+    }
+
+    /// As `view` shows: focused only where it follows the focus.
+    fn for_view(self, view: View) -> Self {
+        match view.follows_focus() {
+            true => self,
+            false => Self {
+                focus: None,
+                ..self
+            },
+        }
+    }
+
+    /// Whether `task` is in the area in focus (always, with none).
+    pub fn in_focus(&self, task: &Task) -> bool {
+        let Some(area) = self.focus else {
+            return true;
+        };
+        let project = match task.parent_id.and_then(|p| self.planner.task(p)) {
+            Some(parent) => parent.project_id,
+            None => task.project_id,
+        };
+        self.planner
+            .project(project)
+            .is_some_and(|p| p.area_id == Some(area))
     }
 
     /// Whether the views show `task`: open ones always, closed ones with
@@ -298,7 +345,7 @@ impl<'a> Views<'a> {
             .planner
             .tasks()
             .iter()
-            .filter(|t| t.parent_id.is_none() && self.shown(t))
+            .filter(|t| t.parent_id.is_none() && self.shown(t) && self.in_focus(t))
             .filter(|t| {
                 self.show_closed
                     || self
@@ -382,15 +429,30 @@ impl<'a> Views<'a> {
     /// The sidebar: the fixed views, then the projects (archived ones
     /// with `.`).
     pub fn build_sidebar(&self) -> Vec<Entry> {
-        let projects = self
+        // Projects in no area under Projects; then each area, its
+        // projects under it.
+        let shown = |p: &&crate::task::Project| self.show_closed || p.archived_at.is_none();
+        let loose = self
             .planner
             .projects()
             .iter()
-            .filter(|p| self.show_closed || p.archived_at.is_none())
+            .filter(shown)
+            .filter(|p| p.area_id.is_none())
             .map(|p| View::Project(Some(p.id)));
+        let areas = self.planner.areas().iter().flat_map(|area| {
+            std::iter::once(View::Area(area.id)).chain(
+                self.planner
+                    .projects()
+                    .iter()
+                    .filter(shown)
+                    .filter(move |p| p.area_id == Some(area.id))
+                    .map(|p| View::Project(Some(p.id))),
+            )
+        });
         View::SIDEBAR
             .into_iter()
-            .chain(projects)
+            .chain(loose)
+            .chain(areas)
             .map(|view| Entry {
                 view,
                 open: self.open_count(view),
@@ -400,6 +462,11 @@ impl<'a> Views<'a> {
 
     /// How many open top-level tasks `view` lists (the week: this one).
     fn open_count(&self, view: View) -> usize {
+        let views = self.for_view(view);
+        views.count_open(view)
+    }
+
+    fn count_open(&self, view: View) -> usize {
         let rows = match view {
             View::Overview => return self.attention().count(),
             // The dailies today has no rating for.
@@ -495,6 +562,9 @@ impl<'a> Views<'a> {
     /// The rows of a list view (none for the calendars, which have
     /// columns).
     pub fn build_rows(&self, view: View) -> Vec<Row> {
+        if self.focus.is_some() && !view.follows_focus() {
+            return self.for_view(view).build_rows(view);
+        }
         let top = self.top_tasks();
         let today = self.planner.today();
         let now = Local::now().naive_local();
@@ -568,6 +638,19 @@ impl<'a> Views<'a> {
             }
             // The list's title names the project: no heading.
             View::Project(group) => self.push_project(&mut rows, group, &top),
+            // The area's projects, by name, each under its heading.
+            View::Area(area) => {
+                let projects = self
+                    .planner
+                    .projects()
+                    .iter()
+                    .filter(|p| p.area_id == Some(area))
+                    .filter(|p| self.show_closed || p.archived_at.is_none());
+                for project in projects {
+                    rows.push(Row::Heading(Heading::Project(Some(project.id))));
+                    self.push_project(&mut rows, Some(project.id), &top);
+                }
+            }
         }
         rows
     }

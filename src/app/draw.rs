@@ -362,6 +362,12 @@ impl App {
                 first.format("%B %Y")
             )));
         }
+        // The day views and the Overview, narrowed to an area, say so.
+        if self.cursor.view.follows_focus()
+            && let Some(area) = self.planner.area(self.cursor.focus)
+        {
+            spans.push(Span::raw(format!(" · {}", area.name)));
+        }
         if self.cursor.view == View::Dailies {
             let day = self.cursor.daily_day(&self.planner);
             spans.push(Span::raw(format!(
@@ -399,8 +405,13 @@ impl App {
         // A gap after the Inbox and before Projects.
         let mut entries = Vec::new();
         for (index, entry) in self.cursor.sidebar.iter().enumerate() {
-            // Gaps after the Dailies, the Inbox and Month.
-            if matches!(entry.view, View::Overview | View::Today | View::Projects) && index > 0 {
+            // Gaps after the Dailies, the Inbox and Month, and before each
+            // area.
+            if matches!(
+                entry.view,
+                View::Overview | View::Today | View::Projects | View::Area(_)
+            ) && index > 0
+            {
                 lines.push(Line::default());
                 entries.push(None);
             }
@@ -413,6 +424,11 @@ impl App {
                 View::Project(Some(_)) => ("  ", Style::new()),
                 _ => ("", theme::HEADING),
             };
+            // The area in focus says so.
+            let focus = match entry.view {
+                View::Area(id) if self.cursor.focus == Some(id) => " ◉",
+                _ => "",
+            };
             let (marker, style, count_style) = match current {
                 true => ("▌", theme::TITLE, theme::NOTICE),
                 false => (" ", style, theme::DETAIL),
@@ -421,8 +437,11 @@ impl App {
                 0 => String::new(),
                 n => format!(" {n}"),
             };
-            let room = width.saturating_sub(1 + indent.len() + count.len());
-            let name = truncate(self.planner.view_name(entry.view), room);
+            let room = width.saturating_sub(1 + indent.len() + count.len() + focus.chars().count());
+            let name = format!(
+                "{}{focus}",
+                truncate(self.planner.view_name(entry.view), room)
+            );
             let gap = width.saturating_sub(1 + indent.len() + name.chars().count() + count.len());
             let line = Line::from(vec![
                 Span::styled(marker, theme::TITLE),
@@ -451,7 +470,12 @@ impl App {
         let index = self.sidebar_index();
         let gap = self.cursor.sidebar[1..=index.max(1).min(self.cursor.sidebar.len() - 1)]
             .iter()
-            .filter(|e| matches!(e.view, View::Overview | View::Today | View::Projects))
+            .filter(|e| {
+                matches!(
+                    e.view,
+                    View::Overview | View::Today | View::Projects | View::Area(_)
+                )
+            })
             .count();
         let height = usize::from(inner.height).max(1);
         let first = (self.sidebar_index() + gap).saturating_sub(height - 1);
@@ -1799,7 +1823,8 @@ impl App {
                         Purpose::AddDaily
                         | Purpose::RenameDaily(_)
                         | Purpose::AddSection(_)
-                        | Purpose::RenameSection(_) => "Enter saves · Esc cancels",
+                        | Purpose::RenameSection(_)
+                        | Purpose::RenameArea(_) => "Enter saves · Esc cancels",
                         Purpose::Note(_) => {
                             "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
                         }

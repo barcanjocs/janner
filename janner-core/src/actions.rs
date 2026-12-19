@@ -140,8 +140,13 @@ impl Planner {
     /// Project `id` renamed, from a line like quick add's: its name, and
     /// maybe `@activity`.
     pub fn rename_project(&mut self, id: i64, line: &str) -> Result<Done, DbError> {
-        let (name, activity) = quick_add::parse_project(line).map_err(DbError::Invalid)?;
-        let change = self.db.edit_project(id, &name, activity.as_deref())?;
+        let line = quick_add::parse_project(line).map_err(DbError::Invalid)?;
+        let change = self.db.edit_project(
+            id,
+            &line.name,
+            line.activity.as_deref(),
+            line.area.as_deref(),
+        )?;
         Ok(Done::new(change, "Saved.", None))
     }
 
@@ -433,6 +438,46 @@ impl Planner {
         };
         let change = self.save_field(id, Field::Project, name.unwrap_or(""))?;
         Ok(Done::new(change, summary, Some(id)))
+    }
+
+    pub fn rename_area(&mut self, id: i64, name: &str) -> Result<Done, DbError> {
+        let change = self.db.rename_area(id, name)?;
+        Ok(Done::new(
+            change,
+            format!("Renamed to {}.", name.trim()),
+            None,
+        ))
+    }
+
+    /// Deletes area `id`; its projects stay, in none.
+    pub fn delete_area(&mut self, id: i64) -> Result<Done, DbError> {
+        let Some(area) = self.area(Some(id)).cloned() else {
+            return invalid(format!("There's no area #{id}."));
+        };
+        let held = self
+            .projects()
+            .iter()
+            .filter(|p| p.area_id == Some(id))
+            .count();
+        let change = self.db.delete_area(id)?;
+        let summary = match held {
+            0 => format!("Deleted the area {}.", area.name),
+            n => format!(
+                "Deleted the area {}; its {} stay, in none.",
+                area.name,
+                plural(n, "project")
+            ),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    pub fn move_area(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let name = self
+            .area(Some(id))
+            .map_or(String::new(), |a| a.name.clone());
+        let change = self.db.move_area(id, up)?;
+        let way = if up { "up" } else { "down" };
+        Ok(Done::new(change, format!("Moved {name} {way}."), None))
     }
 
     /// A new section, last in project `project`.
@@ -1177,6 +1222,80 @@ mod tests {
             listed(&tmp.planner, "janner"),
             ["b", "## docs", "intro", "a", "a step", "faq"]
         );
+    }
+
+    #[test]
+    fn areas_group_projects_and_focus_narrows_the_day_views() {
+        use crate::views::{Row, View, Views};
+        let mut tmp = Tmp::new();
+        let add = |tmp: &mut Tmp, line: &str| tmp.act(|p| p.add(line, None)).task.unwrap();
+        let fix = add(&mut tmp, "fix it p:janner on:today");
+        let milk = add(&mut tmp, "buy milk p:home on:today");
+        add(&mut tmp, "idea on:today");
+        let project = |tmp: &Tmp, name: &str| {
+            tmp.planner
+                .projects()
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .id
+        };
+        let janner = project(&tmp, "janner");
+        // a: on a project's line puts it in an area, made then.
+        tmp.act(|p| p.rename_project(janner, "janner @programming a:Work"));
+        let work = tmp.planner.areas()[0].id;
+        assert_eq!(tmp.planner.areas()[0].name, "Work");
+        assert_eq!(
+            tmp.planner.project(Some(janner)).unwrap().area_id,
+            Some(work)
+        );
+
+        // The sidebar: projects in none, then each area and its projects.
+        let views = Views::new(&tmp.planner, false);
+        let tail = views
+            .build_sidebar()
+            .into_iter()
+            .skip(View::SIDEBAR.len())
+            .map(|e| tmp.planner.view_name(e.view).to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(tail, ["home", "Work", "janner"]);
+        assert_eq!(
+            views.build_rows(View::Area(work)),
+            [
+                Row::Heading(crate::views::Heading::Project(Some(janner))),
+                Row::Task(fix)
+            ]
+        );
+
+        // Focused on Work: Today has its tasks alone; projects, all theirs.
+        let focused = views.focused(Some(work));
+        let today = focused.build_rows(View::Today);
+        assert!(today.contains(&Row::Task(fix)));
+        assert!(!today.contains(&Row::Task(milk)));
+        let home = project(&tmp, "home");
+        assert!(
+            focused
+                .build_rows(View::Project(Some(home)))
+                .contains(&Row::Task(milk))
+        );
+
+        // Deleting the area keeps its projects, in none; undo puts it back.
+        let deleted = tmp.act(|p| p.delete_area(work));
+        assert_eq!(
+            deleted.summary,
+            "Deleted the area Work; its 1 project stay, in none."
+        );
+        assert_eq!(tmp.planner.project(Some(janner)).unwrap().area_id, None);
+        tmp.planner.undo().unwrap();
+        assert_eq!(
+            tmp.planner.project(Some(janner)).unwrap().area_id,
+            Some(work)
+        );
+        // Undoing the line that made it takes the area away.
+        tmp.act(|p| p.rename_project(janner, "janner a:Side"));
+        assert_eq!(tmp.planner.areas().len(), 2);
+        tmp.planner.undo().unwrap();
+        assert_eq!(tmp.planner.areas().len(), 1);
     }
 
     #[test]

@@ -424,11 +424,14 @@ fn renaming_a_project() {
     let jiary = tmp.db.projects().unwrap()[1].clone();
     assert_eq!(jiary.name, "jiary");
 
-    let taken = tmp.db.edit_project(jiary.id, "JANNER", None);
+    let taken = tmp.db.edit_project(jiary.id, "JANNER", None, None);
     assert!(matches!(taken, Err(DbError::Invalid(_))));
     // Its own name in another case is fine.
-    tmp.db.edit_project(jiary.id, "Jiary", None).unwrap();
-    let change = tmp.db.edit_project(jiary.id, " diary ", None).unwrap();
+    tmp.db.edit_project(jiary.id, "Jiary", None, None).unwrap();
+    let change = tmp
+        .db
+        .edit_project(jiary.id, " diary ", None, None)
+        .unwrap();
     let names = |db: &Db| {
         db.projects()
             .unwrap()
@@ -537,7 +540,7 @@ fn work_takes_its_activity_from_the_task_its_parent_or_its_project() {
     let plain = tmp.add(in_project("plain", "janner"));
     let janner = tmp.db.projects().unwrap()[0].id;
     tmp.db
-        .edit_project(janner, "janner", Some("programming"))
+        .edit_project(janner, "janner", Some("programming"), None)
         .unwrap();
     let writing = tmp.add(Draft {
         activity: Some("writing".to_string()),

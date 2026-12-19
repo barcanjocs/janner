@@ -14,7 +14,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{BOOKING_DEFAULT, Booking, Draft, Note, Project, Section, Slot, Status, Task};
+use crate::task::{
+    Area, BOOKING_DEFAULT, Booking, Draft, Note, Project, Section, Slot, Status, Task,
+};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -132,6 +134,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
     UPDATE tasks SET position = id;
     CREATE INDEX tasks_section ON tasks(section_id);",
+    // 4: areas, the parts of life projects belong to (work, home).
+    "CREATE TABLE areas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    ALTER TABLE projects ADD COLUMN area_id INTEGER
+        REFERENCES areas(id) ON DELETE SET NULL;",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
@@ -139,7 +150,7 @@ const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_t
                             section_id, position";
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
-const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity";
+const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity, area_id";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
 /// How far `{` and `}` move the running session's start.
@@ -202,6 +213,8 @@ pub struct Change {
     created_bookings: Vec<i64>,
     sections_before: Vec<Section>,
     created_sections: Vec<i64>,
+    areas_before: Vec<Area>,
+    created_areas: Vec<i64>,
     dailies_before: Vec<Daily>,
     ratings_before: Vec<Rating>,
     created_dailies: Vec<i64>,
@@ -304,6 +317,14 @@ impl Change {
                 .filter(|s| !sections.contains(&s.id)),
         );
         self.created_sections.extend(later.created_sections);
+        let areas = self.areas_before.iter().map(|a| a.id).collect::<Vec<_>>();
+        self.areas_before.extend(
+            later
+                .areas_before
+                .into_iter()
+                .filter(|a| !areas.contains(&a.id)),
+        );
+        self.created_areas.extend(later.created_areas);
     }
 }
 
@@ -712,6 +733,7 @@ impl Db {
         id: i64,
         name: &str,
         activity: Option<&str>,
+        area: Option<&str>,
     ) -> Result<Change, DbError> {
         let name = name.trim();
         if name.is_empty() {
@@ -726,12 +748,20 @@ impl Db {
         }
         let mut renamed = project(&tx, id)?;
         let activity = activity.map(str::trim).filter(|a| !a.is_empty());
-        if renamed.name == name && renamed.activity.as_deref() == activity {
+        let area = match area.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(area) => Some(areas::area_for(&tx, area, &mut change)?),
+            None => None,
+        };
+        if renamed.name == name
+            && renamed.activity.as_deref() == activity
+            && renamed.area_id == area
+        {
             return Ok(change);
         }
         change.projects_before.push(renamed.clone());
         renamed.name = name.to_string();
         renamed.activity = activity.map(str::to_string);
+        renamed.area_id = area;
         upsert_project(&tx, &renamed)?;
         tx.commit()?;
         Ok(change)
@@ -991,6 +1021,8 @@ impl Db {
         for id in &change.created_tasks {
             tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
         }
+        // Before the projects, which point at them.
+        areas::restore(&tx, change)?;
         for project in &change.projects_before {
             upsert_project(&tx, project)?;
         }
@@ -1034,6 +1066,7 @@ impl Db {
         dailies::undo(&tx, change)?;
         // After the tasks that pointed at them are put back.
         sections::remove_created(&tx, change)?;
+        areas::remove_created(&tx, change)?;
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         }
@@ -1293,12 +1326,12 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
 
 fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO projects (id, name, notes, created_at, archived_at, activity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO projects (id, name, notes, created_at, archived_at, activity, area_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, notes = excluded.notes,
             created_at = excluded.created_at, archived_at = excluded.archived_at,
-            activity = excluded.activity",
+            activity = excluded.activity, area_id = excluded.area_id",
         params![
             project.id,
             project.name,
@@ -1306,6 +1339,7 @@ fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
             stamp(project.created_at),
             project.archived_at.map(stamp),
             project.activity,
+            project.area_id,
         ],
     )?;
     Ok(())
@@ -1509,6 +1543,7 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
         created_at: parsed(row, 3, parse_stamp)?,
         archived_at: optional(row, 4, parse_stamp)?,
         activity: row.get(5)?,
+        area_id: row.get(6)?,
     })
 }
 
@@ -1562,6 +1597,7 @@ fn parse_stamp(text: &str) -> Option<DateTime<Utc>> {
         .map(|at| at.with_timezone(&Utc))
 }
 
+mod areas;
 mod dailies;
 mod sections;
 

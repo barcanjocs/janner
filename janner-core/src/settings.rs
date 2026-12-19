@@ -84,6 +84,8 @@ pub struct Settings {
     pub away_minutes: u32,
     /// The projects shown as boards (`v`), by id; 0 is the Inbox.
     pub boards: BTreeSet<i64>,
+    /// The area in focus (`F`), by id.
+    pub focus_area: Option<i64>,
 }
 
 impl Default for Settings {
@@ -98,6 +100,7 @@ impl Default for Settings {
             appearance: Appearance::System,
             away_minutes: AWAY_DEFAULT,
             boards: BTreeSet::new(),
+            focus_area: None,
         }
     }
 }
@@ -160,6 +163,9 @@ impl Settings {
                         .filter(|&id| id >= 0)
                         .collect();
                 }
+                "focus_area" => {
+                    settings.focus_area = value.parse::<i64>().ok().filter(|&id| id > 0);
+                }
                 "away_minutes" => {
                     if let Ok(minutes) = value.parse::<u32>()
                         && minutes <= AWAY_MOST
@@ -202,7 +208,9 @@ impl Settings {
              # the desktop app asks what that time was; 0 never asks\n\
              away_minutes={}\n\
              # the projects shown as boards (v), by id; 0 is the Inbox\n\
-             boards={}\n",
+             boards={}\n\
+             # the area in focus (F), by id; 0 is none\n\
+             focus_area={}\n",
             self.sidebar_percent,
             self.details_percent,
             self.day_start,
@@ -216,6 +224,7 @@ impl Settings {
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
                 .join(","),
+            self.focus_area.unwrap_or(0),
         )
     }
 
@@ -296,6 +305,7 @@ mod tests {
             hints: false,
             away_minutes: 0,
             boards: [0, 3, 7].into(),
+            focus_area: Some(2),
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
