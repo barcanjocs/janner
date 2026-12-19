@@ -1,10 +1,12 @@
 #!/bin/sh
 # Draws Janner's icon (make-icon.swift) as icon.png, which the app shows
-# in the Dock, and Janner.icns, its sizes for an app bundle. macOS only:
-# AppKit draws it, iconutil packs it.
+# in the Dock, and Janner.icns, its sizes for an app bundle; and the menu
+# bar's (make-menubar.swift) as menubar.png. macOS only: AppKit draws
+# them, iconutil packs the icns.
 set -eu
 cd "$(dirname "$0")"
 swift make-icon.swift icon.png
+swift make-menubar.swift menubar.png
 set_dir=$(mktemp -d)/Janner.iconset
 mkdir -p "$set_dir"
 for size in 16 32 128 256 512; do
@@ -14,4 +16,4 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$set_dir" -o Janner.icns
 rm -r "$(dirname "$set_dir")"
-echo "icon.png and Janner.icns drawn"
+echo "icon.png, Janner.icns and menubar.png drawn"

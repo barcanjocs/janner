@@ -44,12 +44,18 @@ mod mac {
     use async_channel::{Receiver, Sender};
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol};
-    use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-    use objc2_app_kit::{
-        NSApplication, NSFont, NSFontWeightRegular, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
-        NSVariableStatusItemLength,
+    use objc2::{
+        AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
     };
-    use objc2_foundation::NSString;
+    use objc2_app_kit::{
+        NSApplication, NSCellImagePosition, NSFont, NSFontWeightRegular, NSImage, NSMenu,
+        NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    };
+    use objc2_foundation::{NSData, NSSize, NSString};
+
+    /// Janner's J in the menu bar (icon/menubar.png, from make-icon.sh):
+    /// a template, so macOS tints it to the bar; 2x, 18 points high.
+    const LOGO: &[u8] = include_bytes!("../icon/menubar.png");
 
     use super::Entry;
 
@@ -103,6 +109,15 @@ mod mac {
                     NSFont::monospacedDigitSystemFontOfSize_weight(size, NSFontWeightRegular)
                 };
                 button.setFont(Some(&font));
+                // The logo, the clock and task (when there's work) after it.
+                let data = NSData::with_bytes(LOGO);
+                if let Some(logo) = NSImage::initWithData(NSImage::alloc(), &data) {
+                    let size = logo.size();
+                    logo.setSize(NSSize::new(size.width / 2.0, size.height / 2.0));
+                    logo.setTemplate(true);
+                    button.setImage(Some(&logo));
+                    button.setImagePosition(NSCellImagePosition::ImageLeft);
+                }
             }
             let bar = Self {
                 item,

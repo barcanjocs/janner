@@ -62,20 +62,21 @@ impl Menu {
     }
 }
 
-/// `● 00:42:07 write the release notes`, `◌ 00:05:12 Break`, or
-/// `Janner` with nothing running; `?` for the mark while time away
-/// waits to be told.
+/// What the menu bar says after the logo: ` 00:42:07 write the release
+/// notes` while working, ` ◌ 00:05:12 Break` stepped away, ` ?` before
+/// either while time away waits to be told; nothing with nothing running
+/// (the logo alone).
 fn title(planner: &Planner, now: DateTime<Utc>, asking: bool) -> String {
     let Some(running) = planner.running() else {
-        return "Janner".to_string();
+        return String::new();
     };
     let mark = match running.detour {
-        _ if asking => '?',
-        Some(_) => '◌',
-        None => '●',
+        _ if asking => "? ",
+        Some(_) => "◌ ",
+        None => "",
     };
     format!(
-        "{mark} {} {}",
+        " {mark}{} {}",
         fmt_clock(running.duration(now)),
         cut(&planner.session_name(running), BAR_NAME)
     )
@@ -339,7 +340,7 @@ mod tests {
         let mut t = Tmp::new();
         let noon = at(12, 0);
         // Nothing yet.
-        assert_eq!(title(&t.planner, Utc::now(), false), "Janner");
+        assert_eq!(title(&t.planner, Utc::now(), false), "");
         assert_eq!(
             lines(&t.menu(noon).entries),
             ["Not working", "—", "Open Janner", "Quit Janner"]
@@ -351,7 +352,7 @@ mod tests {
             .unwrap();
         t.act(|p| p.work_on(notes));
         let shown = title(&t.planner, Utc::now(), false);
-        assert!(shown.starts_with("● 00:00:0"), "{shown}");
+        assert!(shown.starts_with(" 00:00:0"), "{shown}");
         assert!(shown.ends_with(" write notes"), "{shown}");
         let menu = t.menu(noon);
         assert_eq!(
@@ -378,7 +379,7 @@ mod tests {
 
         // Stepped away: back to the task, or stop.
         t.act(|p| p.step_away(Detour::Break));
-        assert!(title(&t.planner, Utc::now(), false).starts_with("◌ 00:00:0"));
+        assert!(title(&t.planner, Utc::now(), false).starts_with(" ◌ 00:00:0"));
         assert!(title(&t.planner, Utc::now(), false).ends_with(" Break"));
         let menu = t.menu(noon);
         let shown = lines(&menu.entries);
@@ -435,7 +436,7 @@ mod tests {
             since,
             back,
         };
-        assert!(title(&t.planner, Utc::now(), true).starts_with("? 00:00:0"));
+        assert!(title(&t.planner, Utc::now(), true).starts_with(" ? 00:00:0"));
         let menu = menu(&t.planner, Utc::now(), at(12, 0), Some(&away));
         let shown = lines(&menu.entries);
         assert!(
@@ -463,7 +464,8 @@ mod tests {
         let id = t.act(|p| p.add(long, None)).unwrap();
         t.act(|p| p.work_on(id));
         let shown = title(&t.planner, Utc::now(), false);
-        let name = shown.split_once(' ').unwrap().1.split_once(' ').unwrap().1;
+        // ` 00:00:01 name`: after the clock.
+        let name = shown.trim_start().split_once(' ').unwrap().1;
         assert_eq!(name.chars().count(), BAR_NAME);
         assert!(name.ends_with('…'));
     }

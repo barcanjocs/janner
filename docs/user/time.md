@@ -44,11 +44,11 @@ The desktop app puts the session in the menu bar, so it's in sight with
 Janner's window closed or behind other windows:
 
 ```
-● 00:42:07 write the release notes
+[J] 00:42:07 write the release notes
 ```
 
-`◌` marks a step away (`◌ 00:05:12 Break`); with nothing running it
-says `Janner`. Its menu shows the task with its project and time against
+Janner's logo, the J, is always there; with nothing running it's the
+logo alone. `◌` marks a step away (`◌ 00:05:12 Break`). Its menu shows the task with its project and time against
 the estimate, and offers:
 
 - **Stop**, **Step away** (interruption, break or meeting), and
@@ -83,7 +83,7 @@ k Work   b A break   m A meeting   s Stopped at 12:03
 
 `u` undoes the answer. The question waits until it's answered, or the
 work ends some other way. With the window hidden, it's at the top of the
-menu bar item's menu, and the item's `●` turns to `?`.
+menu bar item's menu, and a `?` shows before the clock.
 
 `away_minutes` in `settings.conf` sets how long counts as away; `0`
 turns the question off.
