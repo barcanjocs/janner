@@ -95,8 +95,7 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1400x860
   target/debug/janner-gui < script`, lines like `type 3`, `key tab`,
   `click label:Today`, `drag 600 650 600 730`, `screenshot /tmp/a.png`,
-  `quit` (gpui-kit.com/docs/driver.md). The strip's task name (and its
-  Go to it) selects the running task in a view that lists it
+  `quit` (gpui-kit.com/docs/driver.md). The strip's task name selects the running task in a view that lists it
   (`Cursor::go_to`: the view, else Today, its project, Projects). In
   the calendars, a selected day's details list its tasks under its
   schedule, booked or only due (both front ends). The sidebar takes its pane's

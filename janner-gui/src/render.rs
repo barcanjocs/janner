@@ -130,18 +130,6 @@ impl Janner {
                     .text_color(theme.muted_foreground)
                     .child(format!("· {d}"))
             }))
-            .when(task.is_some(), |strip| {
-                strip.child(
-                    Button::new("go-to-running")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::ArrowRight)
-                        .label("Go to it")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.go_to_running(window, cx)),
-                        ),
-                )
-            })
     }
 
     fn render_sidebar(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
