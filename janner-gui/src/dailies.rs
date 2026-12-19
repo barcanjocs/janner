@@ -120,7 +120,8 @@ impl Janner {
                     this.rate_daily(id, n, false, window, cx);
                 }))
         });
-        div()
+        let menu = self.daily_menu();
+        let element = div()
             .id(ElementId::named_usize("row", index))
             .h_flex()
             .gap_3()
@@ -158,8 +159,13 @@ impl Janner {
                         None => theme.muted_foreground,
                     })
                     .child(rating.map_or("–".to_string(), |r| r.to_string())),
-            )
-            .into_any_element()
+            );
+        self.with_menu(
+            element,
+            menu,
+            crate::context::Place::Row { day: None, index },
+            cx,
+        )
     }
 
     /// The selected daily in the details: its rating that day, its last

@@ -83,7 +83,8 @@ impl Janner {
         };
         let selected = self.cursor.selected == index;
         let project = section.project_id;
-        div()
+        let menu = self.section_menu(id);
+        let element = div()
             .id(ElementId::named_usize("section", index))
             .h_flex()
             .gap_2()
@@ -138,8 +139,16 @@ impl Janner {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(format!("{} open", self.planner.section_open(id))),
-            )
-            .into_any_element()
+            );
+        self.with_menu(
+            element,
+            menu,
+            crate::context::Place::Row {
+                day: self.cursor.is_board().then_some(self.cursor.week_day),
+                index,
+            },
+            cx,
+        )
     }
 
     /// A section in the details: what it holds.

@@ -1,0 +1,235 @@
+//! Right-click menus: on a task (in a list, on a board, in a day), a
+//! section's heading, a daily, and a project or area in the sidebar.
+//! Each item stands for a key: picking it selects what was clicked and
+//! presses that key, so a menu does what the keys do, and the two never
+//! drift apart.
+
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::*;
+use janner_core::task::{Status, Task};
+use janner_core::views::View;
+
+use crate::app::{Janner, Key, Pane};
+
+/// One line of a menu.
+#[derive(Clone)]
+pub enum Entry {
+    /// Its label, the key it presses, and whether it's a dangerous one.
+    Run(String, Key, bool),
+    Separator,
+}
+
+fn run(label: &str, key: char) -> Entry {
+    Entry::Run(label.to_string(), Key::Char(key), false)
+}
+
+/// What was right-clicked, to select before the key.
+#[derive(Clone, Copy)]
+pub enum Place {
+    /// A row of the list (or, with a day, a calendar's or board's column).
+    Row { day: Option<usize>, index: usize },
+    /// An entry of the sidebar.
+    Sidebar(View),
+}
+
+/// `menu` with `entries`, each picked through `this`.
+pub fn build(
+    menu: PopupMenu,
+    entries: &[Entry],
+    place: Place,
+    this: &WeakEntity<Janner>,
+) -> PopupMenu {
+    entries.iter().fold(menu, |menu, entry| match entry {
+        Entry::Separator => menu.separator(),
+        Entry::Run(label, key, danger) => {
+            let (this, key) = (this.clone(), *key);
+            let item = PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                let _ = this.update(cx, |janner, cx| {
+                    janner.run_from_menu(place, key, window, cx)
+                });
+            });
+            menu.item(match danger {
+                true => item.danger(),
+                false => item,
+            })
+        }
+    })
+}
+
+impl Janner {
+    /// `element`, with `entries` on a right click (none: no menu).
+    pub fn with_menu<E>(
+        &self,
+        element: E,
+        entries: Vec<Entry>,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> AnyElement
+    where
+        E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
+    {
+        if entries.is_empty() {
+            return element.into_any_element();
+        }
+        let this = cx.weak_entity();
+        element
+            .context_menu(move |menu, _, _| build(menu, &entries, place, &this))
+            .into_any_element()
+    }
+
+    /// A menu's item picked: what was clicked selected, then its key.
+    pub fn run_from_menu(
+        &mut self,
+        place: Place,
+        key: Key,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match place {
+            Place::Row { day, index } => self.click_row(day, index, cx),
+            Place::Sidebar(view) => {
+                self.pane = Pane::Sidebar;
+                self.show_view(view, cx);
+            }
+        }
+        if !self.dailies_key(key, window, cx) {
+            self.list_key(key, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// A task's menu, as it stands: its session, its status, editing,
+    /// when it's for, where it goes; moving it where the list is in order.
+    pub fn task_menu(&self, task: &Task) -> Vec<Entry> {
+        let running = self
+            .planner
+            .running()
+            .is_some_and(|s| s.task_id == Some(task.id));
+        let mut entries = vec![
+            run(if running { "Stop" } else { "Work on it" }, 'w'),
+            run(
+                match task.status {
+                    Status::Done => "Reopen",
+                    _ => "Done",
+                },
+                'x',
+            ),
+            run(
+                match task.status {
+                    Status::Dropped => "Reopen",
+                    _ => "Drop",
+                },
+                '-',
+            ),
+            Entry::Separator,
+            run("Edit…", 'e'),
+            run("Write a note…", 'n'),
+        ];
+        if task.parent_id.is_none() {
+            entries.push(run("Add a subtask…", 'A'));
+        }
+        entries.extend([
+            Entry::Separator,
+            run("For today", 't'),
+            run("For tomorrow", 'T'),
+            run("Book a slot…", 'o'),
+            run("Move to project…", 'p'),
+        ]);
+        if self.cursor.is_board() {
+            entries.extend([
+                Entry::Separator,
+                run("Move left", 'H'),
+                run("Move right", 'L'),
+                run("Move up", 'K'),
+                run("Move down", 'J'),
+            ]);
+        } else if self.orderable() {
+            entries.extend([Entry::Separator, run("Move up", 'K'), run("Move down", 'J')]);
+        }
+        entries.extend([
+            Entry::Separator,
+            Entry::Run("Delete".to_string(), Key::Char('d'), true),
+        ]);
+        entries
+    }
+
+    /// A section's heading's menu.
+    pub fn section_menu(&self, id: i64) -> Vec<Entry> {
+        let folded = self.planner.section(Some(id)).is_some_and(|s| s.folded);
+        vec![
+            Entry::Run(
+                if folded { "Unfold" } else { "Fold" }.to_string(),
+                Key::Enter,
+                false,
+            ),
+            run("Add a task here…", 'a'),
+            run("Rename…", 'e'),
+            Entry::Separator,
+            run("Move up", 'K'),
+            run("Move down", 'J'),
+            run("New section…", 'S'),
+            Entry::Separator,
+            Entry::Run("Delete the section".to_string(), Key::Char('d'), true),
+        ]
+    }
+
+    /// A daily's menu.
+    pub fn daily_menu(&self) -> Vec<Entry> {
+        let mut entries = (1..=5)
+            .map(|n| run(&format!("Rate {n}"), char::from(b'0' + n)))
+            .collect::<Vec<_>>();
+        entries.extend([
+            Entry::Separator,
+            run("Rename…", 'e'),
+            run("Move up", 'K'),
+            run("Move down", 'J'),
+            Entry::Separator,
+            Entry::Run("Remove".to_string(), Key::Char('d'), true),
+        ]);
+        entries
+    }
+
+    /// A sidebar entry's menu: a project's, the Inbox's, an area's; none
+    /// for the fixed views.
+    pub fn sidebar_menu(&self, view: View) -> Vec<Entry> {
+        let board = match view {
+            View::Project(project) if self.cursor.boards.contains(&project) => "Show as a list",
+            _ => "Show as a board",
+        };
+        match view {
+            View::Project(None) => vec![run(board, 'v')],
+            View::Project(Some(id)) => {
+                let archived = self
+                    .planner
+                    .project(Some(id))
+                    .is_some_and(|p| p.archived_at.is_some());
+                vec![
+                    run(board, 'v'),
+                    run("New section…", 'S'),
+                    Entry::Separator,
+                    run("Edit…", 'e'),
+                    run(if archived { "Unarchive" } else { "Archive" }, 'z'),
+                    Entry::Separator,
+                    Entry::Run("Delete the project".to_string(), Key::Char('d'), true),
+                ]
+            }
+            View::Area(id) => vec![
+                run(
+                    if self.cursor.focus == Some(id) {
+                        "Stop focusing"
+                    } else {
+                        "Focus on it"
+                    },
+                    'F',
+                ),
+                run("Rename…", 'e'),
+                Entry::Separator,
+                run("Move up", 'K'),
+                run("Move down", 'J'),
+                Entry::Separator,
+                Entry::Run("Delete the area".to_string(), Key::Char('d'), true),
+            ],
+            _ => Vec::new(),
+        }
+    }
+}

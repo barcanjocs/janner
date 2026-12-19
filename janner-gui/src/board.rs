@@ -207,7 +207,8 @@ impl Janner {
             id,
             title: task.title.clone().into(),
         };
-        div()
+        let menu = self.task_menu(task);
+        let element = div()
             .id(ElementId::named_usize("card", id as usize))
             .v_flex()
             .gap_0p5()
@@ -255,8 +256,16 @@ impl Janner {
                             .child(said.text)
                     }),
                 ))
-            })
-            .into_any_element()
+            });
+        self.with_menu(
+            element,
+            menu,
+            crate::context::Place::Row {
+                day: Some(column),
+                index,
+            },
+            cx,
+        )
     }
 
     /// The header's button: the board, or back to the list.

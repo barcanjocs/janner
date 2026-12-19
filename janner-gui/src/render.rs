@@ -261,6 +261,19 @@ impl Janner {
             if let Some(icon) = view_icon(view) {
                 item = item.icon(icon);
             }
+            // A project's, the Inbox's or an area's menu on a right click.
+            let entries = this.sidebar_menu(view);
+            if !entries.is_empty() {
+                let janner = cx.weak_entity();
+                item = item.context_menu(move |menu, _, _| {
+                    crate::context::build(
+                        menu,
+                        &entries,
+                        crate::context::Place::Sidebar(view),
+                        &janner,
+                    )
+                });
+            }
             item
         };
         let dailies = entries
@@ -510,7 +523,8 @@ impl Janner {
         let view = self.cursor.view;
         let names_project = (view.by_day() || view == View::Overview) && task.parent_id.is_none();
         let details = self.views().row_details(task, under, names_project);
-        div()
+        let menu = self.task_menu(task);
+        let row = div()
             .id(ElementId::named_usize("row", index))
             .h_flex()
             .gap_3()
@@ -567,8 +581,13 @@ impl Janner {
                         .child(said.text);
                     sep.into_iter().chain(std::iter::once(part))
                 }),
-            ))
-            .into_any_element()
+            ));
+        self.with_menu(
+            row,
+            menu,
+            crate::context::Place::Row { day: None, index },
+            cx,
+        )
     }
 
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -109,3 +109,12 @@ In the Dailies' list (see [Views](views.md#dailies)):
 Pasting puts the text in the open box, as one piece: in a note its line
 breaks stay, anywhere else they become spaces. With no box open, a paste
 does nothing.
+
+## Right-click menus (desktop app)
+
+A right click on a task (in a list, on a board, in a week or month day),
+a section's heading, a daily, or a project, the Inbox or an area in the
+sidebar opens a menu of what fits it there: working on it, done, edit,
+note, today, book, move, delete and the rest. Each item is the key beside
+it on this page, done to what was clicked.
+

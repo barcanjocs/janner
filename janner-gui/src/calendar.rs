@@ -261,7 +261,8 @@ impl Janner {
             (_, status, false) => janner_core::describe::mark(status),
         };
         let selected = self.cursor.week_day == day_index && self.cursor.selected == index;
-        div()
+        let menu = self.task_menu(task);
+        let element = div()
             .id(ElementId::named_usize(
                 format!("day-task-{day_index}"),
                 index,
@@ -299,8 +300,16 @@ impl Janner {
                         title.line_through().text_color(theme.muted_foreground)
                     })
                     .child(task.title.clone()),
-            )
-            .into_any_element()
+            );
+        self.with_menu(
+            element,
+            menu,
+            crate::context::Place::Row {
+                day: Some(day_index),
+                index,
+            },
+            cx,
+        )
     }
 
     /// The week, a column a day: the day with its booked total, its
