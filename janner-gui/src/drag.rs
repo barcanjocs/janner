@@ -18,7 +18,7 @@ pub struct DraggedTask {
 }
 
 /// What follows the pointer while dragging: the task's title on a card.
-pub struct Ghost(SharedString);
+pub struct Ghost(pub SharedString);
 
 impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

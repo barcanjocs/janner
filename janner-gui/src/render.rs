@@ -23,6 +23,7 @@ use janner_core::task::{Status, Task};
 use janner_core::views::{Heading, Row, View, week_start};
 
 use crate::app::{Janner, Overlay, Pane};
+use crate::sidebar::Part;
 use crate::style;
 
 impl Janner {
@@ -303,40 +304,7 @@ impl Janner {
             .filter(|e| e.view == View::Projects)
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
-        let mut nested: Vec<SidebarMenuItem> = Vec::new();
-        let mut area: Option<(janner_core::views::Entry, Vec<SidebarMenuItem>)> = None;
-        let close = |area: Option<(janner_core::views::Entry, Vec<SidebarMenuItem>)>,
-                     nested: &mut Vec<SidebarMenuItem>,
-                     this: &Self,
-                     cx: &mut Context<Self>| {
-            if let Some((entry, projects)) = area {
-                nested.push(item(this, entry, cx).default_open(true).children(projects));
-            }
-        };
-        for entry in entries.iter().filter(|e| !View::FIXED.contains(&e.view)) {
-            match entry.view {
-                View::Area(_) => {
-                    close(area.take(), &mut nested, self, cx);
-                    area = Some((*entry, Vec::new()));
-                }
-                View::Project(id)
-                    if self
-                        .planner
-                        .project(id)
-                        .is_some_and(|p| p.area_id.is_some()) =>
-                {
-                    let child = item(self, *entry, cx);
-                    if let Some((_, projects)) = area.as_mut() {
-                        projects.push(child);
-                    }
-                }
-                _ => {
-                    close(area.take(), &mut nested, self, cx);
-                    nested.push(item(self, *entry, cx));
-                }
-            }
-        }
-        close(area.take(), &mut nested, self, cx);
+        let rows = self.project_rows(cx);
         // A group's `+`: a new project there (in that area).
         let janner = cx.weak_entity();
         let plus = move |area: Option<i64>| {
@@ -379,12 +347,19 @@ impl Janner {
                     .h_full()
                     .header(SidebarHeader::new().child("Janner"))
                     // The day's check-in, before the planning.
-                    .child(SidebarGroup::new("").child(SidebarMenu::new().children(dailies)))
-                    .child(SidebarGroup::new("Plan").child(SidebarMenu::new().children(fixed)))
+                    .child(
+                        SidebarGroup::new("")
+                            .child(Part::Menu(Box::new(SidebarMenu::new().children(dailies)))),
+                    )
+                    .child(
+                        SidebarGroup::new("Plan")
+                            .child(Part::Menu(Box::new(SidebarMenu::new().children(fixed)))),
+                    )
                     .child(
                         SidebarGroup::new("Projects")
                             .suffix(plus(None))
-                            .child(SidebarMenu::new().children(all).children(nested)),
+                            .child(Part::Menu(Box::new(SidebarMenu::new().children(all))))
+                            .child(rows),
                     )
                     .footer(div().px_2().pb_2().child(new_area)),
             )
@@ -714,7 +689,11 @@ impl Janner {
                             .ghost()
                             .small()
                             .icon(IconName::Plus)
-                            .label("Add")
+                            .label(match view {
+                                View::Area(_) => "Add project",
+                                View::Dailies => "Add daily",
+                                _ => "Add",
+                            })
                             .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
                     )
                     .child(

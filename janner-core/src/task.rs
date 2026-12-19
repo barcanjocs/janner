@@ -54,6 +54,9 @@ pub struct Project {
     pub activity: Option<String>,
     /// The area it's in (`a:work` on its line), if any.
     pub area_id: Option<i64>,
+    /// Where it goes in the sidebar, among its area's (or the ones in
+    /// none): the lowest first. Set by dragging (or `J` `K`).
+    pub position: i64,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
 }

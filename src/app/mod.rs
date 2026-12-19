@@ -727,6 +727,11 @@ impl App {
     /// the cursor before it for the title. From the sidebar, or in a
     /// project's list, that's the view's: a project, or today.
     fn open_add(&mut self) {
+        // An area holds projects, not tasks: a adds a project to it.
+        if let View::Area(_) = self.cursor.view {
+            let text = self.planner.new_project_line(self.cursor.view);
+            return self.open(Purpose::AddProject, text, 0);
+        }
         let text = self.add_context();
         self.open(Purpose::Add { parent: None }, text, 0);
     }
@@ -821,9 +826,14 @@ impl App {
     }
 
     /// `J` `K` on an area in the sidebar: it down or up.
+    /// `J` `K` in the sidebar: the area, or the project (among its
+    /// area's), down or up.
     fn move_area(&mut self, up: bool) {
         if let Some(id) = self.selected_area() {
             let result = self.planner.move_area(id, up);
+            self.act(result);
+        } else if let Some(id) = self.selected_project() {
+            let result = self.planner.move_project(id, up);
             self.act(result);
         }
     }

@@ -558,8 +558,8 @@ fn the_sidebar_picks_what_the_list_shows() {
             "Week 1",
             "Month 1",
             "Projects 4",
-            "home 1",
             "jiary 1",
+            "home 1",
         ]
     );
     // Shift+Tab focuses the sidebar; moving in it shows each entry as it
@@ -569,18 +569,18 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.keys("jjjj");
     assert_eq!(t.app.cursor.view, View::Projects);
     t.keys("j");
-    assert_eq!(t.rows(), ["  [ ] tidy"]);
-    t.keys("G");
     assert_eq!(t.rows(), ["  [ ] release"]);
+    t.keys("G");
+    assert_eq!(t.rows(), ["  [ ] tidy"]);
     // a adds in the project shown; Enter goes to its tasks.
     t.keys("a");
-    assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " p:home");
     t.key(KeyCode::Esc).key(KeyCode::Enter);
     assert_eq!(t.app.focus, Pane::List);
-    assert_eq!(t.app.selected_task().unwrap().title, "release");
+    assert_eq!(t.app.selected_task().unwrap().title, "tidy");
     // In a project's list, a adds there too; Backspace goes back.
     t.keys("a");
-    assert_eq!(t.app.input.as_ref().unwrap().text, " p:jiary");
+    assert_eq!(t.app.input.as_ref().unwrap().text, " p:home");
     t.key(KeyCode::Esc).key(KeyCode::Backspace);
     assert_eq!(t.app.focus, Pane::Sidebar);
     // Ctrl+l and Ctrl+h move between the panes, as in Neovim.
@@ -608,7 +608,7 @@ fn the_sidebar_picks_what_the_list_shows() {
 fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
-    t.key(KeyCode::BackTab).keys("3jjjjjjj");
+    t.key(KeyCode::BackTab).keys("3jjjjj");
     assert_eq!(t.app.planner.view_name(t.app.cursor.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
@@ -622,7 +622,7 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
     );
     // Gone from the sidebar, it gives way to what's in its place.
     assert_eq!(t.app.planner.view_name(t.app.cursor.view), "home");
-    t.keys("u").keys("j");
+    t.keys("u").keys("k");
     assert_eq!(t.app.planner.view_name(t.app.cursor.view), "Jiary");
     t.keys("d");
     assert!(

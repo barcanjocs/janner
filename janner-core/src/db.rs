@@ -143,6 +143,15 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE projects ADD COLUMN area_id INTEGER
         REFERENCES areas(id) ON DELETE SET NULL;",
+    // 5: where each project goes in the sidebar, set by hand; they start
+    // in the order of their names.
+    "ALTER TABLE projects ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+    UPDATE projects SET position = 1 + (
+        SELECT COUNT(*) FROM projects AS before
+        WHERE before.name COLLATE NOCASE < projects.name COLLATE NOCASE
+           OR (before.name COLLATE NOCASE = projects.name COLLATE NOCASE
+               AND before.id < projects.id)
+    );",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
@@ -150,7 +159,8 @@ const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_t
                             section_id, position";
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
-const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity, area_id";
+const PROJECT_COLUMNS: &str =
+    "id, name, notes, created_at, archived_at, activity, area_id, position";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
 /// How far `{` and `}` move the running session's start.
@@ -352,7 +362,7 @@ impl Db {
     /// All projects, archived ones too, by name.
     pub fn projects(&self) -> Result<Vec<Project>, DbError> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, id"
+            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY position, name COLLATE NOCASE, id"
         ))?;
         let rows = stmt.query_map([], read_project)?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -815,6 +825,33 @@ impl Db {
         Ok(change)
     }
 
+    /// Puts project `id` in area `area` (`None`: none), as `order` has
+    /// that area's projects, it among them: positions 1, 2, … Only what
+    /// changes is written.
+    pub fn place_project(
+        &mut self,
+        id: i64,
+        area: Option<i64>,
+        order: &[i64],
+    ) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        for (i, &other) in order.iter().enumerate() {
+            let mut placed = project(&tx, other)?;
+            let position = i as i64 + 1;
+            let in_area = if other == id { area } else { placed.area_id };
+            if (placed.position, placed.area_id) == (position, in_area) {
+                continue;
+            }
+            change.projects_before.push(placed.clone());
+            placed.position = position;
+            placed.area_id = in_area;
+            upsert_project(&tx, &placed)?;
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Deletes a project; its tasks stay, without a project. Not when
     /// time is tracked on its tasks: the time would lose its project.
     pub fn delete_project(&mut self, id: i64) -> Result<Change, DbError> {
@@ -1243,7 +1280,8 @@ fn project_for(conn: &Connection, name: &str, change: &mut Change) -> Result<i64
         }
         None => {
             conn.execute(
-                "INSERT INTO projects (name, created_at) VALUES (?1, ?2)",
+                "INSERT INTO projects (name, created_at, position)
+                 VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM projects))",
                 params![name, stamp(now())],
             )?;
             let id = conn.last_insert_rowid();
@@ -1358,12 +1396,14 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
 
 fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO projects (id, name, notes, created_at, archived_at, activity, area_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO projects
+            (id, name, notes, created_at, archived_at, activity, area_id, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, notes = excluded.notes,
             created_at = excluded.created_at, archived_at = excluded.archived_at,
-            activity = excluded.activity, area_id = excluded.area_id",
+            activity = excluded.activity, area_id = excluded.area_id,
+            position = excluded.position",
         params![
             project.id,
             project.name,
@@ -1372,6 +1412,7 @@ fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
             project.archived_at.map(stamp),
             project.activity,
             project.area_id,
+            project.position,
         ],
     )?;
     Ok(())
@@ -1576,6 +1617,7 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
         archived_at: optional(row, 4, parse_stamp)?,
         activity: row.get(5)?,
         area_id: row.get(6)?,
+        position: row.get(7)?,
     })
 }
 

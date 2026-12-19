@@ -421,8 +421,13 @@ fn renaming_a_project() {
     let mut tmp = TmpDb::new();
     tmp.add(in_project("a", "jiary"));
     tmp.add(in_project("b", "janner"));
-    let jiary = tmp.db.projects().unwrap()[1].clone();
-    assert_eq!(jiary.name, "jiary");
+    let jiary = tmp
+        .db
+        .projects()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "jiary")
+        .unwrap();
 
     let taken = tmp.db.edit_project(jiary.id, "JANNER", None, None);
     assert!(matches!(taken, Err(DbError::Invalid(_))));
@@ -441,7 +446,7 @@ fn renaming_a_project() {
     };
     assert_eq!(names(&tmp.db), ["diary", "janner"]);
     tmp.db.undo(&change).unwrap();
-    assert_eq!(names(&tmp.db), ["janner", "Jiary"]);
+    assert_eq!(names(&tmp.db), ["Jiary", "janner"]);
 }
 
 #[test]

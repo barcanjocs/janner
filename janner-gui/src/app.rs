@@ -406,6 +406,8 @@ pub struct Janner {
     /// Time away from the running task, asked about (away.rs), and what
     /// watches for it.
     pub away: Option<Away>,
+    /// The areas folded in the sidebar.
+    pub folded_areas: crate::sidebar::Folded,
     pub away_watch: Watch,
 }
 
@@ -489,6 +491,7 @@ impl Janner {
             menu_actions: Vec::new(),
             _menu_picks: menu_picks,
             away: None,
+            folded_areas: Default::default(),
             away_watch: Watch::default(),
         };
         janner.apply_theme(window, cx);
@@ -977,6 +980,10 @@ impl Janner {
         if self.cursor.view == View::Dailies {
             return self.open(Purpose::AddDaily, String::new(), 0, window, cx);
         }
+        // An area holds projects, not tasks: Add adds a project to it.
+        if let View::Area(_) = self.cursor.view {
+            return self.open_add_project(None, window, cx);
+        }
         let text = self.add_context();
         self.open(Purpose::Add { parent: None }, text, 0, window, cx);
     }
@@ -1088,6 +1095,9 @@ impl Janner {
     fn move_area(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.selected_area() {
             let result = self.planner.move_area(id, up);
+            self.act(result, window, cx);
+        } else if let Some(id) = self.selected_project() {
+            let result = self.planner.move_project(id, up);
             self.act(result, window, cx);
         }
     }

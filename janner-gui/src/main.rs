@@ -19,6 +19,7 @@ mod menubar;
 mod overlays;
 mod render;
 mod sections;
+mod sidebar;
 mod status;
 mod style;
 mod themes;

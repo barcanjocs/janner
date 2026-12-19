@@ -176,7 +176,15 @@ name, and deleting the `a:` word takes the project out again.
   projects in no area. An area's entry lists all its projects' tasks, by
   project; the one in focus says `◉`.
 - On an area in the sidebar, `e` renames it, `J` `K` move it up and down,
-  and `d` deletes it: its projects stay, in no area. `u` undoes.
+  and `d` deletes it: its projects stay, in no area. On a project there,
+  `J` `K` move it among its area's. `u` undoes.
+- In an area's own view, `a` (the **Add project** button) adds a project
+  to it: tasks go in projects, not straight into an area.
+- In the desktop app, drag projects in the sidebar: onto another project
+  to take its place (and its area), onto an area to go last in it, or
+  onto a project in no area (or **Drop here for no area**) to leave one.
+  Areas drag onto each other to reorder, and a task dragged from the
+  list onto a project moves there.
 - **Focus:** `F` narrows the Overview, Today, Tomorrow, Week and Month to
   one area's tasks, and their counts in the sidebar with them; their
   titles say which (`Today · Work`). `F` again goes to the next area, and

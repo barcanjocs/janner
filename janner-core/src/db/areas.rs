@@ -68,6 +68,23 @@ impl Db {
         Ok(change)
     }
 
+    /// Puts the areas in `order`: positions 1, 2, …
+    pub fn order_areas(&mut self, order: &[i64]) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        for (i, &id) in order.iter().enumerate() {
+            let mut placed = area(&tx, id)?;
+            if placed.position == i as i64 + 1 {
+                continue;
+            }
+            change.areas_before.push(placed.clone());
+            placed.position = i as i64 + 1;
+            upsert_area(&tx, &placed)?;
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Swaps area `id` with the one before (`up`) or after it.
     pub fn move_area(&mut self, id: i64, up: bool) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;

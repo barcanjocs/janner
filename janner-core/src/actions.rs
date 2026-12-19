@@ -18,6 +18,17 @@ use crate::session::{Detour, FOCUS};
 use crate::task::{Status, Task};
 use crate::views::{board_column, board_status};
 
+/// Where a project is dropped in the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProjectDrop {
+    /// On another project: where it is, in its area.
+    Project(i64),
+    /// On an area: last in it.
+    Area(i64),
+    /// Out of any area: last of the projects in none.
+    NoArea,
+}
+
 /// A change made, and what to say about it.
 #[derive(Debug)]
 pub struct Done {
@@ -438,6 +449,96 @@ impl Planner {
         };
         let change = self.save_field(id, Field::Project, name.unwrap_or(""))?;
         Ok(Done::new(change, summary, Some(id)))
+    }
+
+    /// Area `area`'s projects (`None`: those in none), in their order.
+    fn projects_in(&self, area: Option<i64>) -> Vec<i64> {
+        let mut projects = self
+            .projects()
+            .iter()
+            .filter(|p| p.area_id == area)
+            .collect::<Vec<_>>();
+        projects.sort_by_key(|p| (p.position, p.id));
+        projects.into_iter().map(|p| p.id).collect()
+    }
+
+    /// Project `id` dropped (dragged) in the sidebar: on a project, it
+    /// takes that one's place and area (after it, when it came from above
+    /// in the same area); on an area, last in it; else last in none.
+    pub fn drop_project(&mut self, id: i64, onto: ProjectDrop) -> Result<Done, DbError> {
+        let Some(project) = self.project(Some(id)).cloned() else {
+            return invalid(format!("There's no project #{id}."));
+        };
+        let (area, before) = match onto {
+            ProjectDrop::Project(target) if target == id => {
+                return Ok(Done::new(Change::default(), String::new(), None));
+            }
+            ProjectDrop::Project(target) => match self.project(Some(target)) {
+                Some(t) => (t.area_id, Some(target)),
+                None => return invalid(format!("There's no project #{target}.")),
+            },
+            ProjectDrop::Area(area) => (Some(area), None),
+            ProjectDrop::NoArea => (None, None),
+        };
+        let mut order = self.projects_in(area);
+        let from = order.iter().position(|&p| p == id);
+        order.retain(|&p| p != id);
+        let at = match before.and_then(|t| order.iter().position(|&p| p == t)) {
+            Some(at) if from.is_some_and(|from| from <= at) => at + 1,
+            Some(at) => at,
+            None => order.len(),
+        };
+        order.insert(at, id);
+        let change = self.db.place_project(id, area, &order)?;
+        let summary = match (area != project.area_id, self.area(area)) {
+            (true, Some(a)) => format!("Moved {} to {}.", project.name, a.name),
+            (true, None) => format!("Moved {} out of its area.", project.name),
+            (false, _) => format!("Moved {}.", project.name),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    /// `J` `K` on a project in the sidebar: it down or up its area's.
+    pub fn move_project(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let Some(project) = self.project(Some(id)).cloned() else {
+            return invalid(format!("There's no project #{id}."));
+        };
+        let mut order = self.projects_in(project.area_id);
+        let at = order.iter().position(|&p| p == id).unwrap_or(0);
+        let next = match up {
+            true => at.checked_sub(1),
+            false => Some(at + 1).filter(|&i| i < order.len()),
+        };
+        let Some(next) = next else {
+            return Ok(Done::new(Change::default(), String::new(), None));
+        };
+        order.swap(at, next);
+        let change = self.db.place_project(id, project.area_id, &order)?;
+        let way = if up { "up" } else { "down" };
+        Ok(Done::new(
+            change,
+            format!("Moved {} {way}.", project.name),
+            None,
+        ))
+    }
+
+    /// Area `id` dropped on area `onto`: in its place (after it, when it
+    /// came from above).
+    pub fn drop_area(&mut self, id: i64, onto: i64) -> Result<Done, DbError> {
+        let name = self
+            .area(Some(id))
+            .map_or(String::new(), |a| a.name.clone());
+        let mut order = self.areas().iter().map(|a| a.id).collect::<Vec<_>>();
+        let from = order.iter().position(|&a| a == id);
+        order.retain(|&a| a != id);
+        let at = match order.iter().position(|&a| a == onto) {
+            Some(at) if from.is_some_and(|from| from <= at) => at + 1,
+            Some(at) => at,
+            None => order.len(),
+        };
+        order.insert(at, id);
+        let change = self.db.order_areas(&order)?;
+        Ok(Done::new(change, format!("Moved {name}."), None))
     }
 
     /// A new project from its line: `name @activity a:area`.
@@ -1341,6 +1442,76 @@ mod tests {
         // Undone, the area goes; then the project and the area it made.
         tmp.planner.undo().unwrap();
         assert_eq!(tmp.planner.areas().len(), 1);
+    }
+
+    #[test]
+    fn projects_are_dragged_into_order_and_between_areas() {
+        let mut tmp = Tmp::new();
+        for line in ["alpha a:Work", "beta a:Work", "gamma", "delta"] {
+            tmp.act(|p| p.add_project(line));
+        }
+        let id = |tmp: &Tmp, name: &str| {
+            tmp.planner
+                .projects()
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .id
+        };
+        let names = |tmp: &Tmp| {
+            tmp.planner
+                .projects()
+                .iter()
+                .map(|p| {
+                    let area = tmp.planner.area(p.area_id).map_or("-", |a| a.name.as_str());
+                    format!("{area}:{}", p.name)
+                })
+                .collect::<Vec<_>>()
+        };
+        let (alpha, beta, gamma, delta) = (
+            id(&tmp, "alpha"),
+            id(&tmp, "beta"),
+            id(&tmp, "gamma"),
+            id(&tmp, "delta"),
+        );
+        // Down onto beta: after it.
+        tmp.act(|p| p.drop_project(alpha, ProjectDrop::Project(beta)));
+        // Onto a project in none: out of Work, before it.
+        let moved = tmp.act(|p| p.drop_project(beta, ProjectDrop::Project(delta)));
+        assert_eq!(moved.summary, "Moved beta out of its area.");
+        // Onto an area: last in it.
+        let work = tmp_area(&tmp);
+        tmp.act(|p| p.drop_project(gamma, ProjectDrop::Area(work)));
+        let all = names(&tmp);
+        let work = all
+            .iter()
+            .filter(|n| n.starts_with("Work:"))
+            .cloned()
+            .collect::<Vec<_>>();
+        let none = all
+            .iter()
+            .filter(|n| n.starts_with("-:"))
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(work, ["Work:alpha", "Work:gamma"]);
+        assert_eq!(none, ["-:beta", "-:delta"]);
+        // J K within its area; and one undo puts a drop back.
+        tmp.act(|p| p.move_project(delta, true));
+        assert_eq!(
+            names(&tmp)
+                .iter()
+                .filter(|n| n.starts_with("-:"))
+                .cloned()
+                .collect::<Vec<_>>(),
+            ["-:delta", "-:beta"]
+        );
+        tmp.planner.undo().unwrap();
+        tmp.act(|p| p.drop_project(gamma, ProjectDrop::NoArea));
+        assert_eq!(tmp.planner.project(Some(gamma)).unwrap().area_id, None);
+
+        fn tmp_area(tmp: &Tmp) -> i64 {
+            tmp.planner.areas()[0].id
+        }
     }
 
     #[test]
