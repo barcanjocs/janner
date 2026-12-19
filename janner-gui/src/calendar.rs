@@ -278,7 +278,11 @@ impl Janner {
                 true => line.bg(theme.list_active),
                 false => line.bg(theme.muted),
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(day_index), index, cx)))
+            // The task, not the day: the box under it takes clicks too.
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.click_row(Some(day_index), index, cx)
+            }))
             .child(
                 div()
                     .flex_none()
@@ -426,11 +430,11 @@ impl Janner {
                             (true, false) => theme.muted_foreground,
                             (false, _) => theme.border,
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.cursor.week_day != index {
-                                this.click_row(Some(index), 0, cx);
-                            }
-                        }))
+                        // The day, even with one of its tasks selected (a
+                        // click on the task stops at the task).
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.click_row(Some(index), 0, cx)),
+                        )
                         .child(
                             div()
                                 .text_xs()
