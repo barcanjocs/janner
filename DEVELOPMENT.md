@@ -23,14 +23,14 @@ truth for state — this file plus `git log` is all that is needed to resume.
 ## Now
 
 - State (2026-11-22): backlog 1–5 and 4b done. Tasks, projects and
-  sessions live in the db (`src/db.rs`, migration step 1) with subtasks,
-  repeat rules (`src/repeat.rs`) and undo; sessions and detours are
-  `src/session.rs`; quick add is `src/quick_add.rs`. The TUI
+  sessions live in the db (`janner-core/src/db.rs`, migration step 1) with subtasks,
+  repeat rules (`janner-core/src/repeat.rs`) and undo; sessions and detours are
+  `janner-core/src/session.rs`; quick add is `janner-core/src/quick_add.rs`. The TUI
   (`src/app/`) is three panes, foldly's way (see *Views*): `views.rs`
   decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
-- `cargo run -- --demo` (debug builds only, `src/demo.rs`) fills an
+- `cargo run -- --demo` (debug builds only, `janner-core/src/demo.rs`) fills an
   empty db with made-up projects, tasks, bookings, sessions and notes,
   today's laid out around now, to try the views on (and, later, for
   screenshots). It refuses a db that has tasks.
@@ -46,6 +46,16 @@ truth for state — this file plus `git log` is all that is needed to resume.
   another connection wrote, and forgets its undo then (undoing could put
   back rows written since). Agent and user don't edit at the same
   moment, so edits needn't merge. Notes from stdin can have line breaks.
+- A workspace (asked for 2026-12-19, toward a GUI, maybe GPUI): the
+  `janner-core` library (`janner-core/`) has what doesn't draw or read
+  keys (db, tasks, sessions, repeat, quick add, settings, files, lock,
+  demo); the `janner` crate at the root is the TUI and the CLI on it.
+  One version, `[workspace.package]`. `./check` covers the workspace.
+  Step 2, next: move the planner's state and view logic out of the
+  TUI's `App` into core (the data and `reload`/`catch_up`/undo; what
+  each view lists, `app/views.rs`; a task's fields, `app/details.rs`),
+  so a GUI shares them. Nothing in core may depend on ratatui or
+  crossterm.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for
@@ -62,7 +72,7 @@ truth for state — this file plus `git log` is all that is needed to resume.
   the open box whole (line breaks kept in a note, spaces elsewhere),
   into a picker as typed, else nowhere, since as keys a paste's line
   break saved the box and its letters ran as commands.
-- Settings (asked for 2026-11-22, `src/settings.rs`): `settings.conf`
+- Settings (asked for 2026-11-22, `janner-core/src/settings.rs`): `settings.conf`
   in the data dir, Jiary's `key=value` format, junk ignored, written via
   a temp file. For now the sidebar and details widths in percent
   (10–40, 15–50; the list keeps 30%), set with `<` `>` or by dragging a

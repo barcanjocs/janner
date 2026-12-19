@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::db::{Change, Db, DbError, SHIFT_MINUTES};
-use crate::quick_add;
-use crate::session::{Detour, FOCUS, Session};
-use crate::settings::{Divider, Settings};
-use crate::task::{Booking, Note, Project, Slot, Status, Task};
+use janner_core::db::{Change, Db, DbError, SHIFT_MINUTES};
+use janner_core::quick_add;
+use janner_core::session::{Detour, FOCUS, Session};
+use janner_core::settings::{Divider, Settings};
+use janner_core::task::{Booking, Note, Project, Slot, Status, Task};
 
 use details::{Field, Item};
 use palette::PaletteForm;

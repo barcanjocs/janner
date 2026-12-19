@@ -45,7 +45,7 @@ jobs:
           targets: ${{ matrix.target }}
       # Tests only: fmt and clippy belong to ./check before tagging, and a
       # new stable lint shouldn't block a release.
-      - run: cargo test --locked
+      - run: cargo test --workspace --locked
         if: matrix.target != 'x86_64-apple-darwin' # can't run on this runner
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package

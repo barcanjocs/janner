@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use chrono::TimeDelta;
 
 use super::*;
-use crate::session::Detour;
+use janner_core::session::Detour;
 
 static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 

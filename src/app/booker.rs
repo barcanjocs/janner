@@ -15,9 +15,9 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
-use crate::quick_add;
-use crate::task::{BOOKING_DEFAULT, BOOKING_STEP, Slot};
 use crate::theme;
+use janner_core::quick_add;
+use janner_core::task::{BOOKING_DEFAULT, BOOKING_STEP, Slot};
 
 use super::text::{fmt_day, truncate};
 use super::{App, Overlay};

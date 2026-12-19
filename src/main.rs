@@ -1,16 +1,10 @@
 mod app;
 mod cli;
-mod db;
-#[cfg(debug_assertions)]
-mod demo;
-mod files;
-mod lock;
-mod quick_add;
-mod repeat;
-mod session;
-mod settings;
-mod task;
 mod theme;
+
+#[cfg(debug_assertions)]
+use janner_core::demo;
+use janner_core::{db, files, lock};
 
 use std::io::{self, IsTerminal};
 

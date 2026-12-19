@@ -13,7 +13,7 @@ use chrono::NaiveDate;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
-use crate::settings::Divider;
+use janner_core::settings::Divider;
 
 use super::details::Item;
 use super::{App, Overlay, Pane};
@@ -139,7 +139,7 @@ impl App {
         if let Some((over, _, to)) = self.timeline_at(at)
             && over == day
         {
-            self.booking_drag = Some((day, from, to.max(from + crate::task::BOOKING_STEP)));
+            self.booking_drag = Some((day, from, to.max(from + janner_core::task::BOOKING_STEP)));
         }
     }
 

@@ -1,12 +1,20 @@
 [package]
 name = "janner"
-version = "0.1.2"
+version.workspace = true
 edition = "2024"
+
+# The TUI (this crate, src/) on janner-core (janner-core/src/), which has
+# everything that doesn't draw or read keys.
+[workspace]
+members = ["janner-core"]
+
+# One version for both; the release workflow checks the tag against it.
+[workspace.package]
+version = "0.1.2"
 
 [dependencies]
 chrono = "0.4.45"
 crossterm = "0.29.0"
-dirs = "6.0.0"
 fuzzy-matcher = "0.3.7"
+janner-core = { path = "janner-core" }
 ratatui = "0.30.2"
-rusqlite = { version = "0.40.2", features = ["bundled"] }

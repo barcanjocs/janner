@@ -15,9 +15,9 @@ use std::io::{Read, Write};
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 
-use crate::db::Db;
-use crate::quick_add;
-use crate::task::{Booking, Note, Project, Status, Task};
+use janner_core::db::Db;
+use janner_core::quick_add;
+use janner_core::task::{Booking, Note, Project, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
 pub const COMMANDS: [&str; 9] = [
@@ -129,7 +129,7 @@ struct Data {
 impl Data {
     fn load(db: &Db) -> Result<Self, String> {
         let load = || {
-            Ok::<_, crate::db::DbError>(Data {
+            Ok::<_, janner_core::db::DbError>(Data {
                 projects: db.projects()?,
                 tasks: db.tasks()?,
                 bookings: db.bookings()?,

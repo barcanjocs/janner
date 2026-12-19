@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta};
 
-use crate::task::{Booking, Status, Task};
+use janner_core::task::{Booking, Status, Task};
 
 use super::App;
 

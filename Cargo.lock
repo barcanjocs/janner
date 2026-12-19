@@ -627,9 +627,17 @@ version = "0.1.2"
 dependencies = [
  "chrono",
  "crossterm",
- "dirs",
  "fuzzy-matcher",
+ "janner-core",
  "ratatui",
+]
+
+[[package]]
+name = "janner-core"
+version = "0.1.2"
+dependencies = [
+ "chrono",
+ "dirs",
  "rusqlite",
 ]
 

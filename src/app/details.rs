@@ -2,10 +2,10 @@
 //! pick one when the pane is focused, and `e` (or `Enter`) opens it on its
 //! own line; empty clears a field and deletes a note.
 
-use crate::db::{Change, DbError};
-use crate::quick_add;
-use crate::repeat::Repeat;
-use crate::task::{Draft, Note, Task};
+use janner_core::db::{Change, DbError};
+use janner_core::quick_add;
+use janner_core::repeat::Repeat;
+use janner_core::task::{Draft, Note, Task};
 
 use super::{App, Pane, Purpose};
 

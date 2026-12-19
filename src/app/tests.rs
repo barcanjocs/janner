@@ -1386,7 +1386,7 @@ fn dragging_a_border_resizes_and_is_remembered() {
     assert_eq!(t.app.settings.sidebar_percent, 30);
     // Kept for next time.
     assert_eq!(
-        crate::settings::Settings::load(&path)
+        janner_core::settings::Settings::load(&path)
             .unwrap()
             .sidebar_percent,
         30
@@ -2168,7 +2168,7 @@ fn writes_from_outside_show_on_the_next_tick() {
     other
         .add_note(id, "line one\nline two", Utc::now())
         .unwrap();
-    let draft = crate::quick_add::parse("ask about the fee", t.app.today).unwrap();
+    let draft = janner_core::quick_add::parse("ask about the fee", t.app.today).unwrap();
     other.add_task(&draft, Some(id), t.app.today).unwrap();
     assert!(t.app.notes.is_empty());
 

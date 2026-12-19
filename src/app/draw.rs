@@ -12,10 +12,10 @@ use std::time::Instant;
 
 use chrono::{Datelike, Local, Timelike, Utc};
 
-use crate::quick_add;
-use crate::session::{FOCUS, Session, fmt_clock};
-use crate::task::{Booking, Slot, Status, Task};
 use crate::theme;
+use janner_core::quick_add;
+use janner_core::session::{FOCUS, Session, fmt_clock};
+use janner_core::task::{Booking, Slot, Status, Task};
 
 use super::details::{self, Field, Item};
 use super::help::draw_help;
@@ -25,7 +25,7 @@ use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
 use super::views::{Heading, Row, View, month_grid, overdue, week_start};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
-use crate::settings::Settings;
+use janner_core::settings::Settings;
 
 /// The frame: the strip with what's running, the panes and the status
 /// line. Shared by `draw` and `cursor_position`.
@@ -1004,7 +1004,7 @@ impl App {
                 .sum();
             let interruptions = today
                 .iter()
-                .filter(|s| s.detour == Some(crate::session::Detour::Interruption))
+                .filter(|s| s.detour == Some(janner_core::session::Detour::Interruption))
                 .count();
             lines.push(Line::default());
             lines.push(Line::from(Span::styled(
@@ -1659,7 +1659,7 @@ impl App {
     /// meetings dotted, an interruption a mark; each named where it
     /// starts. Minutes from midnight, the running session's to now.
     fn worked_spans(&self, day: chrono::NaiveDate) -> Vec<WorkedSpan> {
-        use crate::session::Detour;
+        use janner_core::session::Detour;
         let minutes = |t: chrono::DateTime<Utc>| {
             let t = t.with_timezone(&Local).time();
             i64::from(t.hour() * 60 + t.minute())
@@ -1813,7 +1813,7 @@ impl App {
             .sum();
         let interruptions = sessions
             .iter()
-            .filter(|s| s.detour == Some(crate::session::Detour::Interruption))
+            .filter(|s| s.detour == Some(janner_core::session::Detour::Interruption))
             .count();
         let rated = sessions.iter().filter_map(|s| s.focus).collect::<Vec<_>>();
         let mut parts = vec![match booked {

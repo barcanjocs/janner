@@ -11,11 +11,11 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
-use crate::db::SHIFT_MINUTES;
-use crate::quick_add;
-use crate::session::{Detour, FOCUS, fmt_clock};
-use crate::task::Status;
 use crate::theme;
+use janner_core::db::SHIFT_MINUTES;
+use janner_core::quick_add;
+use janner_core::session::{Detour, FOCUS, fmt_clock};
+use janner_core::task::Status;
 
 use super::App;
 use super::draw::{dim, focus_choices};

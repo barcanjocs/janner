@@ -11,10 +11,10 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, ListItem, ListState, Paragraph};
 
-use crate::db::DbError;
-use crate::quick_add;
-use crate::task::Slot;
 use crate::theme;
+use janner_core::db::DbError;
+use janner_core::quick_add;
+use janner_core::task::Slot;
 
 use super::modal::{WrappedInput, modal_inner_width, palette_layout, picker_list};
 use super::text::{fmt_day, truncate};
