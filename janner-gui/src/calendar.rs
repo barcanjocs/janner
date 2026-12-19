@@ -355,16 +355,29 @@ impl Janner {
                 .skip(1)
                 .map(|(i, row)| self.day_task(*row, index, i, false, cx))
                 .collect::<Vec<_>>();
-            week = week.child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(head)
-                    .child(div().v_flex().h(room).flex_none().children(tasks))
-                    .child(self.timeline(date, false, false, None, Use::Day, cx)),
-            );
+            week =
+                week.child(
+                    div()
+                        .v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        // The day: its heading and the room under its tasks,
+                        // a task's own click stopping at the task. (The
+                        // timeline's presses book.)
+                        .child(
+                            div()
+                                .id(ElementId::named_usize("week-day-tasks", index))
+                                .v_flex()
+                                .gap_1()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.click_row(Some(index), 0, cx)
+                                }))
+                                .child(head)
+                                .child(div().v_flex().h(room).flex_none().children(tasks)),
+                        )
+                        .child(self.timeline(date, false, false, None, Use::Day, cx)),
+                );
         }
         week.into_any_element()
     }
