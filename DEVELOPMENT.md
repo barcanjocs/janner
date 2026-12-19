@@ -95,8 +95,9 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1400x860
   target/debug/janner-gui < script`, lines like `type 3`, `key tab`,
   `click label:Today`, `drag 600 650 600 730`, `screenshot /tmp/a.png`,
-  `quit` (gpui-kit.com/docs/driver.md). Not yet looked at: the dark
-  theme, Linux, dragging the pane borders.
+  `quit` (gpui-kit.com/docs/driver.md). The sidebar takes its pane's
+  width explicitly (GPUI Kit's `Sidebar` is 255px unless told). Not yet
+  looked at: the dark theme, Linux.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for

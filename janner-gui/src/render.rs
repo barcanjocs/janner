@@ -180,7 +180,11 @@ impl Janner {
             .flex_none()
             .child(self.pane_mark(Pane::Sidebar, cx))
             .child(
+                // Its own width, else it keeps GPUI Kit's 255px whatever
+                // the pane's.
                 Sidebar::new("sidebar")
+                    .w(width)
+                    .h_full()
                     .header(SidebarHeader::new().child("Janner"))
                     .child(SidebarGroup::new("Plan").child(SidebarMenu::new().children(fixed)))
                     .child(
