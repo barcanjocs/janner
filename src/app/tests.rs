@@ -1595,8 +1595,14 @@ fn the_days_booked_time_shows_under_its_tasks() {
     assert!(screen.contains("Booked  3h30"), "{screen}");
     // A row a half hour, top to bottom: the hours on theirs, filled
     // where booked, the task's name where a booking starts.
-    assert!(screen.contains("09 █ review"), "{screen}");
-    assert!(screen.contains("14 █ write"), "{screen}");
+    // Today's timeline marks the row it is now with ▶; either way.
+    let on_row = |hour: &str, name: &str| {
+        [" ", "▶"]
+            .iter()
+            .any(|mark| screen.contains(&format!("{hour}{mark}█ {name}")))
+    };
+    assert!(on_row("09", "review"), "{screen}");
+    assert!(on_row("14", "write"), "{screen}");
     assert!(screen.contains("+30m untimed"), "{screen}");
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
