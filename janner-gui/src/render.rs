@@ -75,7 +75,15 @@ impl Janner {
         let theme = cx.theme().clone();
         // The window's title bar, the system's hidden: white like the rest,
         // the traffic lights at its start, dragged to move the window.
-        let strip = div().h_flex().flex_1().h_full().pr_4().gap_3();
+        // Centred in the window: the title bar keeps 80px at its start for
+        // the traffic lights, so as much at the end.
+        let strip = div()
+            .h_flex()
+            .justify_center()
+            .flex_1()
+            .h_full()
+            .pr(px(80.))
+            .gap_3();
         if let Some(session) = self.rating_open() {
             let name = self
                 .planner
