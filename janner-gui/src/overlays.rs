@@ -22,13 +22,36 @@ use crate::calendar::Use;
 impl Janner {
     /// A panel over the dimmed window, `width` wide, a fifth down.
     fn panel(&self, width: f32, content: impl IntoElement, cx: &mut Context<Self>) -> AnyElement {
+        let veil = cx.theme().overlay;
+        self.panel_over(veil, width, content, cx)
+    }
+
+    /// The focus view's panel: the window all but gone behind it, so the
+    /// session is what's left to look at.
+    fn focus_panel(
+        &self,
+        width: f32,
+        content: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let veil = cx.theme().background.opacity(0.92);
+        self.panel_over(veil, width, content, cx)
+    }
+
+    fn panel_over(
+        &self,
+        veil: Hsla,
+        width: f32,
+        content: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .bg(theme.overlay)
+            .bg(veil)
             .occlude()
             .flex()
             .flex_col()
@@ -420,11 +443,12 @@ impl Janner {
                                     .bg(theme.primary),
                             ),
                     );
-            return self.panel(760., content, cx);
+            return self.focus_panel(760., content, cx);
         }
         let running = self.planner.running();
-        let clock_text =
-            running.map_or("0:00:00".to_string(), |s| fmt_clock(s.duration(Utc::now())));
+        let clock_text = running.map_or("00:00:00".to_string(), |s| {
+            fmt_clock(s.duration(Utc::now()))
+        });
         let name = running.map_or(String::new(), |s| self.planner.session_name(s));
         let task = running
             .and_then(|s| s.task_id)
@@ -440,47 +464,52 @@ impl Janner {
         let notes = task
             .map(|t| self.planner.task_notes(t.id).cloned().collect::<Vec<_>>())
             .unwrap_or_default();
-        let content =
-            div()
-                .v_flex()
-                .items_center()
-                .gap_3()
-                .py_6()
-                .child(
-                    div()
-                        .text_size(px(96.))
-                        .font_semibold()
-                        .text_color(theme.primary)
-                        .child(clock_text),
-                )
-                .child(div().text_xl().font_semibold().child(name))
-                .children(against.map(|a| div().text_color(theme.muted_foreground).child(a)))
-                .child(
-                    div()
-                        .v_flex()
-                        .w_full()
-                        .gap_2()
-                        .pt_4()
-                        .children(notes.into_iter().map(|note| {
-                            let written = note.created_at.with_timezone(&Local);
-                            div()
-                                .h_flex()
-                                .items_start()
-                                .gap_3()
-                                .text_sm()
-                                .child(
-                                    div()
-                                        .text_color(theme.muted_foreground)
-                                        .child(written.format("%H:%M").to_string()),
-                                )
-                                .child(div().v_flex().children(
-                                    note.text.lines().map(|l| div().child(l.to_string())),
-                                ))
-                        })),
-                )
-                .child(div().text_xs().text_color(theme.muted_foreground).child(
-                    "n note · i b m step away · r back · s stop · x done · { } start · Esc leave",
-                ));
-        self.panel(760., content, cx)
+        let content = div()
+            .v_flex()
+            .items_center()
+            .gap_3()
+            .py_6()
+            .child(
+                div()
+                    .text_size(px(96.))
+                    .font_semibold()
+                    .text_color(theme.primary)
+                    .child(clock_text),
+            )
+            .child(div().text_xl().font_semibold().child(name))
+            .children(against.map(|a| div().text_color(theme.muted_foreground).child(a)))
+            .child(
+                div()
+                    .v_flex()
+                    .w_full()
+                    .gap_2()
+                    .pt_4()
+                    .children(notes.into_iter().map(|note| {
+                        let written = note.created_at.with_timezone(&Local);
+                        div()
+                            .h_flex()
+                            .items_start()
+                            .gap_3()
+                            .text_sm()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme.muted_foreground)
+                                    .child(written.format("%H:%M").to_string()),
+                            )
+                            // min_w_0, so a long note wraps.
+                            .child(
+                                div().v_flex().flex_1().min_w_0().children(
+                                    note.text
+                                        .lines()
+                                        .map(|l| div().min_w_0().child(l.to_string())),
+                                ),
+                            )
+                    })),
+            )
+            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                "n note · i b m step away · r back · s stop · x done · { } start · Esc leave",
+            ));
+        self.focus_panel(760., content, cx)
     }
 }

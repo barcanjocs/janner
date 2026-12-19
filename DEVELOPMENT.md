@@ -120,7 +120,12 @@ truth for state — this file plus `git log` is all that is needed to resume.
   (`Cursor::go_to`: the view, else Today, its project, Projects). In
   the calendars, a selected day's details list its tasks under its
   schedule, booked or only due (both front ends). The sidebar takes its pane's
-  width explicitly (GPUI Kit's `Sidebar` is 255px unless told). The
+  width explicitly (GPUI Kit's `Sidebar` is 255px unless told). Long notes
+  and field values wrap (`min_w_0` on the flex item: otherwise it is as
+  wide as its longest line). A subtask's name, and a subtask's parent in
+  its status line, select that task (`go_to_task`, as the strip's name).
+  The focus view fades the panes to 12% (a veil over them dims boxes
+  but GPUI leaves their text bright). Clocks are `00:42:07`. The
   icon (`janner-gui/icon/`, 2026-12-19): a J on Arcanjo's cream, a green
   block over an ink one in its open side, squared off with its hook; `make-icon.sh` draws `icon.png` (AppKit,
   `make-icon.swift`) and `Janner.icns` for a bundle, none yet. The app

@@ -68,7 +68,7 @@ impl Janner {
         .into_any_element()
     }
 
-    /// What runs, as `● 0:42:07  write the release notes · janner ·
+    /// What runs, as `● 00:42:07  write the release notes · janner ·
     /// writing`; just after work ends, the focus question; with nothing
     /// running, how to start.
     fn render_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -702,8 +702,9 @@ impl Janner {
                         .text_color(theme.muted_foreground)
                         .child(name.to_string()),
                 )
+                // min_w_0, so a long value wraps in the pane.
                 .child(match value {
-                    Some(value) => div().child(value),
+                    Some(value) => div().flex_1().min_w_0().child(value),
                     None => div().text_color(theme.muted_foreground).child("—"),
                 })
         };
@@ -729,16 +730,32 @@ impl Janner {
                 }))
                 .child(task.title.clone()),
         );
-        let status = match task.parent_id.and_then(|p| self.planner.task(p)) {
-            Some(parent) => format!("subtask of {} · {}", parent.title, task.status.label()),
-            None => task.status.label().to_string(),
-        };
+        // A subtask's parent, by name, takes you to it.
+        let parent = task.parent_id.and_then(|p| self.planner.task(p));
         col = col.child(
             div()
+                .h_flex()
+                .flex_wrap()
                 .px_1()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(status),
+                .when_some(parent, |line, parent| {
+                    let parent_id = parent.id;
+                    line.child("subtask of\u{a0}")
+                        .child(
+                            div()
+                                .id("parent-link")
+                                .text_color(theme.foreground)
+                                .cursor_pointer()
+                                .hover(|name| name.underline())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.go_to_task(parent_id, window, cx)
+                                }))
+                                .child(parent.title.clone()),
+                        )
+                        .child("\u{a0}·\u{a0}")
+                })
+                .child(task.status.label()),
         );
         col = col.child(
             div()
@@ -899,8 +916,16 @@ impl Janner {
                         .gap_2()
                         .text_sm()
                         .child(self.status_mark("sub-done", sub_id, sub.status, cx))
+                        // Its name takes you to it.
                         .child(
                             div()
+                                .id(ElementId::named_usize("sub-link", sub_id as usize))
+                                .min_w_0()
+                                .cursor_pointer()
+                                .hover(|t| t.underline())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.go_to_task(sub_id, window, cx)
+                                }))
                                 .when(sub.status.is_closed(), |t| {
                                     t.line_through().text_color(theme.muted_foreground)
                                 })
@@ -1002,11 +1027,14 @@ impl Janner {
                             .text_color(theme.muted_foreground)
                             .child(written.format("%H:%M").to_string()),
                     )
+                    // min_w_0: a flex item is otherwise as wide as its
+                    // longest line, and the note ran off the pane.
                     .child(
-                        div()
-                            .v_flex()
-                            .flex_1()
-                            .children(note.text.lines().map(|l| div().child(l.to_string()))),
+                        div().v_flex().flex_1().min_w_0().children(
+                            note.text
+                                .lines()
+                                .map(|l| div().w_full().min_w_0().child(l.to_string())),
+                        ),
                     ),
             );
         }
@@ -1227,7 +1255,11 @@ impl Render for Janner {
                     .child(divider(Divider::Sidebar, cx))
                     .child(self.render_list(cx))
                     .child(divider(Divider::Details, cx))
-                    .child(self.render_details(details, cx)),
+                    .child(self.render_details(details, cx))
+                    // The focus view leaves only the session: the panes
+                    // fade themselves, as a veil over them dims boxes
+                    // but leaves text bright.
+                    .when(self.focus_shown(), |panes| panes.opacity(0.12)),
             )
             .children(self.render_hints(cx))
             .children(self.render_overlay(window, cx))

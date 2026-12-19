@@ -73,11 +73,11 @@ impl Session {
 /// switches, to deep flow.
 pub const FOCUS: [&str; 5] = ["bad", "poor", "ok", "good", "great"];
 
-/// "0:42:07": a running clock.
+/// "00:42:07": a running clock, hours always two digits.
 pub fn fmt_clock(time: TimeDelta) -> String {
     let seconds = time.num_seconds().max(0);
     format!(
-        "{}:{:02}:{:02}",
+        "{:02}:{:02}:{:02}",
         seconds / 3600,
         seconds / 60 % 60,
         seconds % 60
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn a_clock_counts_seconds() {
-        assert_eq!(fmt_clock(TimeDelta::seconds(2527)), "0:42:07");
+        assert_eq!(fmt_clock(TimeDelta::seconds(2527)), "00:42:07");
         assert_eq!(fmt_clock(TimeDelta::seconds(36_000)), "10:00:00");
     }
 

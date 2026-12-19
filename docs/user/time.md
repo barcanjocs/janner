@@ -10,7 +10,7 @@ Select a task and press `w`. The strip at the top shows what's running
 and for how long:
 
 ```
- ● 0:42:07  write the release notes · janner · writing
+ ● 00:42:07  write the release notes · janner · writing
 ```
 
 The task shows `[●]` in the list while it runs, and is marked in

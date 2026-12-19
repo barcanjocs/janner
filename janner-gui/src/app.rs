@@ -1736,9 +1736,14 @@ impl Janner {
     /// From the strip: the task being worked on, selected in a view that
     /// lists it, its details beside.
     pub fn go_to_running(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.planner.running().and_then(|s| s.task_id) else {
-            return;
-        };
+        if let Some(id) = self.planner.running().and_then(|s| s.task_id) {
+            self.go_to_task(id, window, cx);
+        }
+    }
+
+    /// A task's name, clicked (the strip's, a subtask's, a parent's):
+    /// selects it in the list, in this view if it's there (`Cursor::go_to`).
+    pub fn go_to_task(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         if self.cursor.go_to(&self.planner, id) {
             self.pane = Pane::List;
             self.detail_item = 0;

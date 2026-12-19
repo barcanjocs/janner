@@ -261,7 +261,7 @@ impl App {
         }
     }
 
-    /// What runs, as `● 0:42:07  write the release notes · janner ·
+    /// What runs, as `● 00:42:07  write the release notes · janner ·
     /// programming`; just after work ends, the focus question with a bar
     /// that drains; with nothing running, how to start.
     pub(super) fn strip_line(&self) -> Line<'_> {

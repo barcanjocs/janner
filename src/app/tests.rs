@@ -752,7 +752,7 @@ fn w_works_switches_and_stops() {
     t.select("write").keys("w");
     assert_eq!(t.status(), "Working on write notes. u undoes.");
     let strip = t.app.strip_line().to_string();
-    assert!(strip.contains("● 0:00:0"), "{strip}");
+    assert!(strip.contains("● 00:00:0"), "{strip}");
     assert!(strip.contains("write notes"), "{strip}");
     // w on another task switches; the one ended gets the focus question.
     t.select("review").keys("w");
