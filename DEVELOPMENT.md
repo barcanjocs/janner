@@ -120,7 +120,12 @@ truth for state — this file plus `git log` is all that is needed to resume.
   (`Cursor::go_to`: the view, else Today, its project, Projects). In
   the calendars, a selected day's details list its tasks under its
   schedule, booked or only due (both front ends). The sidebar takes its pane's
-  width explicitly (GPUI Kit's `Sidebar` is 255px unless told). Not yet
+  width explicitly (GPUI Kit's `Sidebar` is 255px unless told). The
+  icon (`janner-gui/icon/`, 2026-12-19): a J on Arcanjo's cream, a green
+  block and an ink one by it; `make-icon.sh` draws `icon.png` (AppKit,
+  `make-icon.swift`) and `Janner.icns` for a bundle, none yet. The app
+  sets the PNG as its Dock icon at start (`dock_icon`), as `cargo run`
+  has no bundle to carry it. Not yet
   looked at: the dark theme, Linux.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.

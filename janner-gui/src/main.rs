@@ -61,6 +61,8 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             app::init(cx);
+            #[cfg(target_os = "macos")]
+            dock_icon();
             // Janner draws its own title bar (the strip, in render.rs).
             let base = TitleBar::window_options();
             let options = WindowOptions {
@@ -85,4 +87,22 @@ fn main() {
             })
             .detach_and_log_err(cx);
         });
+}
+
+/// Janner's icon in the Dock (icon/icon.png; icon/make-icon.sh draws it).
+#[cfg(target_os = "macos")]
+fn dock_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    const ICON: &[u8] = include_bytes!("../icon/icon.png");
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(ICON);
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+        let app = NSApplication::sharedApplication(main_thread);
+        unsafe { app.setApplicationIconImage(Some(&image)) };
+    }
 }
