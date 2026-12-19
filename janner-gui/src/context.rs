@@ -5,6 +5,8 @@
 //! drift apart.
 
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use janner_core::task::{Status, Task};
 use janner_core::views::View;
@@ -42,18 +44,47 @@ pub fn build(
     entries.iter().fold(menu, |menu, entry| match entry {
         Entry::Separator => menu.separator(),
         Entry::Run(label, key, danger) => {
-            let (this, key) = (this.clone(), *key);
-            let item = PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+            let (this, key, danger) = (this.clone(), *key, *danger);
+            let label = label.clone();
+            // The label, and the key that does the same, dimmed on the
+            // right.
+            let item = PopupMenuItem::element(move |_, cx| {
+                let theme = cx.theme();
+                div()
+                    .w_full()
+                    .h_flex()
+                    .justify_between()
+                    .gap_6()
+                    .child(
+                        div()
+                            .when(danger, |label| label.text_color(theme.danger))
+                            .child(label.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(key_name(key)),
+                    )
+            })
+            .on_click(move |_, window, cx| {
                 let _ = this.update(cx, |janner, cx| {
                     janner.run_from_menu(place, key, window, cx)
                 });
             });
-            menu.item(match danger {
-                true => item.danger(),
-                false => item,
-            })
+            menu.item(item)
         }
     })
+}
+
+/// How a key reads beside its menu item: `x`, `J`, `Enter`.
+fn key_name(key: Key) -> String {
+    match key {
+        Key::Char(c) => c.to_string(),
+        Key::Enter => "Enter".to_string(),
+        Key::Esc => "Esc".to_string(),
+        other => format!("{other:?}"),
+    }
 }
 
 impl Janner {
