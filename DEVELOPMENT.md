@@ -68,6 +68,25 @@ truth for state — this file plus `git log` is all that is needed to resume.
   selection, the input box, overlays, the mouse. Nothing in core may
   depend on ratatui or crossterm (its Cargo.toml has neither). A GUI
   (GPUI was asked about) would be another crate on core.
+- A desktop app, `janner-gui` (asked for 2026-12-19, a prototype, not
+  released): GPUI with GPUI Kit's components (`gpui-kit = "1"`,
+  longbridge/gpui-kit, once gpui-component), on janner-core, so it only
+  draws the planner and calls core's actions. Sidebar, the view's list,
+  the selected task's details; quick add, done, work and stop, notes
+  (Cmd+Enter), undo (Cmd+Z), the CLI's writes picked up every 250 ms.
+  It takes `janner.lock` too: one Janner at a time. GPUI needs Rust
+  1.100 (the maintainer updated stable); its shaders compile at
+  runtime, so Xcode's Command Line Tools are enough. `cargo run -p
+  janner-gui`. To see it without a screen of your own, the driver
+  (feature `driver`) clicks, types and takes screenshots; with HOME set
+  elsewhere for demo data, run the built binary, not cargo (rustup
+  lives in HOME):
+  `cargo build -p janner-gui --features driver`, then
+  `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1300x800
+  target/debug/janner-gui < script`, a script of lines like `click
+  label:Today`, `type ...`, `key enter`, `screenshot /tmp/a.png`,
+  `quit` (gpui-kit.com/docs/driver.md). Next for it: editing fields,
+  the calendars as calendars, booking, the palette.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for

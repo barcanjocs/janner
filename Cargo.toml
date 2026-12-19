@@ -6,7 +6,7 @@ edition = "2024"
 # The TUI (this crate, src/) on janner-core (janner-core/src/), which has
 # everything that doesn't draw or read keys.
 [workspace]
-members = ["janner-core"]
+members = ["janner-core", "janner-gui"]
 
 # One version for both; the release workflow checks the tag against it.
 [workspace.package]

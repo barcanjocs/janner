@@ -45,7 +45,9 @@ jobs:
           targets: ${{ matrix.target }}
       # Tests only: fmt and clippy belong to ./check before tagging, and a
       # new stable lint shouldn't block a release.
-      - run: cargo test --workspace --locked
+      # The TUI and core: the GUI isn't released yet, and GPUI would
+      # need Linux's window system libraries here.
+      - run: cargo test -p janner -p janner-core --locked
         if: matrix.target != 'x86_64-apple-darwin' # can't run on this runner
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package

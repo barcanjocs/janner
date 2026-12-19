@@ -1,0 +1,17 @@
+[package]
+name = "janner-gui"
+version.workspace = true
+edition = "2024"
+# GPUI uses str::trim_prefix and mem::DropGuard, stable from here.
+rust-version = "1.100"
+description = "Janner as a desktop app: GPUI, with GPUI Kit's components, on janner-core"
+publish = false
+
+[dependencies]
+chrono = "0.4.45"
+gpui-kit = "1"
+janner-core = { path = "../janner-core" }
+
+[features]
+# Drive the app from a script, for screenshots: see DEVELOPMENT.md.
+driver = ["gpui-kit/driver"]
