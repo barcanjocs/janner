@@ -429,8 +429,8 @@ impl<'a> Views<'a> {
     /// The sidebar: the fixed views, then the projects (archived ones
     /// with `.`).
     pub fn build_sidebar(&self) -> Vec<Entry> {
-        // Projects in no area under Projects; then each area, its
-        // projects under it.
+        // Under Projects: each area, its projects under it; then the
+        // projects in none.
         let shown = |p: &&crate::task::Project| self.show_closed || p.archived_at.is_none();
         let loose = self
             .planner
@@ -451,8 +451,8 @@ impl<'a> Views<'a> {
         });
         View::SIDEBAR
             .into_iter()
-            .chain(loose)
             .chain(areas)
+            .chain(loose)
             .map(|view| Entry {
                 view,
                 open: self.open_count(view),

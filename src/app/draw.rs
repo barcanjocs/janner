@@ -405,13 +405,8 @@ impl App {
         // A gap after the Inbox and before Projects.
         let mut entries = Vec::new();
         for (index, entry) in self.cursor.sidebar.iter().enumerate() {
-            // Gaps after the Dailies, the Inbox and Month, and before each
-            // area.
-            if matches!(
-                entry.view,
-                View::Overview | View::Today | View::Projects | View::Area(_)
-            ) && index > 0
-            {
+            // Gaps after the Dailies, the Inbox and Month.
+            if matches!(entry.view, View::Overview | View::Today | View::Projects) && index > 0 {
                 lines.push(Line::default());
                 entries.push(None);
             }
@@ -420,8 +415,19 @@ impl App {
             // name in the accent, whichever pane is focused; filled too
             // when the sidebar is.
             let current = entry.view == self.cursor.view;
+            // Under Projects: areas, their projects a step further in, then
+            // the projects in none.
+            let in_area = match entry.view {
+                View::Project(id) => self
+                    .planner
+                    .project(id)
+                    .is_some_and(|p| p.area_id.is_some()),
+                _ => false,
+            };
             let (indent, style) = match entry.view {
+                View::Project(Some(_)) if in_area => ("    ", Style::new()),
                 View::Project(Some(_)) => ("  ", Style::new()),
+                View::Area(_) => ("  ", theme::HEADING),
                 _ => ("", theme::HEADING),
             };
             // The area in focus says so.
@@ -470,12 +476,7 @@ impl App {
         let index = self.sidebar_index();
         let gap = self.cursor.sidebar[1..=index.max(1).min(self.cursor.sidebar.len() - 1)]
             .iter()
-            .filter(|e| {
-                matches!(
-                    e.view,
-                    View::Overview | View::Today | View::Projects | View::Area(_)
-                )
-            })
+            .filter(|e| matches!(e.view, View::Overview | View::Today | View::Projects))
             .count();
         let height = usize::from(inner.height).max(1);
         let first = (self.sidebar_index() + gap).saturating_sub(height - 1);

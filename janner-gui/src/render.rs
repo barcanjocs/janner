@@ -238,10 +238,12 @@ impl Janner {
                 _ => false,
             };
             let mut name = match view {
-                // Under its own name, as its group's label.
-                View::Area(_) => "Everything".to_string(),
+                // Under Projects, it's every project's.
+                View::Projects => "All projects".to_string(),
                 _ => this.planner.view_name(view).to_string(),
             };
+            // The area in focus says so beside its count.
+            let focused = matches!(view, View::Area(id) if this.cursor.focus == Some(id));
             if archived {
                 name.push_str("  (archived)");
             }
@@ -249,9 +251,15 @@ impl Janner {
                 .id(SharedString::from(id))
                 .active(view == this.cursor.view)
                 .suffix(move |_, cx| {
+                    let theme = cx.theme();
                     div()
+                        .h_flex()
+                        .gap_1()
                         .text_xs()
-                        .text_color(cx.theme().muted_foreground)
+                        .text_color(theme.muted_foreground)
+                        .when(focused, |row| {
+                            row.child(div().text_color(theme.primary).child("◉ focus"))
+                        })
                         .child(count.clone())
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -283,37 +291,52 @@ impl Janner {
             .collect::<Vec<_>>();
         let fixed = entries
             .iter()
-            .filter(|e| View::FIXED.contains(&e.view) && e.view != View::Dailies)
+            .filter(|e| View::FIXED.contains(&e.view))
+            .filter(|e| !matches!(e.view, View::Dailies | View::Projects))
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
-        // Projects in no area; then each area's group: the area, then its
-        // projects (the sidebar's order).
-        let rest = entries
+        // Under Projects: all of them, then each area with its projects
+        // folding under it, then the projects in none (the sidebar's
+        // order, so j k go as they look).
+        let all = entries
             .iter()
-            .filter(|e| !View::FIXED.contains(&e.view))
-            .copied()
-            .collect::<Vec<_>>();
-        let loose_end = rest
-            .iter()
-            .position(|e| matches!(e.view, View::Area(_)))
-            .unwrap_or(rest.len());
-        let projects = rest[..loose_end]
-            .iter()
+            .filter(|e| e.view == View::Projects)
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
-        let mut areas: Vec<(String, Option<i64>, Vec<SidebarMenuItem>)> = Vec::new();
-        for entry in &rest[loose_end..] {
-            if let View::Area(id) = entry.view {
-                let mut label = self.planner.view_name(entry.view).to_string();
-                if self.cursor.focus == Some(id) {
-                    label.push_str("  ◉ focus");
-                }
-                areas.push((label, Some(id), Vec::new()));
+        let mut nested: Vec<SidebarMenuItem> = Vec::new();
+        let mut area: Option<(janner_core::views::Entry, Vec<SidebarMenuItem>)> = None;
+        let close = |area: Option<(janner_core::views::Entry, Vec<SidebarMenuItem>)>,
+                     nested: &mut Vec<SidebarMenuItem>,
+                     this: &Self,
+                     cx: &mut Context<Self>| {
+            if let Some((entry, projects)) = area {
+                nested.push(item(this, entry, cx).default_open(true).children(projects));
             }
-            if let Some((_, _, items)) = areas.last_mut() {
-                items.push(item(self, *entry, cx));
+        };
+        for entry in entries.iter().filter(|e| !View::FIXED.contains(&e.view)) {
+            match entry.view {
+                View::Area(_) => {
+                    close(area.take(), &mut nested, self, cx);
+                    area = Some((*entry, Vec::new()));
+                }
+                View::Project(id)
+                    if self
+                        .planner
+                        .project(id)
+                        .is_some_and(|p| p.area_id.is_some()) =>
+                {
+                    let child = item(self, *entry, cx);
+                    if let Some((_, projects)) = area.as_mut() {
+                        projects.push(child);
+                    }
+                }
+                _ => {
+                    close(area.take(), &mut nested, self, cx);
+                    nested.push(item(self, *entry, cx));
+                }
             }
         }
+        close(area.take(), &mut nested, self, cx);
         // A group's `+`: a new project there (in that area).
         let janner = cx.weak_entity();
         let plus = move |area: Option<i64>| {
@@ -361,13 +384,8 @@ impl Janner {
                     .child(
                         SidebarGroup::new("Projects")
                             .suffix(plus(None))
-                            .child(SidebarMenu::new().children(projects)),
+                            .child(SidebarMenu::new().children(all).children(nested)),
                     )
-                    .children(areas.into_iter().map(|(label, area, items)| {
-                        SidebarGroup::new(label)
-                            .suffix(plus(area))
-                            .child(SidebarMenu::new().children(items))
-                    }))
                     .footer(div().px_2().pb_2().child(new_area)),
             )
     }
@@ -1385,7 +1403,7 @@ fn view_icon(view: View) -> Option<IconName> {
         View::Tomorrow | View::Week | View::Month => IconName::Calendar,
         View::Projects => IconName::FolderOpen,
         View::Dailies => IconName::Star,
-        View::Area(_) => IconName::LayoutDashboard,
+        View::Area(_) => IconName::Folder,
         View::Project(Some(_)) => return None,
     })
 }

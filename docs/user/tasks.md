@@ -171,9 +171,10 @@ Health. Add one with `/new-area` (or **New area** at the foot of the desktop app
 `janner @programming a:Work`); the area is made if there's none by that
 name, and deleting the `a:` word takes the project out again.
 
-- In the sidebar, projects in no area stay under Projects; each area
-  follows with its own projects under it. Its entry (**Everything** in
-  the desktop app) lists all its projects' tasks, by project.
+- In the sidebar, under Projects: each area, with its projects nested
+  under it (in the desktop app, a folder whose arrow folds it), then the
+  projects in no area. An area's entry lists all its projects' tasks, by
+  project; the one in focus says `◉`.
 - On an area in the sidebar, `e` renames it, `J` `K` move it up and down,
   and `d` deletes it: its projects stay, in no area. `u` undoes.
 - **Focus:** `F` narrows the Overview, Today, Tomorrow, Week and Month to

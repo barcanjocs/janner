@@ -1285,7 +1285,7 @@ mod tests {
             .skip(View::SIDEBAR.len())
             .map(|e| tmp.planner.view_name(e.view).to_string())
             .collect::<Vec<_>>();
-        assert_eq!(tail, ["home", "Work", "janner"]);
+        assert_eq!(tail, ["Work", "janner", "home"]);
         assert_eq!(
             views.build_rows(View::Area(work)),
             [
