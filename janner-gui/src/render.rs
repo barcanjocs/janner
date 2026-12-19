@@ -757,9 +757,11 @@ impl Janner {
                 })
                 .child(task.status.label()),
         );
+        // The buttons wrap onto a second line when the pane is narrow.
         col = col.child(
             div()
                 .h_flex()
+                .flex_wrap()
                 .gap_2()
                 .py_2()
                 .child(
