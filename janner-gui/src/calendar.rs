@@ -152,13 +152,16 @@ impl Janner {
                     .border_t_1()
                     .border_color(theme.border.opacity(0.5))
                     .when_some(span, |cell, w| {
-                        let bg = match w.kind {
-                            WorkKind::Planned => style::booked(cx),
-                            WorkKind::Unplanned => style::unplanned(cx),
-                            WorkKind::Away => theme.muted,
-                            WorkKind::Interruption => theme.danger.opacity(0.6),
+                        // Each block's text in the colour made to sit on it.
+                        let (bg, ink) = match w.kind {
+                            WorkKind::Planned => (style::booked(cx), theme.primary_foreground),
+                            WorkKind::Unplanned => (style::unplanned(cx), theme.warning_foreground),
+                            WorkKind::Away => (theme.muted, theme.foreground),
+                            WorkKind::Interruption => {
+                                (theme.danger.opacity(0.6), theme.danger_foreground)
+                            }
                         };
-                        cell.bg(bg)
+                        cell.bg(bg).text_color(ink)
                     })
                     .when_some(starting, |cell, w| cell.child(w.name.clone()))
             });

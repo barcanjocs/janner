@@ -98,7 +98,17 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `quit` (gpui-kit.com/docs/driver.md). The hint bar at the foot shows
   only with hints on (`H`). A task's status is a box with
   the TUI's marks drawn (`status_mark`): empty, a dot in progress, a
-  tick done, a dash dropped; a click toggles done. While working on a task the title
+  tick done, a dash dropped; a click toggles done. Themes (`themes.rs`, asked for
+  2026-12-19): GPUI Kit theme files, each a family of a light and a dark
+  theme; GPUI Kit's Default, Janner's Arcanjo (`janner-gui/themes/`,
+  built in: the maintainer's brunoarcanjo.com, from `~/dev/personal_blog`
+  — Duckquill's variables and `sass/custom.scss`: cream `#fcf5e4` and
+  green `#26a269` light, `#202020` and `#8ff0a4` dark, Libron), and any
+  in the data dir's `themes/`. `theme` and `appearance`
+  (system, light, dark) are in `settings.conf` (core keeps them, so the
+  TUI writes them back as they were); the palette's own `theme` and
+  `appearance` set them. A theme's font the machine lacks gives way to
+  the system's. While working on a task the title
   bar takes the theme's primary (`strip_colors`); detours and the focus
   question keep it white. The question is quiet, the task's name bold.
   The strip is the window's title

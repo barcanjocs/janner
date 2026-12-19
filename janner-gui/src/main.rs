@@ -13,6 +13,7 @@ mod calendar;
 mod overlays;
 mod render;
 mod style;
+mod themes;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
@@ -46,6 +47,7 @@ fn main() {
         }
     };
     let settings_path = dir.join(files::SETTINGS);
+    let themes_dir = dir.join("themes");
     let settings = match Settings::load(&settings_path) {
         Ok(settings) => settings,
         Err(e) => {
@@ -70,7 +72,16 @@ fn main() {
                 ..base
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| app::Janner::new(planner, settings, Some(settings_path), window, cx))
+                cx.new(|cx| {
+                    app::Janner::new(
+                        planner,
+                        settings,
+                        Some(settings_path),
+                        themes_dir,
+                        window,
+                        cx,
+                    )
+                })
             })
             .detach_and_log_err(cx);
         });

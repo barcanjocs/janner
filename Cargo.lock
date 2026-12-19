@@ -4170,6 +4170,7 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "janner-core",
+ "serde_json",
 ]
 
 [[package]]

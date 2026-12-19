@@ -257,7 +257,7 @@ impl App {
 
     /// Moves `divider`'s pane to `percent` of the width, and keeps it.
     fn set_width(&mut self, divider: Divider, percent: i32) {
-        let before = self.settings;
+        let before = self.settings.clone();
         self.settings.set_width(divider, percent);
         if self.settings != before
             && let Some(path) = &self.settings_path

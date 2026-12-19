@@ -10,13 +10,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use janner_core::booking::clock;
-use janner_core::commands::{COMMANDS, Group, HELP_LEFT, HELP_RIGHT, palette_matches};
+use janner_core::commands::{Group, HELP_LEFT, HELP_RIGHT};
 use janner_core::days::day_heading;
 use janner_core::describe::plural;
 use janner_core::quick_add;
 use janner_core::session::fmt_clock;
 
-use crate::app::{Editor, Janner, Overlay};
+use crate::app::{Editor, Janner, Overlay, PALETTE_TOTAL, Run, palette_entries};
 use crate::calendar::Use;
 
 impl Janner {
@@ -128,15 +128,26 @@ impl Janner {
                     );
                 self.panel(860., content, cx)
             }
+            Overlay::Themes { input, selection } => {
+                let names = self
+                    .theme_choices(&input.read(cx).value())
+                    .into_iter()
+                    .map(|name| match name.as_ref() == self.settings.theme {
+                        true => format!("{name}  (in use)"),
+                        false => name.to_string(),
+                    })
+                    .collect();
+                self.picker("Theme", input, *selection, names, cx)
+            }
             Overlay::Palette { input, selection } => {
                 let query = input.read(cx).value().to_string();
-                let matches = palette_matches(&query);
+                let matches = palette_entries(&query);
                 let count = match matches.len() {
-                    n if n == COMMANDS.len() => plural(n, "command"),
-                    n => format!("{n} of {}", plural(COMMANDS.len(), "command")),
+                    n if n == PALETTE_TOTAL => plural(n, "command"),
+                    n => format!("{n} of {}", plural(PALETTE_TOTAL, "command")),
                 };
                 let rows = matches.iter().enumerate().map(|(i, command)| {
-                    let key = command.key;
+                    let run = command.run;
                     div()
                         .id(ElementId::named_usize("command", i))
                         .h_flex()
@@ -149,7 +160,7 @@ impl Janner {
                         .hover(|row| row.bg(theme.list_hover))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.close_overlay(window, cx);
-                            this.list_key(crate::app::Key::Char(key), window, cx);
+                            this.run(run, window, cx);
                         }))
                         .child(
                             div()
@@ -164,14 +175,23 @@ impl Janner {
                                 .text_color(theme.muted_foreground)
                                 .child(command.description),
                         )
-                        .child(
-                            div()
-                                .px_1p5()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .child(key.to_string()),
+                        // The key it stands for; the window's own have none.
+                        .when_some(
+                            match run {
+                                Run::Key(key) => Some(key),
+                                _ => None,
+                            },
+                            |row, key| {
+                                row.child(
+                                    div()
+                                        .px_1p5()
+                                        .rounded_sm()
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .child(key.to_string()),
+                                )
+                            },
                         )
                 });
                 let content = div()
@@ -317,7 +337,8 @@ impl Janner {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     match &mut this.overlay {
                         Some(Overlay::Projects { selection, .. })
-                        | Some(Overlay::Slot { selection, .. }) => *selection = i,
+                        | Some(Overlay::Slot { selection, .. })
+                        | Some(Overlay::Themes { selection, .. }) => *selection = i,
                         _ => {}
                     }
                     this.pick(window, cx);

@@ -1072,6 +1072,9 @@ impl Janner {
             (None, Some(Overlay::Projects { .. })) => {
                 "↑↓ pick · Enter moves it · type a new name for a new project · Esc closes"
             }
+            (None, Some(Overlay::Themes { .. })) => {
+                "↑↓ pick · type to find one · Enter shows it · Esc closes"
+            }
             (None, Some(Overlay::Palette { .. })) => {
                 "↑↓ pick · Tab completes · Enter runs · Esc closes"
             }

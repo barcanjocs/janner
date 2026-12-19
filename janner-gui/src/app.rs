@@ -16,14 +16,16 @@ use gpui_kit::*;
 use janner_core::actions::Done;
 use janner_core::booking::{DAY_MINUTES, typed_time};
 use janner_core::choices::{ProjectChoice, SlotChoice};
-use janner_core::commands::palette_matches;
+use janner_core::commands::{COMMANDS, palette_matches};
 use janner_core::cursor::Cursor;
 use janner_core::db::{DbError, SHIFT_MINUTES};
 use janner_core::details::{Field, Item};
 use janner_core::planner::Planner;
 use janner_core::quick_add;
 use janner_core::session::Detour;
-use janner_core::settings::{Divider, Settings};
+use janner_core::settings::{Appearance, Divider, Settings};
+
+use crate::themes::Family;
 use janner_core::task::{BOOKING_STEP, Status, Task};
 use janner_core::views::{Heading, Row, View, Views};
 
@@ -41,6 +43,70 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-q", Quit, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
+}
+
+/// What a palette entry does: a key's work (the TUI's commands), or one of
+/// the window's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    Key(char),
+    /// Pick a theme.
+    Theme,
+    /// Light, dark, or as the system is, round.
+    Appearance,
+}
+
+pub struct PaletteEntry {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub run: Run,
+}
+
+/// The window's own commands, after the TUI's.
+const WINDOW_COMMANDS: [(&str, &str, Run); 2] = [
+    ("theme", "pick a theme", Run::Theme),
+    (
+        "appearance",
+        "light, dark, or as the system is",
+        Run::Appearance,
+    ),
+];
+
+/// How many commands the palette has in all.
+pub const PALETTE_TOTAL: usize = COMMANDS.len() + WINDOW_COMMANDS.len();
+
+/// Whether `query`'s letters are in `name`, in order (any case).
+pub fn subsequence(name: &str, query: &str) -> bool {
+    let mut chars = name.chars().flat_map(char::to_lowercase);
+    query
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| !c.is_whitespace())
+        .all(|q| chars.any(|c| c == q))
+}
+
+/// The palette's entries for `query`: the TUI's commands that match, best
+/// first, then the window's own.
+pub fn palette_entries(query: &str) -> Vec<PaletteEntry> {
+    let mut entries = palette_matches(query)
+        .into_iter()
+        .map(|c| PaletteEntry {
+            name: c.name,
+            description: c.description,
+            run: Run::Key(c.key),
+        })
+        .collect::<Vec<_>>();
+    entries.extend(
+        WINDOW_COMMANDS
+            .iter()
+            .filter(|(name, ..)| subsequence(name, query.trim()))
+            .map(|&(name, description, run)| PaletteEntry {
+                name,
+                description,
+                run,
+            }),
+    );
+    entries
 }
 
 /// How long the focus rating waits after work ends: short on purpose, so
@@ -182,6 +248,11 @@ pub enum Overlay {
         selection: usize,
     },
     Book(Booker),
+    /// The theme picker.
+    Themes {
+        input: Entity<InputState>,
+        selection: usize,
+    },
     /// What goes in a slot dragged out on a timeline.
     Slot {
         day: NaiveDate,
@@ -282,9 +353,13 @@ pub struct Janner {
     /// A pane border being dragged.
     pub dragging: Option<Divider>,
     pub focus: FocusHandle,
+    /// The themes there are (`themes.rs`).
+    pub families: Vec<Family>,
     pub list_scroll: ScrollHandle,
     pub details_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+    /// Follows the system between light and dark, when the settings say.
+    _appearance: Subscription,
     _tick: gpui_kit::Task<()>,
 }
 
@@ -293,9 +368,19 @@ impl Janner {
         planner: Planner,
         settings: Settings,
         settings_path: Option<PathBuf>,
+        themes_dir: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let (families, errors) = crate::themes::families(&themes_dir, cx);
+        for error in errors {
+            eprintln!("janner: theme: {error}");
+        }
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            if this.settings.appearance == Appearance::System {
+                this.apply_theme(window, cx);
+            }
+        });
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -308,7 +393,7 @@ impl Janner {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let cursor = Cursor::new(&planner);
-        Self {
+        let janner = Self {
             planner,
             cursor,
             settings,
@@ -322,11 +407,15 @@ impl Janner {
             drag: None,
             dragging: None,
             focus,
+            families,
             list_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
             _subscriptions: Vec::new(),
+            _appearance: appearance,
             _tick: tick,
-        }
+        };
+        janner.apply_theme(window, cx);
+        janner
     }
 
     /// What the CLI wrote; the clock and the rating's bar move on.
@@ -524,7 +613,7 @@ impl Janner {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = self.settings;
+        let before = self.settings.clone();
         self.settings.set_width(divider, percent);
         if self.settings != before {
             self.save_settings(window, cx);
@@ -889,7 +978,8 @@ impl Janner {
         match &mut self.overlay {
             Some(Overlay::Palette { selection, .. })
             | Some(Overlay::Projects { selection, .. })
-            | Some(Overlay::Slot { selection, .. }) => *selection = 0,
+            | Some(Overlay::Slot { selection, .. })
+            | Some(Overlay::Themes { selection, .. }) => *selection = 0,
             _ => {}
         }
     }
@@ -953,7 +1043,10 @@ impl Janner {
     /// How many choices the open picker has.
     pub fn choice_count(&self, cx: &App) -> usize {
         match &self.overlay {
-            Some(Overlay::Palette { input, .. }) => palette_matches(&input.read(cx).value()).len(),
+            Some(Overlay::Palette { input, .. }) => palette_entries(&input.read(cx).value()).len(),
+            Some(Overlay::Themes { input, .. }) => {
+                self.theme_choices(&input.read(cx).value()).len()
+            }
             Some(Overlay::Projects { input, .. }) => {
                 self.planner.project_choices(&input.read(cx).value()).len()
             }
@@ -972,7 +1065,8 @@ impl Janner {
         match &mut self.overlay {
             Some(Overlay::Palette { selection, .. })
             | Some(Overlay::Projects { selection, .. })
-            | Some(Overlay::Slot { selection, .. }) => {
+            | Some(Overlay::Slot { selection, .. })
+            | Some(Overlay::Themes { selection, .. }) => {
                 *selection = selection.saturating_add_signed(delta).min(last);
             }
             _ => {}
@@ -987,11 +1081,11 @@ impl Janner {
         match overlay {
             Overlay::Palette { input, selection } => {
                 let query = input.read(cx).value().to_string();
-                let Some(command) = palette_matches(&query).get(*selection).copied() else {
+                let Some(run) = palette_entries(&query).get(*selection).map(|e| e.run) else {
                     return;
                 };
                 self.close_overlay(window, cx);
-                self.list_key(Key::Char(command.key), window, cx);
+                self.run(run, window, cx);
             }
             Overlay::Projects {
                 task,
@@ -1033,8 +1127,82 @@ impl Janner {
                 };
                 self.act(result, window, cx);
             }
+            Overlay::Themes { input, selection } => {
+                let choices = self.theme_choices(&input.read(cx).value());
+                let Some(name) = choices.get(*selection).cloned() else {
+                    return;
+                };
+                self.close_overlay(window, cx);
+                self.choose_theme(name, window, cx);
+            }
             Overlay::Book(_) | Overlay::Help => {}
         }
+    }
+
+    // Themes.
+
+    /// A palette entry's work.
+    pub fn run(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
+        match run {
+            Run::Key(key) => self.list_key(Key::Char(key), window, cx),
+            Run::Theme => self.open_themes(window, cx),
+            Run::Appearance => self.cycle_appearance(window, cx),
+        }
+    }
+
+    /// The themes' names for what's typed, the one in use first.
+    pub fn theme_choices(&self, query: &str) -> Vec<SharedString> {
+        let mut names = self
+            .families
+            .iter()
+            .map(|f| f.name.clone())
+            .filter(|name| subsequence(name, query.trim()))
+            .collect::<Vec<_>>();
+        names.sort_by_key(|name| name.as_ref() != self.settings.theme);
+        names
+    }
+
+    fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.picker_input("a theme", window, cx);
+        self.overlay = Some(Overlay::Themes {
+            input,
+            selection: 0,
+        });
+        cx.notify();
+    }
+
+    /// Shows the theme in the settings, light or dark as they say; the
+    /// Default when there's none by its name.
+    pub fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+        let family = self
+            .families
+            .iter()
+            .find(|f| f.name.as_ref() == self.settings.theme)
+            .or(self.families.first());
+        if let Some(family) = family {
+            crate::themes::apply(family, self.settings.appearance, window, cx);
+        }
+    }
+
+    fn choose_theme(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.theme = name.to_string();
+        self.save_settings(window, cx);
+        self.apply_theme(window, cx);
+        self.notice(format!("Theme: {name}."), window, cx);
+        cx.notify();
+    }
+
+    fn cycle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.appearance = self.settings.appearance.next();
+        self.save_settings(window, cx);
+        self.apply_theme(window, cx);
+        let said = match self.settings.appearance {
+            Appearance::System => "Light or dark as the system is.",
+            Appearance::Light => "Light.",
+            Appearance::Dark => "Dark.",
+        };
+        self.notice(said, window, cx);
+        cx.notify();
     }
 
     // Booking.
@@ -1380,7 +1548,12 @@ impl Janner {
                 }
                 return true;
             }
-            Some(Overlay::Palette { .. } | Overlay::Projects { .. } | Overlay::Slot { .. }) => {
+            Some(
+                Overlay::Palette { .. }
+                | Overlay::Projects { .. }
+                | Overlay::Slot { .. }
+                | Overlay::Themes { .. },
+            ) => {
                 match key {
                     Some(Key::Esc) => self.close_overlay(window, cx),
                     Some(Key::Down) => self.move_choice(1, cx),
@@ -1408,8 +1581,8 @@ impl Janner {
             return;
         };
         let query = input.read(cx).value().to_string();
-        if let Some(command) = palette_matches(&query).get(*selection) {
-            let name = command.name.to_string();
+        if let Some(entry) = palette_entries(&query).get(*selection) {
+            let name = entry.name.to_string();
             *selection = 0;
             input.update(cx, |state, cx| {
                 let end = name.len();

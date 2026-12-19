@@ -1,6 +1,7 @@
 //! Settings kept between runs, in `settings.conf` in the data dir (see
-//! files.rs): how wide the sidebar and the details are, and the working
-//! day the calendars show booked time against.
+//! files.rs): how wide the sidebar and the details are, the working day
+//! the calendars show booked time against, and (the GUI's) the theme and
+//! whether it's light or dark. The TUI keeps the last two as they are.
 //!
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
@@ -20,7 +21,47 @@ pub const LIST_MIN: u16 = 30;
 /// The working day's first and last hour (`day_start`, `day_end`).
 pub const DAY_DEFAULT: (u32, u32) = (8, 20);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Light or dark: as the system is, or always one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "system" => Appearance::System,
+            "light" => Appearance::Light,
+            "dark" => Appearance::Dark,
+            _ => return None,
+        })
+    }
+
+    /// The next, round: system, light, dark.
+    pub fn next(self) -> Self {
+        match self {
+            Appearance::System => Appearance::Light,
+            Appearance::Light => Appearance::Dark,
+            Appearance::Dark => Appearance::System,
+        }
+    }
+}
+
+/// The theme a fresh Janner has.
+pub const THEME_DEFAULT: &str = "Default";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub sidebar_percent: u16,
     pub details_percent: u16,
@@ -29,6 +70,9 @@ pub struct Settings {
     pub day_end: u32,
     /// The explanations: key hints, what headings mean (`H`).
     pub hints: bool,
+    /// The GUI's theme, by name, and light or dark.
+    pub theme: String,
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -39,6 +83,8 @@ impl Default for Settings {
             day_start: DAY_DEFAULT.0,
             day_end: DAY_DEFAULT.1,
             hints: true,
+            theme: THEME_DEFAULT.to_string(),
+            appearance: Appearance::System,
         }
     }
 }
@@ -81,6 +127,12 @@ impl Settings {
                     "off" => settings.hints = false,
                     _ => {}
                 },
+                "theme" if !value.is_empty() => settings.theme = value.to_string(),
+                "appearance" => {
+                    if let Some(appearance) = Appearance::parse(value) {
+                        settings.appearance = appearance;
+                    }
+                }
                 "day_start" => {
                     if let Ok(hour) = value.parse::<u32>()
                         && hour < 24
@@ -105,7 +157,7 @@ impl Settings {
         settings
     }
 
-    pub fn to_file_contents(self) -> String {
+    pub fn to_file_contents(&self) -> String {
         format!(
             "# janner settings; written automatically\n\
              # pane widths, in percent of the screen\n\
@@ -115,12 +167,17 @@ impl Settings {
              day_start={}\n\
              day_end={}\n\
              # key hints and what headings mean: on or off (H)\n\
-             hints={}\n",
+             hints={}\n\
+             # the desktop app's theme, and light, dark or as the system is\n\
+             theme={}\n\
+             appearance={}\n",
             self.sidebar_percent,
             self.details_percent,
             self.day_start,
             self.day_end,
             if self.hints { "on" } else { "off" },
+            self.theme,
+            self.appearance.as_str(),
         )
     }
 
@@ -185,6 +242,7 @@ mod tests {
             day_start: 9,
             day_end: 17,
             hints: false,
+            ..Settings::default()
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
         let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";
@@ -224,5 +282,32 @@ mod tests {
         wide.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), wide);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_and_appearance_round_trip() {
+        let fresh = Settings::default();
+        assert_eq!(
+            (fresh.theme.as_str(), fresh.appearance),
+            (THEME_DEFAULT, Appearance::System)
+        );
+        let settings = Settings {
+            theme: "Arcanjo".to_string(),
+            appearance: Appearance::Dark,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&settings.to_file_contents()), settings);
+        // A bad appearance is ignored; an empty theme keeps the default.
+        let read = Settings::parse("theme=\nappearance=sepia\n");
+        assert_eq!(
+            (read.theme.as_str(), read.appearance),
+            (THEME_DEFAULT, Appearance::System)
+        );
+        assert_eq!(Appearance::System.next().next().next(), Appearance::System);
     }
 }
