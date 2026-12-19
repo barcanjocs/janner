@@ -49,16 +49,16 @@ impl View {
         View::Dailies,
     ];
 
-    /// The sidebar's order of them: the Dailies with the days, before
-    /// Projects, whose projects follow it.
+    /// The sidebar's order of them: the Dailies first, the day's check-in;
+    /// Projects last, its projects following it.
     pub const SIDEBAR: [View; 8] = [
+        View::Dailies,
         View::Overview,
         View::INBOX,
         View::Today,
         View::Tomorrow,
         View::Week,
         View::Month,
-        View::Dailies,
         View::Projects,
     ];
 

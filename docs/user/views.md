@@ -2,10 +2,10 @@
 
 Janner is made to fill the screen, in three panes:
 
-- **The sidebar**, on the left: the Overview and the Inbox, then Today,
-  Tomorrow, Week, Month and the Dailies, then Projects with every
-  project under it, each with how many open tasks it has (the Dailies:
-  how many are left to rate today).
+- **The sidebar**, on the left: the Dailies, the day's check-in, first;
+  then the Overview and the Inbox, then Today, Tomorrow, Week and Month,
+  then Projects with every project under it, each with how many open
+  tasks it has (the Dailies: how many are left to rate today).
 - **The list**, in the middle: whatever is selected in the sidebar.
 - **The details**, on the right: everything about the selected task, its
   subtasks and its notes, where its fields are edited one at a time (see

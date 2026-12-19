@@ -537,13 +537,13 @@ fn the_sidebar_picks_what_the_list_shows() {
     assert_eq!(
         names(&t),
         [
+            "Dailies 0",
             "Overview 2",
             "Inbox 2",
             "Today 1",
             "Tomorrow 1",
             "Week 1",
             "Month 1",
-            "Dailies 0",
             "Projects 4",
             "home 1",
             "jiary 1",
@@ -554,8 +554,6 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Sidebar);
     t.keys("jjjj");
-    assert_eq!(t.app.cursor.view, View::Dailies);
-    t.keys("j");
     assert_eq!(t.app.cursor.view, View::Projects);
     t.keys("j");
     assert_eq!(t.rows(), ["  [ ] tidy"]);
@@ -1143,7 +1141,7 @@ fn the_input_box_says_whats_wrong_in_it() {
 fn new_tasks_go_to_the_inbox() {
     let mut t = TestApp::new();
     t.add("an idea").add("tidy p:home");
-    let inbox = t.app.cursor.sidebar[1];
+    let inbox = t.app.cursor.sidebar[2];
     assert_eq!((inbox.view, inbox.open), (View::INBOX, 1));
     t.keys("2");
     assert_eq!(t.rows(), ["  [ ] an idea"]);
@@ -1663,10 +1661,10 @@ fn the_current_view_is_a_band_in_the_sidebar() {
     let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
     terminal.draw(|frame| t.app.draw(frame)).unwrap();
     let buffer = terminal.backend().buffer();
-    // Today's row (the fourth in the sidebar, after the Overview, the
-    // Inbox and a gap), all across: dark grey behind it while the list is
-    // focused.
-    let row = 5;
+    // Today's row (the sixth in the sidebar, after the Dailies, a gap,
+    // the Overview, the Inbox and a gap), all across: dark grey behind it
+    // while the list is focused.
+    let row = 7;
     for x in 2..20 {
         assert_eq!(
             buffer[(x, row)].bg,

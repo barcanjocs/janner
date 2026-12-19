@@ -398,7 +398,8 @@ impl App {
         // A gap after the Inbox and before Projects.
         let mut entries = Vec::new();
         for (index, entry) in self.cursor.sidebar.iter().enumerate() {
-            if matches!(entry.view, View::Today | View::Projects) {
+            // Gaps after the Dailies, the Inbox and Month.
+            if matches!(entry.view, View::Overview | View::Today | View::Projects) && index > 0 {
                 lines.push(Line::default());
                 entries.push(None);
             }
@@ -447,7 +448,10 @@ impl App {
         // Scrolled just enough to keep the selection in view (the gaps
         // count as rows).
         let index = self.sidebar_index();
-        let gap = usize::from(index >= 2) + usize::from(index >= View::FIXED.len() - 1);
+        let gap = self.cursor.sidebar[1..=index.max(1).min(self.cursor.sidebar.len() - 1)]
+            .iter()
+            .filter(|e| matches!(e.view, View::Overview | View::Today | View::Projects))
+            .count();
         let height = usize::from(inner.height).max(1);
         let first = (self.sidebar_index() + gap).saturating_sub(height - 1);
         let mut hits = self.hits.borrow_mut();

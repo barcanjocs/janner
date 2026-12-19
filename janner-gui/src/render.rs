@@ -259,9 +259,14 @@ impl Janner {
             }
             item
         };
+        let dailies = entries
+            .iter()
+            .filter(|e| e.view == View::Dailies)
+            .map(|e| item(self, *e, cx))
+            .collect::<Vec<_>>();
         let fixed = entries
             .iter()
-            .filter(|e| View::FIXED.contains(&e.view))
+            .filter(|e| View::FIXED.contains(&e.view) && e.view != View::Dailies)
             .map(|e| item(self, *e, cx))
             .collect::<Vec<_>>();
         let projects = entries
@@ -281,6 +286,8 @@ impl Janner {
                     .w(width)
                     .h_full()
                     .header(SidebarHeader::new().child("Janner"))
+                    // The day's check-in, before the planning.
+                    .child(SidebarGroup::new("").child(SidebarMenu::new().children(dailies)))
                     .child(SidebarGroup::new("Plan").child(SidebarMenu::new().children(fixed)))
                     .child(
                         SidebarGroup::new("Projects").child(SidebarMenu::new().children(projects)),
