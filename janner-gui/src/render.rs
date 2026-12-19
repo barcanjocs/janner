@@ -290,10 +290,15 @@ impl Janner {
 
     /// A thin line atop the pane that has the keys.
     fn pane_mark(&self, pane: Pane, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .h(px(2.))
-            .w_full()
-            .when(self.pane == pane, |mark| mark.bg(cx.theme().primary))
+        // A little below the title bar and in from the pane's sides, so
+        // the two don't run together.
+        div().w_full().flex_none().pt(px(4.)).px(px(8.)).child(
+            div()
+                .h(px(2.))
+                .w_full()
+                .rounded_full()
+                .when(self.pane == pane, |mark| mark.bg(cx.theme().primary)),
+        )
     }
 
     /// The list's title: the view, with which week or month for those.
