@@ -5,7 +5,7 @@
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use janner_core::dailies::MOST;
+use janner_core::dailies::{MOST, NOT_DONE};
 use janner_core::describe::DAILY_HISTORY;
 use janner_core::views::{Row, View};
 
@@ -38,7 +38,7 @@ impl Janner {
         }
         let selected = self.cursor.selected_daily();
         match key {
-            Key::Char(c @ '1'..='5') => match selected {
+            Key::Char(c @ '0'..='5') => match selected {
                 Some(id) => self.rate_daily(id, c as u8 - b'0', true, window, cx),
                 None => self.error("Nothing to rate yet: a adds a daily.", window, cx),
             },
@@ -148,7 +148,35 @@ impl Janner {
                     .whitespace_nowrap()
                     .child(daily.name.clone()),
             )
-            .child(div().h_flex().flex_none().gap_1p5().children(dots))
+            // ✕: not done that day; the dots dim behind it.
+            .child({
+                let not_done = rating == Some(NOT_DONE);
+                div()
+                    .id(ElementId::named_usize("not-done", index))
+                    .px_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .cursor_pointer()
+                    .text_color(match not_done {
+                        true => theme.foreground,
+                        false => theme.muted_foreground.opacity(0.5),
+                    })
+                    .hover(|x| x.text_color(theme.foreground))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.click_row(None, index, cx);
+                        this.rate_daily(id, NOT_DONE, false, window, cx);
+                    }))
+                    .child("✕")
+            })
+            .child(
+                div()
+                    .h_flex()
+                    .flex_none()
+                    .gap_1p5()
+                    .when(rating == Some(NOT_DONE), |dots| dots.opacity(0.35))
+                    .children(dots),
+            )
             .child(
                 div()
                     .w(px(16.))
@@ -158,7 +186,7 @@ impl Janner {
                         Some(_) => theme.foreground,
                         None => theme.muted_foreground,
                     })
-                    .child(rating.map_or("–".to_string(), |r| r.to_string())),
+                    .child(janner_core::dailies::number(rating)),
             );
         self.with_menu(
             element,
@@ -204,7 +232,7 @@ impl Janner {
                 .text_color(theme.muted_foreground)
                 .child(div().w(px(56.)).child(on.format("%a %-d").to_string()))
                 .child(div().h_flex().gap_1().children(dots))
-                .child(rating.map_or("–".to_string(), |r| r.to_string()))
+                .child(janner_core::dailies::number(rating))
         });
         let count = said.len();
         let mut said = said.into_iter().enumerate();

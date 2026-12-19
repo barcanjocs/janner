@@ -1273,8 +1273,7 @@ impl App {
                 };
                 let day = self.cursor.daily_day(&self.planner);
                 let rating = self.planner.daily_rating(*id, day);
-                let number = rating.map_or("–".to_string(), |r| r.to_string());
-                let dots = format!("{} {number}", dailies::dots(rating));
+                let dots = format!("{} {}", dailies::dots(rating), dailies::number(rating));
                 let name = truncate(&daily.name, width.saturating_sub(dots.chars().count() + 3));
                 let gap = width.saturating_sub(name.chars().count() + dots.chars().count() + 1);
                 Line::from(vec![
@@ -1873,7 +1872,7 @@ impl App {
                         "h l column · H L move it along · J K up/down · a add · e edit · /board · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.view == View::Dailies => {
-                        "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
+                        "1–5 rate · 0 not done · h l day · t today · a add · e rename · J K move · d remove"
                     }
                     (None, None, Pane::List) if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"

@@ -74,6 +74,7 @@ In the Dailies' list (see [Views](views.md#dailies)):
 | Key | Action |
 |-----|--------|
 | `1` … `5` | Rate the selected daily on the day shown, and move to the next; the same again clears it |
+| `0` | Not done that day (`✕`), apart from not rated; kept out of the average |
 | `h` `l` or `←` `→` | The day before / after (never past today) |
 | `t` | Back to today |
 | `a` | Add a daily |

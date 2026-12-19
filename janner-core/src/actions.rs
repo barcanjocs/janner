@@ -313,8 +313,8 @@ impl Planner {
         Ok(Done::new(change, format!("Moved {name} {way}."), None))
     }
 
-    /// Rates daily `id` on `day`, 1 to 5; the rating it has already
-    /// clears it.
+    /// Rates daily `id` on `day`, 1 to 5, or 0: not done that day. The
+    /// rating it has already clears it.
     pub fn rate_daily(&mut self, id: i64, day: NaiveDate, rating: u8) -> Result<Done, DbError> {
         let Some(daily) = self.daily(id).cloned() else {
             return invalid(format!("There's no daily #{id}."));
@@ -322,6 +322,9 @@ impl Planner {
         let when = fmt_day(day, self.today());
         let (rating, summary) = match self.daily_rating(id, day) == Some(rating) {
             true => (None, format!("{} cleared for {when}.", daily.name)),
+            false if rating == crate::dailies::NOT_DONE => {
+                (Some(rating), format!("{}: not done {when}.", daily.name))
+            }
             false => (
                 Some(rating),
                 format!("{}: {rating} for {when}.", daily.name),
@@ -1135,6 +1138,12 @@ mod tests {
         assert_eq!(tmp.planner.unrated(today), 0);
         let cleared = tmp.act(|p| p.rate_daily(id, today, 4));
         assert_eq!(cleared.summary, "Gym cleared for today.");
+        assert_eq!(tmp.planner.daily_rating(id, today), None);
+        // 0: not done that day; rated, so not left to rate.
+        let skipped = tmp.act(|p| p.rate_daily(id, today, 0));
+        assert_eq!(skipped.summary, "Gym: not done today.");
+        assert_eq!(tmp.planner.unrated(today), 0);
+        tmp.act(|p| p.rate_daily(id, today, 0));
         assert_eq!(tmp.planner.daily_rating(id, today), None);
         let removed = tmp.act(|p| p.remove_daily(id));
         assert_eq!(removed.summary, "Removed Gym from the dailies.");

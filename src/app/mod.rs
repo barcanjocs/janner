@@ -540,7 +540,7 @@ impl App {
         }
         let selected = self.cursor.selected_daily();
         match code {
-            KeyCode::Char(c @ '1'..='5') => {
+            KeyCode::Char(c @ '0'..='5') => {
                 let Some(id) = selected else {
                     self.error("Nothing to rate yet: a adds a daily.");
                     return true;

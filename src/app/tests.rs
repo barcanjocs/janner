@@ -2474,9 +2474,14 @@ fn dailies_are_added_and_rated_one_to_five_a_day() {
     let screen = t.screen_at(140, 30);
     assert!(screen.contains("3 of 5 today"), "{screen}");
     assert!(
-        screen.contains("average 3.0, 1 of 14 days rated"),
+        screen.contains("1 of 14 days, average 3.0 · 13 unrated"),
         "{screen}"
     );
+    // 0: not done today, apart from not rated.
+    t.keys("j0");
+    assert!(t.rows()[1].ends_with("  ✕   ✕"), "{:?}", t.rows());
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("not done today"), "{screen}");
 
     // From the sidebar, 1–5 still pick views.
     t.key(KeyCode::Backspace).keys("1");

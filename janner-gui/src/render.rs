@@ -1342,7 +1342,7 @@ impl Janner {
                         "h l column · H L move it along · J K up/down · drag cards · ? help"
                     }
                     Pane::List if self.cursor.view == View::Dailies => {
-                        "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
+                        "1–5 rate · 0 not done · h l day · t today · a add · e rename · J K move · d remove"
                     }
                     Pane::List if project => {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"

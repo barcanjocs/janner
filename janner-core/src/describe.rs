@@ -550,16 +550,30 @@ impl Planner {
         let mut said = vec![
             Said::new(daily.name.clone(), Tone::Plain),
             match self.daily_rating(id, day) {
+                Some(crate::dailies::NOT_DONE) => {
+                    Said::new(format!("not done {when}"), Tone::Detail)
+                }
                 Some(rating) => Said::new(format!("{rating} of 5 {when}"), Tone::Notice),
-                None => Said::new(format!("not rated {when}: 1–5 rates it"), Tone::Warn),
+                None => Said::new(
+                    format!("not rated {when}: 1–5 rates it, 0 if not done"),
+                    Tone::Warn,
+                ),
             },
             Said::new("", Tone::Plain),
             Said::new(format!("The {DAILY_HISTORY} days to {when}"), Tone::Plain),
         ];
         let (history, average) = self.daily_history(id, day, DAILY_HISTORY);
-        let rated = history.iter().filter(|(_, r)| r.is_some()).count();
+        let done = history
+            .iter()
+            .filter(|(_, r)| r.is_some_and(|r| r != crate::dailies::NOT_DONE))
+            .count();
+        let skipped = history
+            .iter()
+            .filter(|(_, r)| *r == Some(crate::dailies::NOT_DONE))
+            .count();
+        let unrated = history.iter().filter(|(_, r)| r.is_none()).count();
         for (on, rating) in history.into_iter().rev() {
-            let number = rating.map_or("–".to_string(), |r| r.to_string());
+            let number = crate::dailies::number(rating);
             said.push(Said::new(
                 format!(
                     "{:<8}{} {number}",
@@ -570,13 +584,18 @@ impl Planner {
             ));
         }
         said.push(Said::new("", Tone::Plain));
-        said.push(match average {
-            Some(average) => Said::new(
-                format!("average {average:.1}, {rated} of {DAILY_HISTORY} days rated"),
-                Tone::Detail,
-            ),
-            None => Said::new("none rated yet", Tone::Detail),
-        });
+        // `9 of 14 days, average 3.8 · 3 not done · 2 unrated`
+        let mut summary = match average {
+            Some(average) => format!("{done} of {DAILY_HISTORY} days, average {average:.1}"),
+            None => "none rated yet".to_string(),
+        };
+        if skipped > 0 {
+            summary.push_str(&format!(" · {skipped} not done"));
+        }
+        if unrated > 0 && average.is_some() {
+            summary.push_str(&format!(" · {unrated} unrated"));
+        }
+        said.push(Said::new(summary, Tone::Detail));
         said
     }
 }

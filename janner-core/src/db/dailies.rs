@@ -123,8 +123,8 @@ impl Db {
         day: NaiveDate,
         rating: Option<u8>,
     ) -> Result<Change, DbError> {
-        if rating.is_some_and(|r| !(1..=MOST).contains(&r)) {
-            return invalid(format!("A daily is rated 1 to {MOST}."));
+        if rating.is_some_and(|r| r > MOST) {
+            return invalid(format!("A daily is rated 1 to {MOST}, or 0 for not done."));
         }
         let tx = self.conn.transaction()?;
         let mut change = Change::default();

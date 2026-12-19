@@ -3,8 +3,10 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 
-/// The best a daily can be rated; 1 is the least.
+/// The best a daily can be rated; 1 is the least. `NOT_DONE` (0) says it
+/// didn't happen that day (no gym, no study), apart from not rated.
 pub const MOST: u8 = 5;
+pub const NOT_DONE: u8 = 0;
 
 /// One thing rated each day. Removing it archives it: its ratings stay.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,10 +28,22 @@ pub struct Rating {
     pub rating: Option<u8>,
 }
 
-/// `●●●○○`: a rating out of five, as dots.
+/// `●●●○○`: a rating out of five, as dots; `  ✕  ` not done that day.
 pub fn dots(rating: Option<u8>) -> String {
+    if rating == Some(NOT_DONE) {
+        return "  ✕  ".to_string();
+    }
     let n = usize::from(rating.unwrap_or(0).min(MOST));
     "●".repeat(n) + &"○".repeat(usize::from(MOST) - n)
+}
+
+/// A rating as a number beside its dots: `4`, `✕` not done, `–` none.
+pub fn number(rating: Option<u8>) -> String {
+    match rating {
+        Some(NOT_DONE) => "✕".to_string(),
+        Some(r) => r.to_string(),
+        None => "–".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -41,5 +55,7 @@ mod tests {
         assert_eq!(dots(None), "○○○○○");
         assert_eq!(dots(Some(3)), "●●●○○");
         assert_eq!(dots(Some(5)), "●●●●●");
+        assert_eq!(dots(Some(NOT_DONE)), "  ✕  ");
+        assert_eq!(number(Some(NOT_DONE)), "✕");
     }
 }

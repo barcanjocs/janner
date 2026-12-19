@@ -152,6 +152,18 @@ const MIGRATIONS: &[&str] = &[
            OR (before.name COLLATE NOCASE = projects.name COLLATE NOCASE
                AND before.id < projects.id)
     );",
+    // 6: a daily can be marked not done that day (rating 0), apart from
+    // not rated at all. SQLite can't change a check in place: the table
+    // is made again, its ratings copied.
+    "CREATE TABLE daily_ratings_new (
+        daily_id INTEGER NOT NULL REFERENCES dailies(id),
+        day TEXT NOT NULL,
+        rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 5),
+        PRIMARY KEY (daily_id, day)
+    );
+    INSERT INTO daily_ratings_new SELECT daily_id, day, rating FROM daily_ratings;
+    DROP TABLE daily_ratings;
+    ALTER TABLE daily_ratings_new RENAME TO daily_ratings;",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \

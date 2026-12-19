@@ -225,7 +225,12 @@ impl Planner {
             .filter_map(|back| last.checked_sub_days(chrono::Days::new(back)))
             .map(|day| (day, self.daily_rating(id, day)))
             .collect::<Vec<_>>();
-        let rated = history.iter().filter_map(|(_, r)| *r).collect::<Vec<_>>();
+        // Days it happened: not those it was marked not done.
+        let rated = history
+            .iter()
+            .filter_map(|(_, r)| *r)
+            .filter(|&r| r != crate::dailies::NOT_DONE)
+            .collect::<Vec<_>>();
         let average = (!rated.is_empty())
             .then(|| rated.iter().map(|&r| f64::from(r)).sum::<f64>() / rated.len() as f64);
         (history, average)

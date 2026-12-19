@@ -240,6 +240,7 @@ impl Janner {
         let mut entries = (1..=5)
             .map(|n| run(&format!("Rate {n}"), char::from(b'0' + n)))
             .collect::<Vec<_>>();
+        entries.push(run("Not done", '0'));
         entries.extend([
             Entry::Separator,
             run("Rename…", 'e'),

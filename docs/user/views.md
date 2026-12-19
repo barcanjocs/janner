@@ -234,13 +234,18 @@ sleep, productivity. `8` shows today's, a row each, with five dots:
 - `1` to `5` rate the selected one and move on to the next, so a day's
   check-in is a few keys (`4` `3` `5`). The same rating again clears it.
   In the desktop app, clicking a dot rates it too.
+- `0` marks it **not done** that day (`✕`): no gym, no study. That's
+  apart from not rated at all (empty dots), which is what forgetting
+  looks like. Not-done days stay out of the average.
 - `h` `l` (or `←` `→`) go to the day before and after, to fill in a day
   you missed; `t` comes back to today. Never past today.
 - `a` adds a daily, `e` renames it, `J` `K` move it down and up, and `d`
   removes it. A removed daily keeps its ratings; `u` brings it back.
 
 The details show the selected daily's last two weeks, a line a day, and
-their average.
+a summary: how many days it was done and their average, how many it
+wasn't, and how many are still unrated (`9 of 14 days, average 3.8 · 3
+not done · 2 unrated`).
 
 ## Which day a task is on
 

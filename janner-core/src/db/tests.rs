@@ -901,7 +901,10 @@ fn a_daily_is_rated_once_a_day_one_to_five() {
             .find(|r| r.daily_id == gym && r.day == on)
             .and_then(|r| r.rating)
     };
-    assert!(tmp.db.rate_daily(gym, day, Some(0)).is_err());
+    // 0 is not done that day: kept, apart from no rating.
+    tmp.db.rate_daily(gym, day, Some(0)).unwrap();
+    assert_eq!(rating(&tmp, day), Some(0));
+    tmp.db.rate_daily(gym, day, None).unwrap();
     assert!(tmp.db.rate_daily(gym, day, Some(6)).is_err());
     assert!(tmp.db.rate_daily(99, day, Some(3)).is_err());
     let first = tmp.db.rate_daily(gym, day, Some(3)).unwrap();

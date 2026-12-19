@@ -178,7 +178,7 @@ pub const HELP_RIGHT: &[Group] = &[
     (
         "Dailies (8)",
         &[
-            ("1 … 5", "rate the selected; again clears"),
+            ("1 … 5  0", "rate it; 0 not done; again clears"),
             ("←→  h l  t", "day before / after / today"),
             ("a  e  d", "add, rename, remove a daily"),
             ("J  K", "move it down / up"),
