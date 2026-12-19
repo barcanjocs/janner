@@ -814,10 +814,9 @@ impl Janner {
                 Field::Repeat => task.repeat.map(|r| r.to_string()),
                 Field::Activity => task.activity.clone(),
             };
-            // Unfocused, only what's set; focused, every field, to edit.
-            if value.is_none() && !focused {
-                continue;
-            }
+            // Every field, set or not: the TUI shows only what's set until
+            // its pane is focused, but here a click focuses it, and fields
+            // appearing under the pointer would take the click elsewhere.
             let index = item_index(Item::Field(field));
             col = col.child(
                 div()
@@ -830,7 +829,13 @@ impl Janner {
                     .hover(|r| r.bg(theme.list_hover))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.pane = Pane::Details;
-                        this.open_item(index, window, cx);
+                        this.detail_item = index;
+                        // The bookings by mouse: the booking picker, its day
+                        // on a timeline; `e` writes them as text.
+                        match field {
+                            Field::Booked => this.open_booker(window, cx),
+                            _ => this.open_item(index, window, cx),
+                        }
                     }))
                     .child(row(field.name(), value)),
             );

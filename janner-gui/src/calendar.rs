@@ -104,6 +104,8 @@ impl Janner {
                     }),
             );
         }
+        let clash =
+            slot.is_some_and(|(from, to)| timed.iter().any(|&(a, b, ..)| a < to && b > from));
         let mut row = start;
         while row < end {
             let next = row + STEP;
@@ -130,10 +132,12 @@ impl Janner {
                         .text_color(theme.primary_foreground)
                 })
                 .when(drag, |cell| cell.bg(style::unplanned(cx)))
+                // Red only where the slot itself meets a booking: a row is
+                // half an hour and a slot moves by quarters.
                 .when(in_slot, |cell| {
-                    cell.bg(match taken {
-                        Some(_) => theme.danger.opacity(0.6),
-                        None => theme.primary.opacity(0.35),
+                    cell.bg(match clash {
+                        true => theme.danger.opacity(0.6),
+                        false => theme.primary.opacity(0.35),
                     })
                 })
                 .when_some(starts, |cell, &(_, _, _, title)| {

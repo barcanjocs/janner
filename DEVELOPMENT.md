@@ -98,7 +98,10 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `quit` (gpui-kit.com/docs/driver.md). The hint bar at the foot shows
   only with hints on (`H`). A task's status is a box with
   the TUI's marks drawn (`status_mark`): empty, a dot in progress, a
-  tick done, a dash dropped; a click toggles done. Themes (`themes.rs`, asked for
+  tick done, a dash dropped; a click toggles done. The details list every field,
+  set or not (a click focuses the pane, and the TUI's way, more fields
+  once focused, moved them under the pointer and lost the click);
+  clicking `on` opens the booking picker, `e` on it the text. Themes (`themes.rs`, asked for
   2026-12-19): GPUI Kit theme files, each a family of a light and a dark
   theme; GPUI Kit's Default, Janner's Arcanjo (`janner-gui/themes/`,
   built in: the maintainer's brunoarcanjo.com, from `~/dev/personal_blog`
