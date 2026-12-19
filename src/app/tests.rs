@@ -201,11 +201,11 @@ fn a_mistake_keeps_the_line_open() {
 #[test]
 fn editing_opens_the_task_as_a_line() {
     let mut t = TestApp::new();
-    t.add("plan p:home on:2026-11-23 every:week")
-        .select("plan")
-        .keys("e");
+    // A booking ahead: the line leaves out the ones before today.
+    let line = format!("plan p:home on:{} every:week", t.day(3));
+    t.add(&line).select("plan").keys("e");
     let input = t.app.input.as_ref().unwrap();
-    assert_eq!(input.text, "plan p:home on:2026-11-23 every:week");
+    assert_eq!(input.text, line);
     // Clearing a field is deleting its word.
     t.app
         .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
