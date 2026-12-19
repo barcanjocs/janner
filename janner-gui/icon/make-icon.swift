@@ -37,11 +37,13 @@ cg.strokePath()
 // hook's tip, as wide as the hook reaches, so the three square off.
 // (y runs up.) Everything follows from these and is centred in the tile.
 let stroke = 90.0
+// Between the blocks, and between them and the J.
 let gap = 30.0
+let room = 70.0
 let hookRadius = 110.0
 // As wide as the hook reaches: the blocks' left edge is its tip's.
-let block = 2 * hookRadius - gap
-let height = hookRadius + stroke + 2 * gap + 2 * block
+let block = 2 * hookRadius - room
+let height = hookRadius + stroke + room + gap + 2 * block
 let width = 2 * hookRadius + stroke
 let left = (size - width) / 2
 let bottom = (size - height) / 2
@@ -60,9 +62,9 @@ cg.setLineWidth(stroke)
 cg.setLineCap(.round)
 cg.strokePath()
 
-// The blocks: right-aligned a gap off the stem, the green above.
-let blockX = stemX - stroke / 2 - gap - block
-let lowY = hookY + stroke / 2 + gap
+// The blocks: right-aligned their room off the stem, the green above.
+let blockX = stemX - stroke / 2 - room - block
+let lowY = hookY + stroke / 2 + room
 for (y, color) in [(lowY + block + gap, green), (lowY, ink)] {
     let rect = CGRect(x: blockX, y: y, width: block, height: block)
     cg.addPath(CGPath(roundedRect: rect, cornerWidth: 24, cornerHeight: 24, transform: nil))
