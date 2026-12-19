@@ -26,8 +26,8 @@ truth for state — this file plus `git log` is all that is needed to resume.
   sessions live in the db (`janner-core/src/db.rs`, migration step 1) with subtasks,
   repeat rules (`janner-core/src/repeat.rs`) and undo; sessions and detours are
   `janner-core/src/session.rs`; quick add is `janner-core/src/quick_add.rs`. The TUI
-  (`src/app/`) is three panes, foldly's way (see *Views*): `views.rs`
-  decides what the sidebar and each view list, `draw.rs` draws, and the
+  (`src/app/`) is three panes, foldly's way (see *Views*): core's
+  `views.rs` decides what the sidebar and each view list, `draw.rs` draws, and the
   `/` palette and `?` help are copied from Jiary. User docs in
   `docs/user/`.
 - `cargo run -- --demo` (debug builds only, `janner-core/src/demo.rs`) fills an
@@ -51,11 +51,16 @@ truth for state — this file plus `git log` is all that is needed to resume.
   keys (db, tasks, sessions, repeat, quick add, settings, files, lock,
   demo); the `janner` crate at the root is the TUI and the CLI on it.
   One version, `[workspace.package]`. `./check` covers the workspace.
-  Step 2, next: move the planner's state and view logic out of the
-  TUI's `App` into core (the data and `reload`/`catch_up`/undo; what
-  each view lists, `app/views.rs`; a task's fields, `app/details.rs`),
-  so a GUI shares them. Nothing in core may depend on ratatui or
-  crossterm.
+  The front end's state is core's too: `planner::Planner` holds the db,
+  everything loaded from it, `today` and the last change (`record`
+  after a change through `planner.db`, `undo`, `catch_up`), with the
+  lookups (`task`, `running`, `spent`, `missed`, `to_book`, ...);
+  `views` has `View`, `Row`, `Heading` and what each view lists, through
+  `Views::new(&planner, show_closed)`; `details` a task's fields, as
+  text and saved from it. The TUI's `App` keeps only UI state: focus,
+  selection, the input box, overlays, the mouse. Nothing in core may
+  depend on ratatui or crossterm (its Cargo.toml has neither). A GUI
+  (GPUI was asked about) would be another crate on core.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for
@@ -330,7 +335,8 @@ to work on it, as a task may take several sittings before it's done.
   reads Ctrl+H as itself, not Backspace); `Tab` switches, `Enter` opens
   the sidebar's entry, `Backspace` goes back. The focused pane has the
   heavy accent border. The details are focusable too (asked for
-  2026-11-22): `j` `k` pick a field (`app/details.rs`), `e` edits it
+  2026-11-22): `j` `k` pick a field (`janner-core/src/details.rs`, the
+  pane's selection in `app/details.rs`), `e` edits it
   alone on the input line, empty clears it; a field is saved through
   `edit_task` with the rest of the task as it was. They can't be
   focused while hidden (`draw` records whether they were shown).

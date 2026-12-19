@@ -59,15 +59,16 @@ impl App {
     pub(super) fn slot_choices(&self, query: &str) -> Vec<(SlotChoice, String)> {
         let selected = self.selected_task().map(|t| t.id);
         let mut tasks = self
-            .tasks
+            .planner
+            .tasks()
             .iter()
-            .filter(|t| !t.status.is_closed() && self.shown(t))
+            .filter(|t| !t.status.is_closed() && self.views().shown(t))
             .collect::<Vec<_>>();
         tasks.sort_by_key(|t| {
             (
                 Some(t.id) != selected,
-                self.soonest(t).is_none(),
-                self.soonest(t),
+                self.planner.soonest(t).is_none(),
+                self.planner.soonest(t),
                 t.id,
             )
         });
@@ -145,24 +146,27 @@ impl App {
             start: NaiveTime::from_hms_opt((start / 60) as u32, (start % 60) as u32, 0),
             minutes,
         };
-        let result = quick_add::parse(line, self.today)
+        let result = quick_add::parse(line, self.planner.today())
             .map_err(DbError::Invalid)
             .and_then(|mut draft| {
                 draft.bookings.push(slot);
                 let title = draft.title.clone();
-                let (id, change) = self.db.add_task(&draft, None, self.today)?;
+                let (id, change) = self
+                    .planner
+                    .db
+                    .add_task(&draft, None, self.planner.today())?;
                 Ok((id, change, title))
             });
         match result {
             Ok((id, change, title)) => {
                 let notice = format!(
                     "Added {title}, booked {} {}–{}.",
-                    fmt_day(day, self.today),
+                    fmt_day(day, self.planner.today()),
                     clock(start),
                     clock(start + minutes)
                 );
                 self.changed(change, notice);
-                self.select(super::views::Row::Task(id), true);
+                self.select(janner_core::views::Row::Task(id), true);
             }
             Err(e) => self.error(e.to_string()),
         }
@@ -175,7 +179,7 @@ impl App {
         frame.render_widget(Clear, modal);
         let title = format!(
             " {} {}–{} ",
-            fmt_day(picker.day, self.today),
+            fmt_day(picker.day, self.planner.today()),
             clock(picker.start),
             clock(picker.start + picker.minutes)
         );

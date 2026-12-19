@@ -11,10 +11,10 @@ use ratatui::widgets::{Block, BorderType, ListItem, ListState, Paragraph};
 
 use crate::theme;
 
-use super::details::Field;
 use super::modal::{WrappedInput, modal_inner_width, palette_layout, picker_list};
 use super::text::truncate;
 use super::{App, Overlay};
+use janner_core::details::Field;
 
 pub(super) struct ProjectPicker {
     /// The task being moved.
@@ -54,7 +54,8 @@ impl App {
     /// new project by that name when none has it.
     pub(super) fn project_choices(&self, query: &str) -> Vec<(Choice, String)> {
         let all = std::iter::once((Choice::Inbox, "Inbox".to_string())).chain(
-            self.projects
+            self.planner
+                .projects()
                 .iter()
                 .filter(|p| p.archived_at.is_none())
                 .map(|p| (Choice::Project(p.id), p.name.clone())),
@@ -77,7 +78,8 @@ impl App {
             .map(|(_, choice, name)| (choice, name))
             .collect::<Vec<_>>();
         let taken = self
-            .projects
+            .planner
+            .projects()
             .iter()
             .any(|p| p.name.eq_ignore_ascii_case(query))
             || query.eq_ignore_ascii_case("inbox");
@@ -129,13 +131,14 @@ impl App {
     }
 
     fn move_to(&mut self, id: i64, choice: Choice) {
-        let Some(title) = self.task(id).map(|t| t.title.clone()) else {
+        let Some(title) = self.planner.task(id).map(|t| t.title.clone()) else {
             return;
         };
         let (name, notice) = match &choice {
             Choice::Inbox => (String::new(), format!("Moved {title} to the Inbox.")),
             Choice::Project(p) => {
                 let name = self
+                    .planner
                     .project(Some(*p))
                     .map(|p| p.name.clone())
                     .unwrap_or_default();
@@ -147,7 +150,7 @@ impl App {
                 format!("Moved {title} to {name}, a new project."),
             ),
         };
-        match self.save_field(id, Field::Project, &name) {
+        match self.planner.save_field(id, Field::Project, &name) {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
@@ -169,7 +172,10 @@ impl App {
                 .title(Line::from(Span::styled(" Move to ", theme::TITLE))),
             modal,
         );
-        let title = self.task(picker.task).map_or("", |t| t.title.as_str());
+        let title = self
+            .planner
+            .task(picker.task)
+            .map_or("", |t| t.title.as_str());
         let width = usize::from(title_area.width);
         frame.render_widget(
             Paragraph::new(Span::styled(truncate(title, width), theme::DETAIL)),
@@ -177,7 +183,7 @@ impl App {
         );
         frame.render_widget(input.paragraph(), input_area);
         let choices = self.project_choices(&picker.input);
-        let current = self.task(picker.task).and_then(|t| t.project_id);
+        let current = self.planner.task(picker.task).and_then(|t| t.project_id);
         let items = choices
             .iter()
             .map(|(choice, name)| {

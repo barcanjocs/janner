@@ -1,7 +1,7 @@
-//! The views and what each lists, built from `App::projects` and
-//! `App::tasks` after every change (never while drawing): `sidebar` for
-//! the sidebar, `rows` for the list views, `columns` for the calendars
-//! (the week's seven days, the month's weeks of them).
+//! The views and what each lists, from a `Planner`: the sidebar's
+//! entries, the rows of the list views, and the days of the calendars
+//! (the week's seven, the month's weeks of them). A front end builds them
+//! after every change and draws from what it built.
 //!
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
@@ -10,13 +10,12 @@ use std::collections::BTreeSet;
 
 use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta};
 
-use janner_core::task::{Booking, Status, Task};
-
-use super::App;
+use crate::planner::Planner;
+use crate::task::{Status, Task};
 
 /// What the list shows: the sidebar's selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum View {
+pub enum View {
     /// What needs a decision: overdue, missed, short of bookings, in
     /// progress with no day, and the Inbox.
     Overview,
@@ -37,10 +36,10 @@ pub(super) enum View {
 impl View {
     /// The Inbox, the tasks with no project yet; where new tasks go unless
     /// they say.
-    pub(super) const INBOX: View = View::Project(None);
+    pub const INBOX: View = View::Project(None);
 
     /// The sidebar's first entries, always there; `1`–`8` pick them.
-    pub(super) const FIXED: [View; 8] = [
+    pub const FIXED: [View; 8] = [
         View::Overview,
         View::INBOX,
         View::Today,
@@ -52,7 +51,7 @@ impl View {
     ];
 
     /// Ordered by day rather than by project.
-    pub(super) fn by_day(self) -> bool {
+    pub fn by_day(self) -> bool {
         matches!(
             self,
             View::Today | View::Tomorrow | View::Upcoming | View::Week | View::Month
@@ -60,29 +59,29 @@ impl View {
     }
 
     /// A calendar of days, in `columns` rather than `rows`.
-    pub(super) fn is_grid(self) -> bool {
+    pub fn is_grid(self) -> bool {
         matches!(self, View::Week | View::Month)
     }
 }
 
 /// How many Inbox tasks the Overview lists (the Inbox has them all).
-pub(super) const OVERVIEW_INBOX: usize = 5;
+pub const OVERVIEW_INBOX: usize = 5;
 
 /// What the Overview gathers, each group's top-level tasks.
-pub(super) struct Attention<'a> {
-    pub(super) overdue: Vec<&'a Task>,
-    pub(super) missed: Vec<&'a Task>,
-    pub(super) to_book: Vec<&'a Task>,
+pub struct Attention<'a> {
+    pub overdue: Vec<&'a Task>,
+    pub missed: Vec<&'a Task>,
+    pub to_book: Vec<&'a Task>,
     /// In progress, with no day ahead.
-    pub(super) doing: Vec<&'a Task>,
+    pub doing: Vec<&'a Task>,
     /// All the Inbox's open tasks.
-    pub(super) inbox: Vec<&'a Task>,
+    pub inbox: Vec<&'a Task>,
 }
 
 impl Attention<'_> {
     /// `2 overdue · 1 missed · 3 to book · 4 in the Inbox`, the groups
     /// with something in them; `None` when nothing needs a decision.
-    pub(super) fn summary(&self) -> Option<String> {
+    pub fn summary(&self) -> Option<String> {
         self.summary_with([
             "overdue",
             "missed",
@@ -93,7 +92,7 @@ impl Attention<'_> {
     }
 
     /// The same, shorter, for Today's attention line.
-    pub(super) fn short_summary(&self) -> Option<String> {
+    pub fn short_summary(&self) -> Option<String> {
         self.summary_with(["overdue", "missed", "to book", "no day", "in Inbox"])
     }
 
@@ -113,7 +112,7 @@ impl Attention<'_> {
     }
 
     /// The tasks in it, each once (a task can be in two groups).
-    pub(super) fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         let mut ids = [
             &self.overdue,
             &self.missed,
@@ -133,20 +132,20 @@ impl Attention<'_> {
 
 /// A sidebar entry: its view and how many open tasks it lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Entry {
-    pub(super) view: View,
-    pub(super) open: usize,
+pub struct Entry {
+    pub view: View,
+    pub open: usize,
 }
 
 /// A line of a view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Row {
+pub enum Row {
     Heading(Heading),
     Task(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Heading {
+pub enum Heading {
     /// A project, or (`None`) the tasks without one.
     Project(Option<i64>),
     /// Tasks being done that have no day (Today).
@@ -166,7 +165,7 @@ pub(super) enum Heading {
 }
 
 /// Overdue: open, and its due date (and time, if it has one) has passed.
-pub(super) fn overdue(task: &Task, now: NaiveDateTime) -> bool {
+pub fn overdue(task: &Task, now: NaiveDateTime) -> bool {
     let Some(day) = task.due else {
         return false;
     };
@@ -183,7 +182,7 @@ const UPCOMING_DAYS: u64 = 7;
 
 /// The month `offset` months from `today`'s: its first day, the Monday
 /// its grid starts on, and how many weeks the grid has (4 to 6).
-pub(super) fn month_grid(today: NaiveDate, offset: i64) -> (NaiveDate, NaiveDate, usize) {
+pub fn month_grid(today: NaiveDate, offset: i64) -> (NaiveDate, NaiveDate, usize) {
     let this = today.with_day(1).unwrap_or(today);
     let months = Months::new(offset.unsigned_abs() as u32);
     let first = match offset >= 0 {
@@ -198,106 +197,44 @@ pub(super) fn month_grid(today: NaiveDate, offset: i64) -> (NaiveDate, NaiveDate
 }
 
 /// The Monday of the week `offset` weeks from `today`'s.
-pub(super) fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
+pub fn week_start(today: NaiveDate, offset: i64) -> NaiveDate {
     let monday = today - Days::new(today.weekday().num_days_from_monday().into());
     monday + TimeDelta::weeks(offset)
 }
 
-impl App {
-    /// `task`'s bookings, by day and time.
-    pub(super) fn bookings_of(&self, id: i64) -> impl Iterator<Item = &Booking> {
-        self.bookings.iter().filter(move |b| b.task_id == id)
-    }
+/// The views as a front end shows them: closed tasks and archived
+/// projects too, or not (`.` in the TUI).
+pub struct Views<'a> {
+    planner: &'a Planner,
+    show_closed: bool,
+}
 
-    /// The days `task` shows on in the calendars: each day it's booked,
-    /// and its due day.
-    pub(super) fn days_of(&self, task: &Task) -> BTreeSet<NaiveDate> {
-        self.bookings_of(task.id)
-            .map(|b| b.day)
-            .chain(task.due)
-            .collect()
-    }
-
-    /// The soonest day it's coming up on: its first booking from today, or
-    /// its due date, whichever is earlier; else its last booking.
-    pub(super) fn soonest(&self, task: &Task) -> Option<NaiveDate> {
-        let next = self
-            .bookings_of(task.id)
-            .map(|b| b.day)
-            .find(|d| *d >= self.today);
-        [next, task.due]
-            .into_iter()
-            .flatten()
-            .min()
-            .or_else(|| self.bookings_of(task.id).map(|b| b.day).last())
-    }
-
-    /// Time on task `id` (and its subtasks) on `day`.
-    pub(super) fn worked_on(&self, id: i64, day: NaiveDate) -> TimeDelta {
-        let on_it = |task_id: i64| {
-            task_id == id || self.task(task_id).is_some_and(|t| t.parent_id == Some(id))
-        };
-        self.sessions
-            .iter()
-            .filter(|s| s.task_id.is_some_and(on_it))
-            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
-            .map(|s| s.duration(chrono::Utc::now()))
-            .sum()
-    }
-
-    /// The bookings `task` missed: on a day before today, with no work on
-    /// it that day, not let go of; none once it's booked again from today
-    /// or it's closed.
-    pub(super) fn missed(&self, task: &Task) -> Vec<&Booking> {
-        let rebooked = self.bookings_of(task.id).any(|b| b.day >= self.today);
-        if task.status.is_closed() || rebooked {
-            return Vec::new();
-        }
-        self.bookings_of(task.id)
-            .filter(|b| b.day < self.today && !b.dismissed)
-            .filter(|b| self.worked_on(task.id, b.day).is_zero())
-            .collect()
-    }
-
-    /// How much more `task` needs booked: with a due date, and open, what
-    /// its estimate still lacks after the work so far and its bookings
-    /// from today (or, with no estimate, a booking at all). `None` when
-    /// it's covered.
-    pub(super) fn to_book(&self, task: &Task) -> Option<i64> {
-        if task.due.is_none() || task.status.is_closed() {
-            return None;
-        }
-        let booked: i64 = self
-            .bookings_of(task.id)
-            .filter(|b| b.day >= self.today)
-            .map(|b| b.minutes)
-            .sum();
-        match task.estimate_minutes {
-            Some(estimate) => {
-                let spent = self.spent(task.id, chrono::Utc::now()).num_minutes();
-                let lacking = estimate - spent - booked;
-                (lacking > 0).then_some(lacking)
-            }
-            None => (booked == 0).then_some(0),
+impl<'a> Views<'a> {
+    pub fn new(planner: &'a Planner, show_closed: bool) -> Self {
+        Self {
+            planner,
+            show_closed,
         }
     }
 
     /// Whether the views show `task`: open ones always, closed ones with
     /// `.`.
-    pub(super) fn shown(&self, task: &Task) -> bool {
+    pub fn shown(&self, task: &Task) -> bool {
         self.show_closed || !task.status.is_closed()
     }
 
     /// Top-level tasks the views can show (not in archived projects,
     /// unless `.`): being done, then to do, then closed; the soonest first.
-    fn top_tasks(&self) -> Vec<&Task> {
+    fn top_tasks(&self) -> Vec<&'a Task> {
         let mut top = self
-            .tasks
+            .planner
+            .tasks()
             .iter()
             .filter(|t| t.parent_id.is_none() && self.shown(t))
             .filter(|t| {
                 self.show_closed
                     || self
+                        .planner
                         .project(t.project_id)
                         .is_none_or(|p| p.archived_at.is_none())
             })
@@ -309,7 +246,7 @@ impl App {
                 Status::Done => 2,
                 Status::Dropped => 3,
             };
-            let soonest = self.soonest(t);
+            let soonest = self.planner.soonest(t);
             (rank, soonest.is_none(), soonest, t.id)
         });
         top
@@ -319,7 +256,8 @@ impl App {
     fn push_task(&self, rows: &mut Vec<Row>, task: &Task) {
         rows.push(Row::Task(task.id));
         rows.extend(
-            self.tasks
+            self.planner
+                .tasks()
                 .iter()
                 .filter(|t| t.parent_id == Some(task.id) && self.shown(t))
                 .map(|t| Row::Task(t.id)),
@@ -327,11 +265,11 @@ impl App {
     }
 
     /// A heading and its tasks.
-    fn push_group<'a>(
+    fn push_group<'t>(
         &self,
         rows: &mut Vec<Row>,
         heading: Heading,
-        tasks: impl IntoIterator<Item = &'a Task>,
+        tasks: impl IntoIterator<Item = &'t Task>,
     ) {
         rows.push(Row::Heading(heading));
         for task in tasks {
@@ -341,9 +279,10 @@ impl App {
 
     /// The sidebar: the fixed views, then the projects (archived ones
     /// with `.`).
-    pub(super) fn build_sidebar(&self) -> Vec<Entry> {
+    pub fn build_sidebar(&self) -> Vec<Entry> {
         let projects = self
-            .projects
+            .planner
+            .projects()
             .iter()
             .filter(|p| self.show_closed || p.archived_at.is_none())
             .map(|p| View::Project(Some(p.id)));
@@ -363,7 +302,7 @@ impl App {
             View::Overview => return self.attention().count(),
             View::Week => self.build_columns(0).concat(),
             View::Month => {
-                let (first, start, _) = month_grid(self.today, 0);
+                let (first, start, _) = month_grid(self.planner.today(), 0);
                 let month = |day: &NaiveDate| day.month() == first.month();
                 let (_, days) = self.build_month(0);
                 days.into_iter()
@@ -376,7 +315,7 @@ impl App {
         };
         rows.iter()
             .filter_map(|row| match row {
-                Row::Task(id) => self.task(*id),
+                Row::Task(id) => self.planner.task(*id),
                 Row::Heading(_) => None,
             })
             .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
@@ -384,14 +323,14 @@ impl App {
     }
 
     /// What needs a decision now (see `Attention`).
-    pub(super) fn attention(&self) -> Attention<'_> {
+    pub fn attention(&self) -> Attention<'a> {
         let top = self
             .top_tasks()
             .into_iter()
             .filter(|t| !t.status.is_closed())
             .collect::<Vec<_>>();
         let now = Local::now().naive_local();
-        let today = self.today;
+        let today = self.planner.today();
         let mut overdue_tasks = top
             .iter()
             .copied()
@@ -403,18 +342,20 @@ impl App {
             missed: top
                 .iter()
                 .copied()
-                .filter(|t| !self.missed(t).is_empty())
+                .filter(|t| !self.planner.missed(t).is_empty())
                 .collect(),
             // Overdue ones are flagged already.
             to_book: top
                 .iter()
                 .copied()
-                .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
+                .filter(|t| !overdue(t, now) && self.planner.to_book(t).is_some())
                 .collect(),
             doing: top
                 .iter()
                 .copied()
-                .filter(|t| t.status == Status::Doing && self.soonest(t).is_none_or(|d| d < today))
+                .filter(|t| {
+                    t.status == Status::Doing && self.planner.soonest(t).is_none_or(|d| d < today)
+                })
                 .filter(|t| !overdue(t, now))
                 .collect(),
             inbox: top
@@ -428,14 +369,15 @@ impl App {
 
     /// The tasks on `day` among `top`: booked or due then. Those with a
     /// time first, by it, then the rest as they come.
-    pub(super) fn on_day<'a>(&self, top: &[&'a Task], day: NaiveDate) -> Vec<&'a Task> {
+    pub fn on_day(&self, top: &[&'a Task], day: NaiveDate) -> Vec<&'a Task> {
         let mut tasks = top
             .iter()
             .copied()
-            .filter(|t| self.days_of(t).contains(&day))
+            .filter(|t| self.planner.days_of(t).contains(&day))
             .collect::<Vec<_>>();
         tasks.sort_by_key(|t| {
             let start = self
+                .planner
                 .bookings_of(t.id)
                 .filter(|b| b.day == day)
                 .filter_map(|b| b.start)
@@ -448,9 +390,9 @@ impl App {
 
     /// The rows of a list view (none for the calendars, which have
     /// columns).
-    pub(super) fn build_rows(&self, view: View) -> Vec<Row> {
+    pub fn build_rows(&self, view: View) -> Vec<Row> {
         let top = self.top_tasks();
-        let today = self.today;
+        let today = self.planner.today();
         let now = Local::now().naive_local();
         let on = |day: NaiveDate| self.on_day(&top, day);
         let mut rows = Vec::new();
@@ -482,7 +424,9 @@ impl App {
                 self.push_group(&mut rows, Heading::Day(tomorrow), on(tomorrow));
                 let left = on(today)
                     .into_iter()
-                    .filter(|t| !t.status.is_closed() && !self.days_of(t).contains(&tomorrow))
+                    .filter(|t| {
+                        !t.status.is_closed() && !self.planner.days_of(t).contains(&tomorrow)
+                    })
                     .filter(|t| !overdue(t, now))
                     .collect::<Vec<_>>();
                 if !left.is_empty() {
@@ -491,8 +435,8 @@ impl App {
                 let unbooked = top
                     .iter()
                     .copied()
-                    .filter(|t| !overdue(t, now) && self.to_book(t).is_some())
-                    .filter(|t| !self.days_of(t).contains(&tomorrow))
+                    .filter(|t| !overdue(t, now) && self.planner.to_book(t).is_some())
+                    .filter(|t| !self.planner.days_of(t).contains(&tomorrow))
                     .collect::<Vec<_>>();
                 if !unbooked.is_empty() {
                     self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
@@ -506,7 +450,7 @@ impl App {
                 }
                 let later = top
                     .iter()
-                    .flat_map(|t| self.days_of(t))
+                    .flat_map(|t| self.planner.days_of(t))
                     .filter(|day| *day > last_always)
                     .collect::<BTreeSet<_>>();
                 for day in later {
@@ -516,7 +460,8 @@ impl App {
             View::Week | View::Month => {}
             View::Projects => {
                 let groups = std::iter::once(None).chain(
-                    self.projects
+                    self.planner
+                        .projects()
                         .iter()
                         .filter(|p| self.show_closed || p.archived_at.is_none())
                         .map(|p| Some(p.id)),
@@ -547,26 +492,16 @@ impl App {
     /// The seven columns of the week `offset` weeks from this one, Monday
     /// first, each a day heading and the tasks on that day. Unlike Today,
     /// a task stays on its day once it's overdue: the week is a calendar.
-    pub(super) fn build_columns(&self, offset: i64) -> Vec<Vec<Row>> {
-        self.build_days(week_start(self.today, offset), 7)
+    pub fn build_columns(&self, offset: i64) -> Vec<Vec<Row>> {
+        self.build_days(week_start(self.planner.today(), offset), 7)
     }
 
     /// The month `offset` months from this one, a cell a day from the
     /// Monday its first week starts on to the Sunday its last ends on;
     /// with the number of weeks.
-    pub(super) fn build_month(&self, offset: i64) -> (usize, Vec<Vec<Row>>) {
-        let (_, start, weeks) = month_grid(self.today, offset);
+    pub fn build_month(&self, offset: i64) -> (usize, Vec<Vec<Row>>) {
+        let (_, start, weeks) = month_grid(self.planner.today(), offset);
         (weeks, self.build_days(start, weeks as u64 * 7))
-    }
-
-    /// What the current view's calendar shows: the week's or the month's
-    /// days; none for a list.
-    pub(super) fn build_grid(&self) -> Vec<Vec<Row>> {
-        match self.view {
-            View::Week => self.build_columns(self.week_offset),
-            View::Month => self.build_month(self.month_offset).1,
-            _ => Vec::new(),
-        }
     }
 
     /// `count` days from `start`, each a day heading and its tasks.

@@ -61,7 +61,7 @@ const HEIGHT_TENTHS: u16 = 9;
 impl App {
     /// `f`: the focus view, when there's a session to show.
     pub(super) fn open_focus(&mut self) {
-        match self.running() {
+        match self.planner.running() {
             Some(_) => self.focus_view = true,
             None => self.notice("Nothing is running: w works on the selected task."),
         }
@@ -71,12 +71,12 @@ impl App {
     /// and in the moments after work ends, for the focus question. When
     /// the session stops it closes by itself, after that question.
     pub(super) fn focus_shown(&self) -> bool {
-        self.focus_view && (self.running().is_some() || self.rating_open().is_some())
+        self.focus_view && (self.planner.running().is_some() || self.rating_open().is_some())
     }
 
     /// Keys in the focus view: the session's. Returns true to quit.
     pub(super) fn focus_key(&mut self, code: KeyCode) -> bool {
-        let task = self.running().and_then(|s| s.task_id);
+        let task = self.planner.running().and_then(|s| s.task_id);
         match code {
             KeyCode::Esc | KeyCode::Char('f') => self.focus_view = false,
             KeyCode::Char('q') => return true,
@@ -96,7 +96,7 @@ impl App {
                 Some(id) => self.open(super::Purpose::Note(id), String::new(), 0),
                 None => self.notice("Nothing is being worked on to note."),
             },
-            KeyCode::Char('x') => match task.and_then(|id| self.task(id)).cloned() {
+            KeyCode::Char('x') => match task.and_then(|id| self.planner.task(id)).cloned() {
                 Some(task) => self.set_status_of(task, Status::Done),
                 None => self.notice("Nothing is being worked on to finish."),
             },
@@ -167,7 +167,7 @@ impl App {
             return (lines, true);
         }
         // Shown only while something runs (`focus_shown`).
-        let Some(running) = self.running() else {
+        let Some(running) = self.planner.running() else {
             return (lines, true);
         };
 
@@ -176,13 +176,13 @@ impl App {
         for row in big(&fmt_clock(running.duration(Utc::now()))) {
             lines.push(Line::from(Span::styled(row, theme::TITLE)));
         }
-        let task = running.task_id.and_then(|id| self.task(id));
+        let task = running.task_id.and_then(|id| self.planner.task(id));
         let started = running.started_at.with_timezone(&Local).format("%H:%M");
         let mut under = vec![Span::styled(format!("since {started}"), theme::DETAIL)];
         if let Some(task) = task
             && let Some(estimate) = task.estimate_minutes
         {
-            let spent = self.spent(task.id, Utc::now()).num_minutes();
+            let spent = self.planner.spent(task.id, Utc::now()).num_minutes();
             let cells = 20;
             let filled = ((spent * cells) / estimate.max(1)).clamp(0, cells) as usize;
             let over = spent > estimate;
@@ -223,12 +223,15 @@ impl App {
         }
         let mut about = Vec::new();
         if let Some(task) = task {
-            let top = task.parent_id.and_then(|p| self.task(p)).unwrap_or(task);
-            about.extend(self.project(top.project_id).map(|p| p.name.clone()));
+            let top = task
+                .parent_id
+                .and_then(|p| self.planner.task(p))
+                .unwrap_or(task);
+            about.extend(self.planner.project(top.project_id).map(|p| p.name.clone()));
         }
         about.extend(running.activity.clone());
         if running.detour.is_some()
-            && let Some(back) = self.last_work_task()
+            && let Some(back) = self.planner.last_work_task()
         {
             about.push(format!("r goes back to {}", back.title));
         }
@@ -243,7 +246,7 @@ impl App {
         // beside its time. Left-aligned: wrapped text reads badly centred.
         lines.push(Line::default());
         lines.push(Line::from(Span::styled("─".repeat(width), theme::BORDER)));
-        let notes = self.task_notes(task.id).collect::<Vec<_>>();
+        let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
         let heading = match notes.len() {
             0 => "Notes".to_string(),
             n => format!("Notes  {n}"),

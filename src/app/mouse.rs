@@ -15,8 +15,8 @@ use ratatui::layout::{Position, Rect};
 
 use janner_core::settings::Divider;
 
-use super::details::Item;
 use super::{App, Overlay, Pane};
+use janner_core::details::Item;
 
 /// Two clicks on the same thing this close together are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -188,7 +188,7 @@ impl App {
     fn click(&mut self, at: Position, now: Instant) {
         self.message = None;
         let hits = self.hits.borrow();
-        if hits.strip.contains(at) && self.running().is_some() {
+        if hits.strip.contains(at) && self.planner.running().is_some() {
             drop(hits);
             self.open_focus();
             return;
@@ -234,7 +234,7 @@ impl App {
             }
             Target::Row(row) => {
                 // A heading isn't picked.
-                if !matches!(self.rows.get(row), Some(super::views::Row::Task(_))) {
+                if !matches!(self.rows.get(row), Some(janner_core::views::Row::Task(_))) {
                     return;
                 }
                 self.focus = Pane::List;
@@ -255,7 +255,7 @@ impl App {
                 let Some(task) = self.selected_task() else {
                     return;
                 };
-                if let Some(index) = self.items(task).iter().position(|i| *i == item) {
+                if let Some(index) = self.planner.items(task).iter().position(|i| *i == item) {
                     self.focus = Pane::Details;
                     self.detail_item = index;
                     if double {

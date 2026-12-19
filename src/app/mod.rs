@@ -1,31 +1,33 @@
 //! All of the UI: `App`, its state, and `handle_key`. Drawing is in
-//! draw.rs, what each view lists in views.rs.
+//! draw.rs; what each view lists is janner_core's `views`, the data and
+//! undo its `Planner`.
 //!
 //! The screen is foldly's: a sidebar of views and projects, the list of
 //! whichever is selected there, and the selected task's details. Keys act
 //! on the focused pane; in the details they pick and edit fields
-//! (details.rs).
+//! (details.rs; the fields themselves are janner_core's `details`).
 //!
-//! Draw never queries the db: `reload` copies what the views show into
-//! `projects` and `tasks` after each change, and `rebuild` lays them out
-//! as the sidebar and the current view's rows.
+//! Draw never queries the db: the planner reloads after each change, and
+//! `rebuild` lays out what it has as the sidebar and the current view's
+//! rows.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
+use chrono::{Local, NaiveDate, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use janner_core::db::{Change, Db, DbError, SHIFT_MINUTES};
+use janner_core::db::{Change, DbError, SHIFT_MINUTES};
+use janner_core::details::{Field, Item};
+use janner_core::planner::Planner;
 use janner_core::quick_add;
 use janner_core::session::{Detour, FOCUS, Session};
 use janner_core::settings::{Divider, Settings};
-use janner_core::task::{Booking, Note, Project, Slot, Status, Task};
+use janner_core::task::{Status, Task};
+use janner_core::views::{Entry, Heading, Row, View, Views, month_grid, week_start};
 
-use details::{Field, Item};
 use palette::PaletteForm;
 use text::fmt_day;
-use views::{Entry, Heading, Row, View, month_grid, week_start};
 
 mod booker;
 mod details;
@@ -40,15 +42,10 @@ mod slotpick;
 #[cfg(test)]
 mod tests;
 mod text;
-mod views;
 
 pub struct App {
-    db: Db,
-    projects: Vec<Project>,
-    tasks: Vec<Task>,
-    sessions: Vec<Session>,
-    notes: Vec<Note>,
-    bookings: Vec<Booking>,
+    /// The db, what's in it, and the last change.
+    planner: Planner,
     /// The few seconds after work ends, when `1`–`3` rate its focus.
     rating: Option<Rating>,
     /// What keys act on.
@@ -113,17 +110,9 @@ pub struct App {
     input: Option<Input>,
     /// The help screen or the palette, over the view.
     overlay: Option<Overlay>,
-    /// The last change, for `u` to undo.
-    undo: Option<Change>,
-    /// `Db::data_version` as of the last reload, to see writes from
-    /// outside (see cli.rs).
-    db_version: i64,
     /// The status line's message until the next key: what just happened,
     /// or the error that stopped it. Errors show here and nowhere else.
     message: Option<Message>,
-    /// The day quick add's dates count from and the views' days read
-    /// against; renewed on every reload.
-    today: NaiveDate,
 }
 
 pub(super) struct Input {
@@ -249,15 +238,9 @@ enum Message {
 }
 
 impl App {
-    pub fn new(db: Db) -> Self {
-        let today = Local::now().date_naive();
+    pub fn new(planner: Planner) -> Self {
         let mut app = Self {
-            db,
-            projects: Vec::new(),
-            tasks: Vec::new(),
-            sessions: Vec::new(),
-            notes: Vec::new(),
-            bookings: Vec::new(),
+            planner,
             rating: None,
             focus: Pane::List,
             focus_view: false,
@@ -287,12 +270,9 @@ impl App {
             show_closed: false,
             input: None,
             overlay: None,
-            undo: None,
-            db_version: 0,
             message: None,
-            today,
         };
-        app.reload();
+        app.rebuild(true);
         app
     }
 
@@ -569,18 +549,19 @@ impl App {
         match view {
             View::Week => {
                 self.week_offset = 0;
-                self.week_day = (self.today - week_start(self.today, 0)).num_days() as usize;
+                self.week_day = (self.planner.today() - week_start(self.planner.today(), 0))
+                    .num_days() as usize;
             }
             View::Month => {
                 self.month_offset = 0;
-                let (_, start, _) = month_grid(self.today, 0);
-                self.week_day = (self.today - start).num_days() as usize;
+                let (_, start, _) = month_grid(self.planner.today(), 0);
+                self.week_day = (self.planner.today() - start).num_days() as usize;
             }
             _ => {}
         }
         self.view = view;
         self.selected = 0;
-        self.rows = self.build_rows(view);
+        self.rows = self.views().build_rows(view);
         self.columns = self.build_grid();
         match self.view_task {
             Some(id) => self.select(Row::Task(id), false),
@@ -614,7 +595,7 @@ impl App {
     /// `[` `]` in the month: the month before or after, on its first day.
     fn move_month(&mut self, delta: i64) {
         self.month_offset += delta;
-        let (first, start, _) = month_grid(self.today, self.month_offset);
+        let (first, start, _) = month_grid(self.planner.today(), self.month_offset);
         self.week_day = (first - start).num_days() as usize;
         self.selected = 0;
         self.columns = self.build_grid();
@@ -701,17 +682,9 @@ impl App {
 
     fn selected_task(&self) -> Option<&Task> {
         match self.selected_row()? {
-            Row::Task(id) => self.task(id),
+            Row::Task(id) => self.planner.task(id),
             Row::Heading(_) => None,
         }
-    }
-
-    fn task(&self, id: i64) -> Option<&Task> {
-        self.tasks.iter().find(|t| t.id == id)
-    }
-
-    fn project(&self, id: Option<i64>) -> Option<&Project> {
-        self.projects.iter().find(|p| Some(p.id) == id)
     }
 
     /// The project the focused pane is on: the sidebar's, or the list's
@@ -769,20 +742,20 @@ impl App {
     /// the selection is.
     fn add_context(&self) -> String {
         let heading = match (self.focus, self.view) {
-            (Pane::Sidebar, View::Today) => Some(Heading::Day(self.today)),
+            (Pane::Sidebar, View::Today) => Some(Heading::Day(self.planner.today())),
             // Planning tomorrow: what's added is for then.
-            (_, View::Tomorrow) => Some(Heading::Day(self.today + chrono::Days::new(1))),
+            (_, View::Tomorrow) => Some(Heading::Day(self.planner.today() + chrono::Days::new(1))),
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
             (Pane::List | Pane::Details, _) => self.current_heading(),
         };
         match heading {
-            Some(Heading::Project(id)) => match self.project(id) {
+            Some(Heading::Project(id)) => match self.planner.project(id) {
                 Some(project) if project.name.contains(' ') => format!(" p:\"{}\"", project.name),
                 Some(project) => format!(" p:{}", project.name),
                 None => String::new(),
             },
-            Some(Heading::Day(day)) => match (day - self.today).num_days() {
+            Some(Heading::Day(day)) => match (day - self.planner.today()).num_days() {
                 0 => " on:today".to_string(),
                 1 => " on:tomorrow".to_string(),
                 _ => format!(" on:{day}"),
@@ -816,7 +789,7 @@ impl App {
 
     fn open_edit(&mut self) {
         if let Some(id) = self.selected_project() {
-            let Some(project) = self.project(Some(id)) else {
+            let Some(project) = self.planner.project(Some(id)) else {
                 return;
             };
             let text = quick_add::format_project(&project.name, project.activity.as_deref());
@@ -826,14 +799,19 @@ impl App {
         if self.focus != Pane::Sidebar
             && let Some(Row::Task(id)) = self.selected_row()
         {
-            let Some(task) = self.task(id) else { return };
+            let Some(task) = self.planner.task(id) else {
+                return;
+            };
             // A subtask's project is its task's; quick add doesn't take
             // one for it.
             let project = match task.parent_id {
                 Some(_) => None,
-                None => self.project(task.project_id).map(|p| p.name.as_str()),
+                None => self
+                    .planner
+                    .project(task.project_id)
+                    .map(|p| p.name.as_str()),
             };
-            let text = quick_add::format(task, project, &self.future_slots(id));
+            let text = quick_add::format(task, project, &self.planner.future_slots(id));
             let cursor = text.chars().count();
             self.open(Purpose::Edit(id), text, cursor);
         }
@@ -845,9 +823,9 @@ impl App {
         let Some(task) = self.selected_task().cloned() else {
             return self.error("Select a task to book.");
         };
-        let day = self.today + chrono::Days::new(days);
-        let when = fmt_day(day, self.today);
-        match self.db.toggle_day(task.id, day) {
+        let day = self.planner.today() + chrono::Days::new(days);
+        let when = fmt_day(day, self.planner.today());
+        match self.planner.db.toggle_day(task.id, day) {
             Ok((true, change)) => {
                 self.changed(change, format!("{} is booked for {when}.", task.title));
             }
@@ -861,18 +839,15 @@ impl App {
         }
     }
 
-    /// Task `id`'s bookings from today on, as quick add writes them.
-    fn future_slots(&self, id: i64) -> Vec<Slot> {
-        self.bookings_of(id)
-            .filter(|b| b.day >= self.today)
-            .map(Booking::slot)
-            .collect()
-    }
-
     /// `z` on a task that missed its bookings: let them go.
     fn dismiss_missed(&mut self, task: &Task) {
-        let ids = self.missed(task).iter().map(|b| b.id).collect::<Vec<_>>();
-        match self.db.dismiss_bookings(&ids) {
+        let ids = self
+            .planner
+            .missed(task)
+            .iter()
+            .map(|b| b.id)
+            .collect::<Vec<_>>();
+        match self.planner.db.dismiss_bookings(&ids) {
             Ok(change) => {
                 let notice = format!("Let go of {}'s missed booking.", task.title);
                 self.changed(change, notice);
@@ -971,7 +946,7 @@ impl App {
     /// typed (in any case), the most recent first, then those that only
     /// contain it; each Tab the next.
     fn complete_activity(&mut self) {
-        let activities = self.activities();
+        let activities = self.planner.activities();
         let Some(input) = self.input.as_mut() else {
             return;
         };
@@ -1023,47 +998,28 @@ impl App {
         });
     }
 
-    /// Every activity used, on sessions, tasks or projects: the most
-    /// recently started first, each once (in any case).
-    fn activities(&self) -> Vec<String> {
-        let used = self
-            .sessions
-            .iter()
-            .rev()
-            .filter_map(|s| s.activity.as_ref())
-            .chain(self.tasks.iter().rev().filter_map(|t| t.activity.as_ref()))
-            .chain(self.projects.iter().filter_map(|p| p.activity.as_ref()));
-        let mut activities: Vec<String> = Vec::new();
-        for activity in used {
-            if !activities.iter().any(|a| a.eq_ignore_ascii_case(activity)) {
-                activities.push(activity.clone());
-            }
-        }
-        activities
-    }
-
     /// Saves the line; on a mistake it stays open, with the error below.
     fn submit(&mut self) {
         let Some(input) = self.input.as_ref() else {
             return;
         };
-        let today = self.today;
+        let today = self.planner.today();
         let result = match input.purpose {
             Purpose::Add { parent } => quick_add::parse(&input.text, today)
                 .map_err(DbError::Invalid)
                 .and_then(|draft| {
-                    let (id, change) = self.db.add_task(&draft, parent, today)?;
+                    let (id, change) = self.planner.db.add_task(&draft, parent, today)?;
                     Ok((Some(id), change, format!("Added {}.", draft.title)))
                 }),
             Purpose::Work => quick_add::parse(&input.text, today)
                 .map_err(DbError::Invalid)
                 .and_then(|draft| {
-                    let (id, mut change) = self.db.add_task(&draft, None, today)?;
-                    match self.db.start_work(id, Utc::now()) {
+                    let (id, mut change) = self.planner.db.add_task(&draft, None, today)?;
+                    match self.planner.db.start_work(id, Utc::now()) {
                         Ok(started) => change.absorb(started),
                         Err(e) => {
                             // Not half done: the task goes too.
-                            let _ = self.db.undo(&change);
+                            let _ = self.planner.db.undo(&change);
                             return Err(e);
                         }
                     }
@@ -1072,12 +1028,12 @@ impl App {
             Purpose::Edit(id) => quick_add::parse(&input.text, today)
                 .map_err(DbError::Invalid)
                 .and_then(|draft| {
-                    let change = self.db.edit_task(id, &draft, today)?;
+                    let change = self.planner.db.edit_task(id, &draft, today)?;
                     Ok((Some(id), change, "Saved.".to_string()))
                 }),
             Purpose::Note(id) => {
                 let text = input.text.clone();
-                match self.db.add_note(id, &text, Utc::now()) {
+                match self.planner.db.add_note(id, &text, Utc::now()) {
                     Ok((note, change)) => {
                         self.new_note = Some(note);
                         Ok((Some(id), change, "Noted.".to_string()))
@@ -1087,8 +1043,13 @@ impl App {
             }
             Purpose::EditNote(note) => {
                 let deleted = input.text.trim().is_empty();
-                let task = self.notes.iter().find(|n| n.id == note).map(|n| n.task_id);
-                self.db.edit_note(note, &input.text).map(|change| {
+                let task = self
+                    .planner
+                    .notes()
+                    .iter()
+                    .find(|n| n.id == note)
+                    .map(|n| n.task_id);
+                self.planner.db.edit_note(note, &input.text).map(|change| {
                     let notice = match deleted {
                         true => "Deleted the note.",
                         false => "Saved the note.",
@@ -1098,7 +1059,8 @@ impl App {
             }
             Purpose::Field(id, field) => {
                 let text = input.text.clone();
-                self.save_field(id, field, &text)
+                self.planner
+                    .save_field(id, field, &text)
                     .map(|change| (Some(id), change, "Saved.".to_string()))
             }
             // No task back: the view and its selection stay as they were.
@@ -1109,13 +1071,16 @@ impl App {
                         .project
                         .clone()
                         .unwrap_or_else(|| "the Inbox".to_string());
-                    let (_, change) = self.db.add_task(&draft, None, today)?;
+                    let (_, change) = self.planner.db.add_task(&draft, None, today)?;
                     Ok((None, change, format!("Captured {} to {to}.", draft.title)))
                 }),
             Purpose::Rename(id) => quick_add::parse_project(&input.text)
                 .map_err(DbError::Invalid)
                 .and_then(|(name, activity)| {
-                    let change = self.db.edit_project(id, &name, activity.as_deref())?;
+                    let change = self
+                        .planner
+                        .db
+                        .edit_project(id, &name, activity.as_deref())?;
                     Ok((None, change, "Saved.".to_string()))
                 }),
         };
@@ -1127,19 +1092,23 @@ impl App {
                 self.select(Row::Task(id), true);
                 // A note just written is selected in the details.
                 if let Some(note) = self.new_note.take()
-                    && let Some(task) = self.task(id)
-                    && let Some(at) = self.items(task).iter().position(|i| *i == Item::Note(note))
+                    && let Some(task) = self.planner.task(id)
+                    && let Some(at) = self
+                        .planner
+                        .items(task)
+                        .iter()
+                        .position(|i| *i == Item::Note(note))
                 {
                     self.detail_item = at;
                 }
                 // A task this view doesn't list (say, added for next week
                 // from Today): say where it went.
                 if !self.current_view_has(id)
-                    && let Some(task) = self.task(id)
+                    && let Some(task) = self.planner.task(id)
                 {
-                    let where_to = match self.soonest(task) {
-                        Some(day) => format!("for {}", fmt_day(day, self.today)),
-                        None => match self.project(task.project_id) {
+                    let where_to = match self.planner.soonest(task) {
+                        Some(day) => format!("for {}", fmt_day(day, self.planner.today())),
+                        None => match self.planner.project(task.project_id) {
                             Some(project) => format!("with no day, in {}", project.name),
                             None => "in the Inbox".to_string(),
                         },
@@ -1175,16 +1144,20 @@ impl App {
             && status.is_closed()
             && !task.status.is_closed()
         {
-            let first_booked = self.bookings_of(task.id).map(|b| b.day).min();
+            let first_booked = self.planner.bookings_of(task.id).map(|b| b.day).min();
             let anchor = [task.due, first_booked]
                 .into_iter()
                 .flatten()
                 .min()
-                .unwrap_or(self.today);
-            let next = rule.roll(anchor, self.today);
-            notice = format!("{notice} Next: {}.", fmt_day(next, self.today));
+                .unwrap_or(self.planner.today());
+            let next = rule.roll(anchor, self.planner.today());
+            notice = format!("{notice} Next: {}.", fmt_day(next, self.planner.today()));
         }
-        match self.db.set_status(task.id, status, self.today) {
+        match self
+            .planner
+            .db
+            .set_status(task.id, status, self.planner.today())
+        {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
@@ -1196,17 +1169,21 @@ impl App {
         let Some(task) = self.selected_task().cloned() else {
             return self.error("Select a task to work on, or W for something new.");
         };
-        if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+        if self
+            .planner
+            .running()
+            .is_some_and(|s| s.task_id == Some(task.id))
+        {
             return self.stop();
         }
-        match self.db.start_work(task.id, Utc::now()) {
+        match self.planner.db.start_work(task.id, Utc::now()) {
             Ok(change) => self.changed(change, format!("Working on {}.", task.title)),
             Err(e) => self.error(e.to_string()),
         }
     }
 
     fn stop(&mut self) {
-        let Some(running) = self.running().cloned() else {
+        let Some(running) = self.planner.running().cloned() else {
             return self.notice("Nothing is running.");
         };
         let notice = format!(
@@ -1214,19 +1191,19 @@ impl App {
             self.session_name(&running),
             quick_add::format_estimate(running.duration(Utc::now()).num_minutes())
         );
-        match self.db.stop(Utc::now()) {
+        match self.planner.db.stop(Utc::now()) {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
     }
 
     fn detour(&mut self, detour: Detour) {
-        let back = match self.last_work_task() {
+        let back = match self.planner.last_work_task() {
             Some(task) => format!(" r goes back to {}.", task.title),
             None => String::new(),
         };
         let notice = format!("{}.{back}", detour.name());
-        match self.db.start_detour(detour, Utc::now()) {
+        match self.planner.db.start_detour(detour, Utc::now()) {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
@@ -1234,23 +1211,27 @@ impl App {
 
     /// `r`: back to the task last worked on.
     fn resume(&mut self) {
-        let Some(task) = self.last_work_task().cloned() else {
+        let Some(task) = self.planner.last_work_task().cloned() else {
             return self.notice("No work to go back to yet.");
         };
-        if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
+        if self
+            .planner
+            .running()
+            .is_some_and(|s| s.task_id == Some(task.id))
+        {
             return self.notice(format!("Already working on {}.", task.title));
         }
-        match self.db.start_work(task.id, Utc::now()) {
+        match self.planner.db.start_work(task.id, Utc::now()) {
             Ok(change) => self.changed(change, format!("Back to {}.", task.title)),
             Err(e) => self.error(e.to_string()),
         }
     }
 
     fn shift_start(&mut self, minutes: i64) {
-        match self.db.shift_start(minutes, Utc::now()) {
+        match self.planner.db.shift_start(minutes, Utc::now()) {
             Ok(change) => {
                 self.changed(change, String::new());
-                if let Some(running) = self.running() {
+                if let Some(running) = self.planner.running() {
                     let at = running.started_at.with_timezone(&Local).format("%H:%M");
                     self.notice(format!("Started at {at}. u undoes."));
                 }
@@ -1271,13 +1252,12 @@ impl App {
     /// ended it.
     fn rate(&mut self, session: i64, focus: u8) {
         self.rating = None;
-        match self.db.set_focus(session, focus) {
+        match self.planner.db.set_focus(session, focus) {
             Ok(change) => {
-                match &mut self.undo {
-                    Some(undo) => undo.absorb(change),
-                    None => self.undo = Some(change),
+                if let Err(e) = self.planner.record_with_last(change) {
+                    self.error(e.to_string());
                 }
-                self.reload();
+                self.rebuild(true);
                 let word = FOCUS[usize::from(focus - 1)];
                 self.notice(format!("Focus: {word}. u undoes."));
             }
@@ -1285,46 +1265,29 @@ impl App {
         }
     }
 
-    fn running(&self) -> Option<&Session> {
-        self.sessions.iter().find(|s| s.ended_at.is_none())
-    }
-
-    /// The task worked on last, which `r` goes back to.
-    fn last_work_task(&self) -> Option<&Task> {
-        let session = self.sessions.iter().rev().find(|s| s.task_id.is_some())?;
-        self.task(session.task_id?)
-    }
-
     /// A session as the strip and notices name it: its task's title, or
     /// its detour.
     fn session_name(&self, session: &Session) -> String {
-        match (session.detour, session.task_id.and_then(|id| self.task(id))) {
+        match (
+            session.detour,
+            session.task_id.and_then(|id| self.planner.task(id)),
+        ) {
             (Some(detour), _) => detour.name().to_string(),
             (None, Some(task)) => task.title.clone(),
             (None, None) => "work".to_string(),
         }
     }
 
-    /// Time on task `id` and its subtasks, the running session's so far.
-    fn spent(&self, id: i64, now: DateTime<Utc>) -> TimeDelta {
-        let subtask = |task_id| self.task(task_id).is_some_and(|t| t.parent_id == Some(id));
-        self.sessions
-            .iter()
-            .filter(|s| s.task_id.is_some_and(|t| t == id || subtask(t)))
-            .map(|s| s.duration(now))
-            .sum()
-    }
-
     fn delete(&mut self) {
         if let Some(id) = self.selected_project() {
-            let Some(project) = self.project(Some(id)) else {
+            let Some(project) = self.planner.project(Some(id)) else {
                 return;
             };
             let notice = format!(
                 "Deleted project {}; its tasks are kept, without a project.",
                 project.name
             );
-            match self.db.delete_project(id) {
+            match self.planner.db.delete_project(id) {
                 Ok(change) => self.changed(change, notice),
                 Err(e) => self.error(e.to_string()),
             }
@@ -1332,9 +1295,12 @@ impl App {
         }
         let result = match self.selected_row() {
             Some(Row::Task(id)) if self.focus != Pane::Sidebar => {
-                let Some(task) = self.task(id) else { return };
+                let Some(task) = self.planner.task(id) else {
+                    return;
+                };
                 let subtasks = self
-                    .tasks
+                    .planner
+                    .tasks()
                     .iter()
                     .filter(|t| t.parent_id == Some(id))
                     .count();
@@ -1343,7 +1309,10 @@ impl App {
                     1 => format!("Deleted {} and its subtask.", task.title),
                     n => format!("Deleted {} and its {n} subtasks.", task.title),
                 };
-                self.db.delete_task(id).map(|change| (change, notice))
+                self.planner
+                    .db
+                    .delete_task(id)
+                    .map(|change| (change, notice))
             }
             _ => return,
         };
@@ -1355,14 +1324,14 @@ impl App {
 
     fn toggle_archived(&mut self) {
         if let Some(task) = self.selected_task().cloned()
-            && !self.missed(&task).is_empty()
+            && !self.planner.missed(&task).is_empty()
         {
             return self.dismiss_missed(&task);
         }
         let Some(id) = self.selected_project() else {
             return self.error("Select a project to archive, in the sidebar.");
         };
-        let Some(project) = self.project(Some(id)) else {
+        let Some(project) = self.planner.project(Some(id)) else {
             return;
         };
         let archive = project.archived_at.is_none();
@@ -1371,26 +1340,21 @@ impl App {
             (true, true) => format!("Archived {}.", project.name),
             (false, _) => format!("Unarchived {}.", project.name),
         };
-        match self.db.set_archived(id, archive) {
+        match self.planner.db.set_archived(id, archive) {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
     }
 
     fn undo(&mut self) {
-        let Some(change) = self.undo.take() else {
-            return self.notice("Nothing to undo.");
-        };
-        match self.db.undo(&change) {
-            Ok(()) => {
+        match self.planner.undo() {
+            Ok(true) => {
                 self.rating = None;
-                self.reload();
+                self.rebuild(true);
                 self.notice("Undone.");
             }
-            Err(e) => {
-                self.undo = Some(change);
-                self.error(e.to_string());
-            }
+            Ok(false) => self.notice("Nothing to undo."),
+            Err(e) => self.error(e.to_string()),
         }
     }
 
@@ -1401,13 +1365,15 @@ impl App {
         if change.is_empty() {
             return;
         }
-        let was = self.running().cloned();
-        self.undo = Some(change);
-        self.reload();
+        let was = self.planner.running().cloned();
+        if let Err(e) = self.planner.record(change) {
+            return self.error(e.to_string());
+        }
+        self.rebuild(true);
         self.notice(format!("{notice} u undoes."));
         if let Some(was) = was
             && was.asks_focus()
-            && self.running().is_none_or(|now| now.id != was.id)
+            && self.planner.running().is_none_or(|now| now.id != was.id)
         {
             self.rating = Some(Rating {
                 session: was.id,
@@ -1424,49 +1390,29 @@ impl App {
         self.message = Some(Message::Error(error.into()));
     }
 
-    /// Reloads when something outside Janner (`janner add`, `janner
-    /// note`) wrote to the db since the last reload, and forgets the last
-    /// change: undoing it could put back rows that were written since.
-    /// Called on every tick.
+    /// Takes in what something outside Janner (`janner add`, `janner
+    /// note`) wrote since the last reload. Called on every tick.
     pub fn catch_up(&mut self) {
-        match self.db.data_version() {
-            Ok(version) if version != self.db_version => {
-                self.undo = None;
-                self.reload();
-            }
-            Ok(_) => {}
+        match self.planner.catch_up() {
+            Ok(true) => self.rebuild(true),
+            Ok(false) => {}
             Err(e) => self.error(e.to_string()),
         }
     }
 
-    /// Copies what the views show from the db.
-    fn reload(&mut self) {
-        self.today = Local::now().date_naive();
-        match self.db.data_version() {
-            Ok(version) => self.db_version = version,
-            Err(e) => self.error(e.to_string()),
+    /// The views as they show now: closed tasks too, with `.`.
+    fn views(&self) -> Views<'_> {
+        Views::new(&self.planner, self.show_closed)
+    }
+
+    /// What the current view's calendar shows: the week's or the month's
+    /// days; none for a list.
+    fn build_grid(&self) -> Vec<Vec<Row>> {
+        match self.view {
+            View::Week => self.views().build_columns(self.week_offset),
+            View::Month => self.views().build_month(self.month_offset).1,
+            _ => Vec::new(),
         }
-        let loaded = self.db.projects().and_then(|p| {
-            let tasks = self.db.tasks()?;
-            Ok((
-                p,
-                tasks,
-                self.db.sessions()?,
-                self.db.notes()?,
-                self.db.bookings()?,
-            ))
-        });
-        match loaded {
-            Ok((projects, tasks, sessions, notes, bookings)) => {
-                self.projects = projects;
-                self.tasks = tasks;
-                self.sessions = sessions;
-                self.notes = notes;
-                self.bookings = bookings;
-            }
-            Err(e) => self.error(e.to_string()),
-        }
-        self.rebuild(true);
     }
 
     /// Lays out the sidebar and the current view from `projects` and
@@ -1476,7 +1422,7 @@ impl App {
     /// sidebar (a deleted project) gives way to the entry in its place.
     fn rebuild(&mut self, keep_index: bool) {
         let index = self.sidebar_index();
-        self.sidebar = self.build_sidebar();
+        self.sidebar = self.views().build_sidebar();
         let mut was = self.selected_row();
         if !self.sidebar.iter().any(|e| e.view == self.view) {
             let entry = self.sidebar[index.min(self.sidebar.len() - 1)];
@@ -1484,7 +1430,7 @@ impl App {
             self.selected = 0;
             was = None;
         }
-        self.rows = self.build_rows(self.view);
+        self.rows = self.views().build_rows(self.view);
         self.columns = self.build_grid();
         match was {
             Some(row) => self.select(row, keep_index),

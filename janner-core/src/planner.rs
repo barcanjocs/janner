@@ -1,0 +1,364 @@
+//! The planner as a front end holds it: the db, everything in it loaded
+//! for the views to read, the last change (for undo), and the day the
+//! views read against. A front end makes changes through `db`, then hands
+//! the `Change` to `record`; `catch_up` takes in what others (the CLI)
+//! wrote meanwhile.
+
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
+
+use crate::db::{Change, Db, DbError};
+use crate::session::Session;
+use crate::task::{Booking, Note, Project, Slot, Task};
+
+pub struct Planner {
+    /// Where changes are made; `record` each one after.
+    pub db: Db,
+    projects: Vec<Project>,
+    tasks: Vec<Task>,
+    sessions: Vec<Session>,
+    notes: Vec<Note>,
+    bookings: Vec<Booking>,
+    /// The day quick add's dates count from and the views read against;
+    /// renewed on every reload.
+    today: NaiveDate,
+    /// `Db::data_version` as of the last reload, to see writes from
+    /// outside.
+    db_version: i64,
+    /// The last change, for `undo`.
+    undo: Option<Change>,
+}
+
+impl Planner {
+    /// The planner in `db`, loaded.
+    pub fn new(db: Db) -> Result<Self, DbError> {
+        let mut planner = Self {
+            db,
+            projects: Vec::new(),
+            tasks: Vec::new(),
+            sessions: Vec::new(),
+            notes: Vec::new(),
+            bookings: Vec::new(),
+            today: Local::now().date_naive(),
+            db_version: 0,
+            undo: None,
+        };
+        planner.reload()?;
+        Ok(planner)
+    }
+
+    /// Copies everything from the db, and renews `today`.
+    pub fn reload(&mut self) -> Result<(), DbError> {
+        self.today = Local::now().date_naive();
+        self.db_version = self.db.data_version()?;
+        self.projects = self.db.projects()?;
+        self.tasks = self.db.tasks()?;
+        self.sessions = self.db.sessions()?;
+        self.notes = self.db.notes()?;
+        self.bookings = self.db.bookings()?;
+        Ok(())
+    }
+
+    /// Reloads when something else (`janner add`, `janner note`) wrote to
+    /// the db since the last reload, and forgets the last change: undoing
+    /// it could put back rows written since. True when it reloaded. Cheap:
+    /// a front end calls it on every tick.
+    pub fn catch_up(&mut self) -> Result<bool, DbError> {
+        if self.db.data_version()? == self.db_version {
+            return Ok(false);
+        }
+        self.undo = None;
+        self.reload()?;
+        Ok(true)
+    }
+
+    /// After a change through `db`: kept for undo, and reloaded. False
+    /// when nothing changed (nothing to undo then, nor to reload).
+    pub fn record(&mut self, change: Change) -> Result<bool, DbError> {
+        if change.is_empty() {
+            return Ok(false);
+        }
+        self.undo = Some(change);
+        self.reload()?;
+        Ok(true)
+    }
+
+    /// As `record`, but undone together with the last change (a focus
+    /// rating with the stop that asked for it).
+    pub fn record_with_last(&mut self, change: Change) -> Result<(), DbError> {
+        match &mut self.undo {
+            Some(undo) => undo.absorb(change),
+            None => self.undo = Some(change),
+        }
+        self.reload()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.undo.is_some()
+    }
+
+    /// Undoes the last change; false when there's none. On an error it's
+    /// kept, to try again.
+    pub fn undo(&mut self) -> Result<bool, DbError> {
+        let Some(change) = self.undo.take() else {
+            return Ok(false);
+        };
+        if let Err(e) = self.db.undo(&change) {
+            self.undo = Some(change);
+            return Err(e);
+        }
+        self.reload()?;
+        Ok(true)
+    }
+
+    /// All projects, archived ones too, by name.
+    pub fn projects(&self) -> &[Project] {
+        &self.projects
+    }
+
+    /// All tasks, by id.
+    pub fn tasks(&self) -> &[Task] {
+        &self.tasks
+    }
+
+    /// All sessions, by start.
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+
+    /// All notes, oldest first.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    /// All bookings, by day and time.
+    pub fn bookings(&self) -> &[Booking] {
+        &self.bookings
+    }
+
+    pub fn today(&self) -> NaiveDate {
+        self.today
+    }
+
+    pub fn task(&self, id: i64) -> Option<&Task> {
+        self.tasks.iter().find(|t| t.id == id)
+    }
+
+    pub fn project(&self, id: Option<i64>) -> Option<&Project> {
+        self.projects.iter().find(|p| Some(p.id) == id)
+    }
+
+    /// The running session, if any.
+    pub fn running(&self) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.ended_at.is_none())
+    }
+
+    /// The task worked on last, which resuming goes back to.
+    pub fn last_work_task(&self) -> Option<&Task> {
+        let session = self.sessions.iter().rev().find(|s| s.task_id.is_some())?;
+        self.task(session.task_id?)
+    }
+
+    /// Time on task `id` and its subtasks, the running session's so far.
+    pub fn spent(&self, id: i64, now: DateTime<Utc>) -> TimeDelta {
+        let subtask = |task_id| self.task(task_id).is_some_and(|t| t.parent_id == Some(id));
+        self.sessions
+            .iter()
+            .filter(|s| s.task_id.is_some_and(|t| t == id || subtask(t)))
+            .map(|s| s.duration(now))
+            .sum()
+    }
+
+    /// Task `id`'s notes, newest first.
+    pub fn task_notes(&self, id: i64) -> impl Iterator<Item = &Note> {
+        self.notes.iter().rev().filter(move |n| n.task_id == id)
+    }
+
+    /// Task `id`'s bookings, by day and time.
+    pub fn bookings_of(&self, id: i64) -> impl Iterator<Item = &Booking> {
+        self.bookings.iter().filter(move |b| b.task_id == id)
+    }
+
+    /// Task `id`'s bookings from today on, as quick add writes them.
+    pub fn future_slots(&self, id: i64) -> Vec<Slot> {
+        self.bookings_of(id)
+            .filter(|b| b.day >= self.today)
+            .map(Booking::slot)
+            .collect()
+    }
+
+    /// The days `task` shows on in the calendars: each day it's booked,
+    /// and its due day.
+    pub fn days_of(&self, task: &Task) -> BTreeSet<NaiveDate> {
+        self.bookings_of(task.id)
+            .map(|b| b.day)
+            .chain(task.due)
+            .collect()
+    }
+
+    /// The soonest day it's coming up on: its first booking from today, or
+    /// its due date, whichever is earlier; else its last booking.
+    pub fn soonest(&self, task: &Task) -> Option<NaiveDate> {
+        let next = self
+            .bookings_of(task.id)
+            .map(|b| b.day)
+            .find(|d| *d >= self.today);
+        [next, task.due]
+            .into_iter()
+            .flatten()
+            .min()
+            .or_else(|| self.bookings_of(task.id).map(|b| b.day).last())
+    }
+
+    /// Time on task `id` (and its subtasks) on `day`.
+    pub fn worked_on(&self, id: i64, day: NaiveDate) -> TimeDelta {
+        let on_it = |task_id: i64| {
+            task_id == id || self.task(task_id).is_some_and(|t| t.parent_id == Some(id))
+        };
+        self.sessions
+            .iter()
+            .filter(|s| s.task_id.is_some_and(on_it))
+            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
+            .map(|s| s.duration(Utc::now()))
+            .sum()
+    }
+
+    /// The bookings `task` missed: on a day before today, with no work on
+    /// it that day, not let go of; none once it's booked again from today
+    /// or it's closed.
+    pub fn missed(&self, task: &Task) -> Vec<&Booking> {
+        let rebooked = self.bookings_of(task.id).any(|b| b.day >= self.today);
+        if task.status.is_closed() || rebooked {
+            return Vec::new();
+        }
+        self.bookings_of(task.id)
+            .filter(|b| b.day < self.today && !b.dismissed)
+            .filter(|b| self.worked_on(task.id, b.day).is_zero())
+            .collect()
+    }
+
+    /// How much more `task` needs booked: with a due date, and open, what
+    /// its estimate still lacks after the work so far and its bookings
+    /// from today (or, with no estimate, a booking at all). `None` when
+    /// it's covered.
+    pub fn to_book(&self, task: &Task) -> Option<i64> {
+        if task.due.is_none() || task.status.is_closed() {
+            return None;
+        }
+        let booked: i64 = self
+            .bookings_of(task.id)
+            .filter(|b| b.day >= self.today)
+            .map(|b| b.minutes)
+            .sum();
+        match task.estimate_minutes {
+            Some(estimate) => {
+                let spent = self.spent(task.id, Utc::now()).num_minutes();
+                let lacking = estimate - spent - booked;
+                (lacking > 0).then_some(lacking)
+            }
+            None => (booked == 0).then_some(0),
+        }
+    }
+
+    /// Every activity used, on sessions, tasks or projects: the most
+    /// recently started first, each once (in any case).
+    pub fn activities(&self) -> Vec<String> {
+        let used = self
+            .sessions
+            .iter()
+            .rev()
+            .filter_map(|s| s.activity.as_ref())
+            .chain(self.tasks.iter().rev().filter_map(|t| t.activity.as_ref()))
+            .chain(self.projects.iter().filter_map(|p| p.activity.as_ref()));
+        let mut activities: Vec<String> = Vec::new();
+        for activity in used {
+            if !activities.iter().any(|a| a.eq_ignore_ascii_case(activity)) {
+                activities.push(activity.clone());
+            }
+        }
+        activities
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::task::Draft;
+
+    static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    /// A planner on a throwaway db, and the db's dir. `planner` is
+    /// declared first so its connection closes before the dir is removed.
+    struct Tmp {
+        planner: Planner,
+        dir: PathBuf,
+    }
+
+    impl Tmp {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "janner-planner-test-{}-{}",
+                std::process::id(),
+                TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let db = Db::open_at(&dir.join("janner.db")).unwrap();
+            Self {
+                planner: Planner::new(db).unwrap(),
+                dir,
+            }
+        }
+
+        fn add(&mut self, title: &str) -> i64 {
+            let draft = Draft {
+                title: title.to_string(),
+                ..Draft::default()
+            };
+            let today = self.planner.today();
+            let (id, change) = self.planner.db.add_task(&draft, None, today).unwrap();
+            assert!(self.planner.record(change).unwrap());
+            id
+        }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_recorded_change_shows_and_undoes() {
+        let mut tmp = Tmp::new();
+        let id = tmp.add("call the bank");
+        assert_eq!(tmp.planner.task(id).unwrap().title, "call the bank");
+        assert!(tmp.planner.can_undo());
+        assert!(tmp.planner.undo().unwrap());
+        assert!(tmp.planner.tasks().is_empty());
+        // Once: there's nothing left to undo.
+        assert!(!tmp.planner.undo().unwrap());
+        // An empty change isn't kept.
+        assert!(!tmp.planner.record(Change::default()).unwrap());
+    }
+
+    #[test]
+    fn catch_up_takes_in_other_writes_and_forgets_undo() {
+        let mut tmp = Tmp::new();
+        let id = tmp.add("call the bank");
+        // Its own writes aren't news.
+        assert!(!tmp.planner.catch_up().unwrap());
+        assert!(tmp.planner.can_undo());
+
+        let mut other = Db::open_at(&tmp.dir.join("janner.db")).unwrap();
+        other.add_note(id, "they said Monday", Utc::now()).unwrap();
+        assert!(tmp.planner.notes().is_empty());
+        assert!(tmp.planner.catch_up().unwrap());
+        assert_eq!(tmp.planner.task_notes(id).count(), 1);
+        assert!(!tmp.planner.can_undo());
+        assert!(!tmp.planner.catch_up().unwrap());
+    }
+}

@@ -4,6 +4,7 @@ mod theme;
 
 #[cfg(debug_assertions)]
 use janner_core::demo;
+use janner_core::planner::Planner;
 use janner_core::{db, files, lock};
 
 use std::io::{self, IsTerminal};
@@ -123,8 +124,9 @@ fn main() {
         }
     };
 
-    let db = match db::Db::open_at(&dir.join(files::DB)) {
-        Ok(db) => db,
+    // Loaded before the terminal is taken, so an error prints plainly.
+    let planner = match db::Db::open_at(&dir.join(files::DB)).and_then(Planner::new) {
+        Ok(planner) => planner,
         Err(e) => {
             eprintln!("janner: {e}");
             std::process::exit(1);
@@ -174,7 +176,7 @@ fn main() {
         restore_hook(info);
     }));
 
-    let mut app = app::App::new(db);
+    let mut app = app::App::new(planner);
     app.use_settings(dir.join(files::SETTINGS));
     let result = run(&mut terminal, &mut app);
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);

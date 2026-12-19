@@ -12,9 +12,10 @@ use ratatui::text::Line;
 
 use std::time::{Duration, Instant};
 
-use super::details::Item;
-use super::views::week_start;
 use super::*;
+use janner_core::db::Db;
+use janner_core::details::{self, Item};
+use janner_core::views::week_start;
 
 static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -35,11 +36,17 @@ impl TestApp {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open_at(&dir.join("janner.db")).unwrap();
-        let mut app = App::new(db);
+        let mut app = App::new(Planner::new(db).unwrap());
         // Most tests are about tasks and projects, which the Projects view
         // shows all of; the views' own tests switch to theirs.
         app.show_view(View::Projects);
         Self { app, dir }
+    }
+
+    /// After writing to the db directly, as a change would.
+    fn reload(&mut self) {
+        self.app.planner.reload().unwrap();
+        self.app.rebuild(true);
     }
 
     /// On a fresh app's own first view.
@@ -51,7 +58,7 @@ impl TestApp {
 
     /// `days` after today, as quick add writes it.
     fn day(&self, days: u64) -> String {
-        (self.app.today + chrono::Days::new(days)).to_string()
+        (self.app.planner.today() + chrono::Days::new(days)).to_string()
     }
 
     fn key(&mut self, code: KeyCode) -> &mut Self {
@@ -188,14 +195,14 @@ fn a_mistake_keeps_the_line_open() {
         "{}",
         t.status()
     );
-    assert!(t.app.tasks.is_empty());
+    assert!(t.app.planner.tasks().is_empty());
     // Fixed, it saves.
     for _ in 0.."someday".len() {
         t.key(KeyCode::Backspace);
     }
     t.keys("2026-12-01").key(KeyCode::Enter);
     assert!(t.app.input.is_none());
-    assert_eq!(t.app.tasks.len(), 1);
+    assert_eq!(t.app.planner.tasks().len(), 1);
 }
 
 #[test]
@@ -210,10 +217,10 @@ fn editing_opens_the_task_as_a_line() {
     t.app
         .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     t.keys("plan the week p:home").key(KeyCode::Enter);
-    let task = &t.app.tasks[0];
+    let task = &t.app.planner.tasks()[0];
     assert_eq!(task.title, "plan the week");
     assert_eq!(task.repeat, None);
-    assert!(t.app.bookings.is_empty());
+    assert!(t.app.planner.bookings().is_empty());
 }
 
 #[test]
@@ -248,13 +255,21 @@ fn working_marks_doing_and_dropping_toggles_back() {
 #[test]
 fn finishing_a_repeating_task_says_when_the_next_is() {
     let mut t = TestApp::new();
-    let tomorrow = t.app.today + chrono::Days::new(1);
-    t.add(&format!("water plants on:{} every:day", t.app.today))
-        .select("water")
-        .keys("x");
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
+    t.add(&format!(
+        "water plants on:{} every:day",
+        t.app.planner.today()
+    ))
+    .select("water")
+    .keys("x");
     assert_eq!(t.status(), "Done: water plants. Next: tomorrow. u undoes.");
-    let next = t.app.tasks[1].id;
-    let days = t.app.bookings_of(next).map(|b| b.day).collect::<Vec<_>>();
+    let next = t.app.planner.tasks()[1].id;
+    let days = t
+        .app
+        .planner
+        .bookings_of(next)
+        .map(|b| b.day)
+        .collect::<Vec<_>>();
     assert_eq!(days, [tomorrow]);
     assert_eq!(
         t.rows()[1],
@@ -340,7 +355,7 @@ fn the_cursor_sits_in_the_input_line() {
 fn a_fresh_app_opens_on_the_overview() {
     let dir = std::env::temp_dir().join(format!("janner-app-fresh-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let app = App::new(Db::open_at(&dir.join("janner.db")).unwrap());
+    let app = App::new(Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap());
     assert_eq!(app.view, View::Overview);
     drop(app);
     let _ = std::fs::remove_dir_all(&dir);
@@ -349,7 +364,7 @@ fn a_fresh_app_opens_on_the_overview() {
 #[test]
 fn the_overview_has_what_needs_a_decision_and_today_only_today() {
     let mut t = TestApp::on_today();
-    let yesterday = (t.app.today - chrono::Days::new(1)).to_string();
+    let yesterday = (t.app.planner.today() - chrono::Days::new(1)).to_string();
     t.add("water plants on:today")
         .add(&format!("pay rent due:{yesterday} p:home"))
         .add("someday");
@@ -360,7 +375,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
     assert_eq!(
         t.rows(),
         [
-            &format!("Today  {}", t.app.today.format("%a %-d %b")),
+            &format!("Today  {}", t.app.planner.today().format("%a %-d %b")),
             "  [ ] water plants  30m",
         ]
     );
@@ -386,7 +401,10 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [ ] water plants  on today 30m",
             &format!(
                 "  [ ] later  on {} 30m",
-                super::text::fmt_day(t.app.today + chrono::Days::new(9), t.app.today)
+                super::text::fmt_day(
+                    t.app.planner.today() + chrono::Days::new(9),
+                    t.app.planner.today()
+                )
             ) as &str,
         ]
     );
@@ -413,7 +431,7 @@ fn adding_under_a_day_schedules_it_there() {
         t.rows()[0],
         format!(
             "Tomorrow  {}",
-            (t.app.today + chrono::Days::new(1)).format("%a %-d %b")
+            (t.app.planner.today() + chrono::Days::new(1)).format("%a %-d %b")
         )
     );
     // Headings aren't picked; under a task, a adds on its day.
@@ -475,7 +493,7 @@ fn adding_something_the_view_doesnt_list_says_where_it_went() {
 #[test]
 fn the_week_is_a_column_a_day() {
     let mut t = TestApp::new();
-    let monday = week_start(t.app.today, 0);
+    let monday = week_start(t.app.planner.today(), 0);
     t.add(&format!("plan on:{monday}"))
         .add(&format!("review on:{}", monday + chrono::Days::new(4)));
     t.keys("6");
@@ -487,7 +505,7 @@ fn the_week_is_a_column_a_day() {
     fresh.keys("6");
     assert_eq!(
         fresh.app.week_day,
-        (fresh.app.today - monday).num_days() as usize
+        (fresh.app.planner.today() - monday).num_days() as usize
     );
     assert_eq!(t.app.columns.len(), 7);
     assert_eq!(t.app.columns[0].len(), 2);
@@ -595,7 +613,7 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
     assert_eq!(t.app.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
-    assert!(t.app.tasks.iter().all(|t| !t.status.is_closed()));
+    assert!(t.app.planner.tasks().iter().all(|t| !t.status.is_closed()));
     t.keys("e").ctrl_u().keys("Jiary").key(KeyCode::Enter);
     assert_eq!(t.app.view_name(t.app.view), "Jiary");
     t.keys("z");
@@ -648,7 +666,8 @@ fn n_writes_a_note() {
     t.keys("they said Monday").key(KeyCode::Enter);
     let notes = t
         .app
-        .notes
+        .planner
+        .notes()
         .iter()
         .map(|n| n.text.as_str())
         .collect::<Vec<_>>();
@@ -657,7 +676,7 @@ fn n_writes_a_note() {
     let wide = t.screen_at(120, 24);
     assert!(wide.contains("Notes  2"), "{wide}");
     assert!(wide.contains("Today"), "{wide}");
-    let time = t.app.notes[0]
+    let time = t.app.planner.notes()[0]
         .created_at
         .with_timezone(&Local)
         .format("%H:%M");
@@ -752,8 +771,8 @@ fn w_works_switches_and_stops() {
     // w on another task switches; the one ended gets the focus question.
     t.select("review").keys("w");
     assert_eq!(
-        t.app.running().unwrap().task_id,
-        t.app.tasks.get(1).map(|t| t.id)
+        t.app.planner.running().unwrap().task_id,
+        t.app.planner.tasks().get(1).map(|t| t.id)
     );
     assert!(
         t.app
@@ -765,10 +784,10 @@ fn w_works_switches_and_stops() {
     t.keys("4");
     assert_eq!(t.status(), "Focus: good. u undoes.");
     assert_eq!(t.app.view, View::Projects);
-    assert_eq!(t.app.sessions[0].focus, Some(4));
+    assert_eq!(t.app.planner.sessions()[0].focus, Some(4));
     // w on the task that runs stops it.
     t.keys("w");
-    assert!(t.app.running().is_none());
+    assert!(t.app.planner.running().is_none());
     t.app.rating.as_mut().unwrap().until = Instant::now();
     t.keys("3");
     assert_eq!(t.app.view, View::Today);
@@ -779,9 +798,9 @@ fn a_rating_undoes_with_what_ended_the_work() {
     let mut t = TestApp::new();
     t.add("a").select("a").keys("w").keys("s").keys("2");
     t.keys("u");
-    let running = t.app.running().unwrap();
+    let running = t.app.planner.running().unwrap();
     assert_eq!(running.focus, None);
-    assert_eq!(t.app.sessions.len(), 1);
+    assert_eq!(t.app.planner.sessions().len(), 1);
 }
 
 #[test]
@@ -797,13 +816,16 @@ fn capital_w_works_on_something_new() {
         "{}",
         t.status()
     );
-    let task = &t.app.tasks[0];
+    let task = &t.app.planner.tasks()[0];
     assert_eq!(task.activity.as_deref(), Some("admin"));
-    assert_eq!(t.app.running().unwrap().activity.as_deref(), Some("admin"));
+    assert_eq!(
+        t.app.planner.running().unwrap().activity.as_deref(),
+        Some("admin")
+    );
     // One undo takes the task and its session.
     t.keys("u");
-    assert!(t.app.tasks.is_empty());
-    assert!(t.app.sessions.is_empty());
+    assert!(t.app.planner.tasks().is_empty());
+    assert!(t.app.planner.sessions().is_empty());
 }
 
 #[test]
@@ -840,7 +862,7 @@ fn done_stops_the_work_and_time_is_kept() {
     t.add("a est:1h").select("a").keys("w");
     assert_eq!(t.rows()[1], "  [●] a  0m/1h");
     t.keys("x");
-    assert!(t.app.running().is_none());
+    assert!(t.app.planner.running().is_none());
     assert!(t.app.rating.is_some());
     t.keys(".").select("a").keys("d");
     assert_eq!(t.status(), "a has time tracked on it; drop it (-) instead.");
@@ -853,13 +875,16 @@ fn a_projects_line_sets_its_activity() {
     t.select("janner").keys("e");
     assert_eq!(t.app.input.as_ref().unwrap().text, "janner");
     t.keys(" @programming").key(KeyCode::Enter);
-    assert_eq!(t.app.projects[0].activity.as_deref(), Some("programming"));
+    assert_eq!(
+        t.app.planner.projects()[0].activity.as_deref(),
+        Some("programming")
+    );
     t.select("janner").keys("e");
     assert_eq!(t.app.input.as_ref().unwrap().text, "janner @programming");
     t.key(KeyCode::Esc);
     t.select("[ ] a").keys("w");
     assert_eq!(
-        t.app.running().unwrap().activity.as_deref(),
+        t.app.planner.running().unwrap().activity.as_deref(),
         Some("programming")
     );
 }
@@ -923,10 +948,13 @@ fn the_details_edit_a_tasks_fields() {
     );
     t.keys("fri").key(KeyCode::Enter);
     assert_eq!(t.status(), "Saved. u undoes.");
-    assert!(t.app.tasks[0].due.is_some());
+    assert!(t.app.planner.tasks()[0].due.is_some());
     // The rest is as it was.
-    assert_eq!(t.app.tasks[0].estimate_minutes, Some(120));
-    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("writing"));
+    assert_eq!(t.app.planner.tasks()[0].estimate_minutes, Some(120));
+    assert_eq!(
+        t.app.planner.tasks()[0].activity.as_deref(),
+        Some("writing")
+    );
     // Empty clears; a mistake keeps the line open.
     t.keys("j").key(KeyCode::Enter);
     assert_eq!(t.app.input.as_ref().unwrap().text, "2h");
@@ -937,22 +965,28 @@ fn the_details_edit_a_tasks_fields() {
         t.status()
     );
     t.ctrl_u().key(KeyCode::Enter);
-    assert_eq!(t.app.tasks[0].estimate_minutes, None);
+    assert_eq!(t.app.planner.tasks()[0].estimate_minutes, None);
 
     // The activity completes whole, without its @.
     t.keys("jj").keys("e");
     assert_eq!(t.app.input.as_ref().unwrap().text, "writing");
     t.ctrl_u().keys("wr").key(KeyCode::Tab).key(KeyCode::Enter);
-    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("writing"));
+    assert_eq!(
+        t.app.planner.tasks()[0].activity.as_deref(),
+        Some("writing")
+    );
     t.keys("e")
         .ctrl_u()
         .keys("@\"deep work\"")
         .key(KeyCode::Enter);
-    assert_eq!(t.app.tasks[0].activity.as_deref(), Some("deep work"));
+    assert_eq!(
+        t.app.planner.tasks()[0].activity.as_deref(),
+        Some("deep work")
+    );
 
     // Notes come after the fields: n writes one, and it's selected.
     t.keys("n").keys("tag it").key(KeyCode::Enter);
-    let note = t.app.notes[0].id;
+    let note = t.app.planner.notes()[0].id;
     assert_eq!(t.app.selected_item(), Some(Item::Note(note)));
     t.keys("g").keys("G");
     assert_eq!(t.app.selected_item(), Some(Item::Note(note)));
@@ -960,15 +994,15 @@ fn the_details_edit_a_tasks_fields() {
     t.keys("e");
     assert_eq!(t.app.input.as_ref().unwrap().text, "tag it");
     t.ctrl_u().keys("tag v1").key(KeyCode::Enter);
-    assert_eq!(t.app.notes[0].text, "tag v1");
+    assert_eq!(t.app.planner.notes()[0].text, "tag v1");
     t.keys("e").ctrl_u().key(KeyCode::Enter);
     assert_eq!(t.status(), "Deleted the note. u undoes.");
-    assert!(t.app.notes.is_empty());
+    assert!(t.app.planner.notes().is_empty());
     t.keys("u");
-    assert_eq!(t.app.notes[0].text, "tag v1");
+    assert_eq!(t.app.planner.notes()[0].text, "tag v1");
     // Task keys still work here.
     t.keys("x");
-    assert!(t.app.tasks[0].status.is_closed());
+    assert!(t.app.planner.tasks()[0].status.is_closed());
 }
 
 #[test]
@@ -1062,18 +1096,18 @@ fn the_focus_view_shows_the_session_alone() {
     // Its keys are the session's, on the task being worked on (not the
     // one selected): n notes it, x finishes it.
     t.keys("n").keys("second").key(KeyCode::Enter);
-    let write = t.app.tasks[0].id;
-    assert!(t.app.notes.iter().all(|n| n.task_id == write));
+    let write = t.app.planner.tasks()[0].id;
+    assert!(t.app.planner.notes().iter().all(|n| n.task_id == write));
     // List keys do nothing here.
     t.keys("jd");
-    assert_eq!(t.app.tasks.len(), 2);
+    assert_eq!(t.app.planner.tasks().len(), 2);
     t.keys("x");
-    assert!(t.app.tasks[0].status.is_closed());
-    assert!(t.app.running().is_none());
+    assert!(t.app.planner.tasks()[0].status.is_closed());
+    assert!(t.app.planner.running().is_none());
     // The rating shows in the panel.
     assert!(t.screen_at(120, 30).contains("How focused was"));
     t.keys("4");
-    assert_eq!(t.app.sessions[0].focus, Some(4));
+    assert_eq!(t.app.planner.sessions()[0].focus, Some(4));
     // Rated, with nothing running, it has closed by itself.
     assert!(!t.app.focus_shown());
     assert!(!t.screen_at(120, 30).contains("Focus "));
@@ -1136,21 +1170,28 @@ fn new_tasks_go_to_the_inbox() {
 #[test]
 fn t_and_capital_t_schedule_and_unschedule() {
     let mut t = TestApp::new();
-    let tomorrow = t.app.today + chrono::Days::new(1);
-    let days = |t: &TestApp| t.app.bookings.iter().map(|b| b.day).collect::<Vec<_>>();
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
+    let days = |t: &TestApp| {
+        t.app
+            .planner
+            .bookings()
+            .iter()
+            .map(|b| b.day)
+            .collect::<Vec<_>>()
+    };
     t.add("an idea").select("an idea").keys("t");
     assert_eq!(t.status(), "an idea is booked for today. u undoes.");
-    assert_eq!(days(&t), [t.app.today]);
+    assert_eq!(days(&t), [t.app.planner.today()]);
     // T books tomorrow too: a task can be booked for many days.
     t.keys("T");
-    assert_eq!(days(&t), [t.app.today, tomorrow]);
+    assert_eq!(days(&t), [t.app.planner.today(), tomorrow]);
     // Again, it takes that day off.
     t.keys("T");
     assert_eq!(
         t.status(),
         "an idea isn't booked for tomorrow any more. u undoes."
     );
-    assert_eq!(days(&t), [t.app.today]);
+    assert_eq!(days(&t), [t.app.planner.today()]);
 }
 
 #[test]
@@ -1177,13 +1218,13 @@ fn p_moves_a_task_to_a_project() {
         t.status(),
         "Moved an idea to garden, a new project. u undoes."
     );
-    assert!(t.app.projects.iter().any(|p| p.name == "garden"));
+    assert!(t.app.planner.projects().iter().any(|p| p.name == "garden"));
     // And back to the Inbox.
     t.select("an idea")
         .keys("p")
         .keys("inb")
         .key(KeyCode::Enter);
-    assert_eq!(t.app.tasks[1].project_id, None);
+    assert_eq!(t.app.planner.tasks()[1].project_id, None);
     // Esc closes it, moving nothing.
     t.select("tidy").keys("p").key(KeyCode::Esc);
     assert!(t.app.overlay.is_none());
@@ -1400,12 +1441,12 @@ fn dragging_a_border_resizes_and_is_remembered() {
 #[test]
 fn the_month_is_a_box_a_day() {
     let mut t = TestApp::on_today();
-    let today = t.app.today;
+    let today = t.app.planner.today();
     t.add("water plants on:today").add("plan on:today");
     t.keys("7");
     assert_eq!(t.app.view, View::Month);
     // A whole number of weeks, Monday first, with today's month in it.
-    let (first, start, weeks) = super::views::month_grid(today, 0);
+    let (first, start, weeks) = janner_core::views::month_grid(today, 0);
     assert_eq!(t.app.columns.len(), weeks * 7);
     assert_eq!(start, week_start(first, 0));
     // On today's box: its tasks, and a adds there.
@@ -1428,7 +1469,7 @@ fn the_month_is_a_box_a_day() {
     }
     // ] and [: the months after and before, on their first day.
     t.keys("]");
-    let (next, start, _) = super::views::month_grid(today, 1);
+    let (next, start, _) = janner_core::views::month_grid(today, 1);
     assert_eq!(start + chrono::Days::new(t.app.week_day as u64), next);
     assert!(t.screen_at(120, 30).contains("next month"));
     t.keys("[[");
@@ -1440,7 +1481,7 @@ fn the_month_is_a_box_a_day() {
 
 /// 9:00 local `days` before today, for sessions in the past.
 fn morning(t: &TestApp, days: u64) -> chrono::DateTime<chrono::Utc> {
-    let day = t.app.today - chrono::Days::new(days);
+    let day = t.app.planner.today() - chrono::Days::new(days);
     day.and_hms_opt(9, 0, 0)
         .unwrap()
         .and_local_timezone(Local)
@@ -1451,19 +1492,20 @@ fn morning(t: &TestApp, days: u64) -> chrono::DateTime<chrono::Utc> {
 #[test]
 fn a_booking_with_no_work_that_day_is_missed() {
     let mut t = TestApp::on_today();
-    let yesterday = (t.app.today - chrono::Days::new(1)).to_string();
-    let before = (t.app.today - chrono::Days::new(2)).to_string();
+    let yesterday = (t.app.planner.today() - chrono::Days::new(1)).to_string();
+    let before = (t.app.planner.today() - chrono::Days::new(2)).to_string();
     t.add(&format!("skipped on:{yesterday} 14:00 1h p:work"))
         .add(&format!("partly on:{yesterday} 14:00 1h p:work"))
         .add(&format!("long ago on:{before} p:work"));
     // Some work on one of them, that day: short, not missed.
-    let partly = t.app.tasks[1].id;
-    t.app.db.start_work(partly, morning(&t, 1)).unwrap();
+    let partly = t.app.planner.tasks()[1].id;
+    t.app.planner.db.start_work(partly, morning(&t, 1)).unwrap();
     t.app
+        .planner
         .db
         .stop(morning(&t, 1) + chrono::TimeDelta::minutes(25))
         .unwrap();
-    t.app.reload();
+    t.reload();
     // The Overview has what needs a decision.
     t.keys("1");
     let rows = t.rows();
@@ -1571,11 +1613,11 @@ fn the_bookings_field_edits_those_ahead() {
     t.add("review on:tomorrow 9:00").select("review");
     t.key(KeyCode::Tab).keys("jj").key(KeyCode::Enter);
     let input = t.app.input.as_ref().unwrap();
-    let tomorrow = t.app.today + chrono::Days::new(1);
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     assert_eq!(input.text, format!("{tomorrow} 09:00"));
     t.keys(", fri 1h").key(KeyCode::Enter);
-    assert_eq!(t.app.bookings.len(), 2);
-    assert_eq!(t.app.bookings[1].minutes, 60);
+    assert_eq!(t.app.planner.bookings().len(), 2);
+    assert_eq!(t.app.planner.bookings()[1].minutes, 60);
     // e on the task writes them on its line.
     t.key(KeyCode::Esc).keys("e");
     assert!(
@@ -1648,7 +1690,7 @@ fn slot(t: &TestApp) -> (chrono::NaiveDate, i64, i64) {
 #[test]
 fn o_picks_a_slot_on_the_days_timeline() {
     let mut t = TestApp::new();
-    let tomorrow = t.app.today + chrono::Days::new(1);
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     // Tomorrow 9:00–10:00 is taken.
     t.add("standup on:tomorrow 9:00 1h");
     t.add("report est:2h30 due:fri").select("report").keys("o");
@@ -1677,9 +1719,10 @@ fn o_picks_a_slot_on_the_days_timeline() {
         t.status(),
         "Booked report for tomorrow 10:30–12:15. u undoes."
     );
-    let report = t.app.tasks[1].id;
+    let report = t.app.planner.tasks()[1].id;
     let booked = t
         .app
+        .planner
         .bookings_of(report)
         .map(|b| b.slot())
         .collect::<Vec<_>>();
@@ -1687,7 +1730,7 @@ fn o_picks_a_slot_on_the_days_timeline() {
     assert_eq!(booked[0].minutes, 105);
     // Esc books nothing.
     t.keys("o").key(KeyCode::Esc);
-    assert_eq!(t.app.bookings_of(report).count(), 1);
+    assert_eq!(t.app.planner.bookings_of(report).count(), 1);
 }
 
 #[test]
@@ -1696,9 +1739,9 @@ fn capital_o_books_the_soonest_free_time_today() {
     t.add("a").select("[ ] a").keys("O");
     let status = t.status();
     // Before the working day's over: booked today; after, it says so.
-    match t.app.bookings.first() {
+    match t.app.planner.bookings().first() {
         Some(booking) => {
-            assert_eq!(booking.day, t.app.today);
+            assert_eq!(booking.day, t.app.planner.today());
             assert_eq!(booking.minutes, 30);
             assert!(status.starts_with("Booked a for today"), "{status}");
         }
@@ -1712,8 +1755,8 @@ fn dragging_on_a_timeline_books_the_selected_task() {
     let mut t = TestApp::new();
     t.add("review on:tomorrow").keys("6");
     // Tomorrow is in this week unless today is Sunday; then next week's.
-    let tomorrow = t.app.today + chrono::Days::new(1);
-    if week_start(tomorrow, 0) != week_start(t.app.today, 0) {
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
+    if week_start(tomorrow, 0) != week_start(t.app.planner.today(), 0) {
         t.keys("]");
     }
     // On tomorrow's column, its task.
@@ -1761,9 +1804,10 @@ fn dragging_on_a_timeline_books_the_selected_task() {
     // What goes in it? The selected task is first.
     assert!(matches!(t.app.overlay, Some(Overlay::Slot(_))));
     t.key(KeyCode::Enter);
-    let id = t.app.tasks[0].id;
+    let id = t.app.planner.tasks()[0].id;
     let timed = t
         .app
+        .planner
         .bookings_of(id)
         .filter(|b| b.start.is_some())
         .map(|b| (b.day, b.minutes))
@@ -1775,7 +1819,7 @@ fn dragging_on_a_timeline_books_the_selected_task() {
 fn each_step_moves_the_slot_a_row_in_the_picker() {
     let mut t = TestApp::new();
     t.add("a").select("[ ] a").keys("o");
-    let tomorrow = t.app.today + chrono::Days::new(1);
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     if slot(&t).0 != tomorrow {
         t.keys("l");
     }
@@ -1810,7 +1854,7 @@ fn typing_a_time_in_the_picker_jumps_there() {
     t.keys("j").keys("1");
     assert_eq!(slot(&t).1, 60);
     t.keys("6:45").key(KeyCode::Enter);
-    let start = t.app.bookings[0].start.unwrap();
+    let start = t.app.planner.bookings()[0].start.unwrap();
     assert_eq!(start.format("%H:%M").to_string(), "16:45");
 }
 
@@ -1820,7 +1864,7 @@ fn the_picker_opens_on_half_past_seven() {
     t.add("a").select("[ ] a").keys("o");
     let first_row = |t: &mut TestApp, start: i64| {
         if let Some(Overlay::Book(b)) = &mut t.app.overlay {
-            (b.day, b.start) = (t.app.today + chrono::Days::new(1), start);
+            (b.day, b.start) = (t.app.planner.today() + chrono::Days::new(1), start);
             b.scroll.set(usize::MAX);
         }
         t.screen_at(120, 40);
@@ -1863,7 +1907,7 @@ fn behind_a_box_or_a_picker_it_fades() {
 #[test]
 fn tomorrow_plans_the_next_day() {
     let mut t = TestApp::on_today();
-    let tomorrow = t.app.today + chrono::Days::new(1);
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     t.add("standup on:tomorrow 9:00")
         .add("unfinished on:today")
         .add("carried on:today on:tomorrow")
@@ -1940,7 +1984,10 @@ fn the_list_sets_details_right_and_groups_apart() {
 #[test]
 fn h_turns_the_hints_off_and_on() {
     let mut t = TestApp::on_today();
-    t.add(&format!("x on:{}", t.app.today - chrono::Days::new(1)));
+    t.add(&format!(
+        "x on:{}",
+        t.app.planner.today() - chrono::Days::new(1)
+    ));
     t.keys("1");
     assert!(t.rows().iter().any(|r| r.contains("booked, not worked on")));
     t.keys("H");
@@ -1974,14 +2021,18 @@ fn today_shows_how_the_day_is_going() {
     let mut t = TestApp::on_today();
     t.add("review on:today 9:00 1h p:work")
         .add("unplanned p:work");
-    let (review, unplanned) = (t.app.tasks[0].id, t.app.tasks[1].id);
+    let (review, unplanned) = (t.app.planner.tasks()[0].id, t.app.planner.tasks()[1].id);
     // Work today: 45m on the booked one, 15m unplanned.
     let nine = morning(&t, 0);
     let minutes = chrono::TimeDelta::minutes;
-    t.app.db.start_work(review, nine).unwrap();
-    t.app.db.start_work(unplanned, nine + minutes(45)).unwrap();
-    t.app.db.stop(nine + minutes(60)).unwrap();
-    t.app.reload();
+    t.app.planner.db.start_work(review, nine).unwrap();
+    t.app
+        .planner
+        .db
+        .start_work(unplanned, nine + minutes(45))
+        .unwrap();
+    t.app.planner.db.stop(nine + minutes(60)).unwrap();
+    t.reload();
     t.app.rating = None;
     let screen = t.screen_at(220, 64);
     if Local::now() > nine.with_timezone(&Local) + minutes(60) {
@@ -2034,7 +2085,7 @@ fn the_timeline_is_centred_under_the_tasks() {
 #[test]
 fn a_dragged_slot_takes_a_task_or_makes_one() {
     let mut t = TestApp::new();
-    let tomorrow = t.app.today + chrono::Days::new(1);
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     t.add("review p:work").add("write");
     // As a drag ending would open it.
     t.app.open_slot_picker(tomorrow, 14 * 60, 90);
@@ -2054,14 +2105,22 @@ fn a_dragged_slot_takes_a_task_or_makes_one() {
         t.status(),
         "Added call mum, booked tomorrow 16:00–16:30. u undoes."
     );
-    let mum = t.app.tasks.iter().find(|t| t.title == "call mum").unwrap();
+    let mum = t
+        .app
+        .planner
+        .tasks()
+        .iter()
+        .find(|t| t.title == "call mum")
+        .unwrap();
     assert!(
         t.app
+            .planner
             .project(mum.project_id)
             .is_some_and(|p| p.name == "home")
     );
     let booked = t
         .app
+        .planner
         .bookings_of(mum.id)
         .map(|b| b.slot())
         .collect::<Vec<_>>();
@@ -2079,7 +2138,8 @@ fn the_calendars_details_are_the_task_or_the_day() {
     t.add("review on:today 9:00 1h est:1h");
     t.keys("6");
     // The week: on the task, its details (focusable, to edit).
-    t.app.week_day = (t.app.today - week_start(t.app.today, 0)).num_days() as usize;
+    t.app.week_day =
+        (t.app.planner.today() - week_start(t.app.planner.today(), 0)).num_days() as usize;
     t.app.selected = 1;
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Details"), "{screen}");
@@ -2097,13 +2157,17 @@ fn the_calendars_details_are_the_task_or_the_day() {
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Booked"), "{screen}");
     let hits = t.app.hits.borrow();
-    assert!(hits.timelines.iter().any(|(_, day, _)| *day == t.app.today));
+    assert!(
+        hits.timelines
+            .iter()
+            .any(|(_, day, _)| *day == t.app.planner.today())
+    );
 }
 
 #[test]
 fn the_weeks_hours_line_up() {
     let mut t = TestApp::new();
-    let monday = week_start(t.app.today, 0);
+    let monday = week_start(t.app.planner.today(), 0);
     for i in 0..4 {
         t.add(&format!("busy {i} on:{monday}"));
     }
@@ -2136,12 +2200,13 @@ fn c_captures_to_the_inbox_where_you_are() {
     // In the Inbox, with no day; the view and selection unmoved.
     let caught = t
         .app
-        .tasks
+        .planner
+        .tasks()
         .iter()
         .find(|t| t.title == "call the plumber")
         .unwrap();
     assert_eq!(caught.project_id, None);
-    assert!(t.app.bookings_of(caught.id).next().is_none());
+    assert!(t.app.planner.bookings_of(caught.id).next().is_none());
     assert_eq!(t.app.view, view);
     assert_eq!(t.app.selected_task().map(|t| t.id), selected);
     // From the focus view too.
@@ -2151,7 +2216,7 @@ fn c_captures_to_the_inbox_where_you_are() {
         .keys("an idea")
         .key(KeyCode::Enter);
     assert!(t.app.focus_shown());
-    assert!(t.app.tasks.iter().any(|t| t.title == "an idea"));
+    assert!(t.app.planner.tasks().iter().any(|t| t.title == "an idea"));
 }
 
 #[test]
@@ -2161,29 +2226,31 @@ fn writes_from_outside_show_on_the_next_tick() {
     let id = t.app.selected_task().unwrap().id;
     // Its own writes don't count as outside ones: undo stays.
     t.app.catch_up();
-    assert!(t.app.undo.is_some());
+    assert!(t.app.planner.can_undo());
 
     // What `janner note` and `janner add` do, from another connection.
     let mut other = Db::open_at(&t.dir.join("janner.db")).unwrap();
     other
         .add_note(id, "line one\nline two", Utc::now())
         .unwrap();
-    let draft = janner_core::quick_add::parse("ask about the fee", t.app.today).unwrap();
-    other.add_task(&draft, Some(id), t.app.today).unwrap();
-    assert!(t.app.notes.is_empty());
+    let draft = janner_core::quick_add::parse("ask about the fee", t.app.planner.today()).unwrap();
+    other
+        .add_task(&draft, Some(id), t.app.planner.today())
+        .unwrap();
+    assert!(t.app.planner.notes().is_empty());
 
     t.app.catch_up();
-    assert_eq!(t.app.notes.len(), 1);
+    assert_eq!(t.app.planner.notes().len(), 1);
     assert!(t.rows().iter().any(|r| r.contains("ask about the fee")));
     // Undoing the add now could take what was written since with it.
-    assert!(t.app.undo.is_none());
+    assert!(!t.app.planner.can_undo());
     t.keys("u");
     assert_eq!(t.status(), "Nothing to undo.");
 
     // A note's line breaks show as lines.
     t.select("call the bank");
     let wide = t.screen_at(120, 24);
-    let time = t.app.notes[0]
+    let time = t.app.planner.notes()[0]
         .created_at
         .with_timezone(&Local)
         .format("%H:%M");
@@ -2223,12 +2290,12 @@ fn shift_enter_breaks_a_notes_line() {
     assert!(screen.contains("Shift+Enter new line"), "{screen}");
     t.key(KeyCode::Enter);
     assert_eq!(
-        t.app.notes[0].text,
+        t.app.planner.notes()[0].text,
         "asked about the fee\n- they said Monday\n- call back"
     );
     // Editing it opens it with its lines.
     t.key(KeyCode::Tab).keys("G").keys("e");
-    assert_eq!(t.input_text(), t.app.notes[0].text);
+    assert_eq!(t.input_text(), t.app.planner.notes()[0].text);
 }
 
 #[test]
@@ -2237,7 +2304,7 @@ fn shift_enter_saves_a_one_line_box() {
     t.keys("a").ctrl_u().keys("call the bank");
     t.key_with(KeyCode::Enter, KeyModifiers::SHIFT);
     assert!(t.app.input.is_none());
-    assert_eq!(t.app.tasks[0].title, "call the bank");
+    assert_eq!(t.app.planner.tasks()[0].title, "call the bank");
 }
 
 #[test]
@@ -2273,8 +2340,8 @@ fn a_paste_goes_in_whole() {
         t.status(),
         "Nothing to paste into: open a box first (a, n, e)."
     );
-    assert_eq!(t.app.tasks.len(), 1);
-    assert_eq!(t.app.tasks[0].status, Status::Todo);
+    assert_eq!(t.app.planner.tasks().len(), 1);
+    assert_eq!(t.app.planner.tasks()[0].status, Status::Todo);
 
     // In a note, its line breaks stay, whatever the terminal sent.
     t.keys("n").keys("Notes: ");

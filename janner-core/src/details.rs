@@ -1,0 +1,180 @@
+//! A task's details as a front end lists them: its fields, then its
+//! notes; each field shown and edited on its own, written as quick add
+//! writes it (a day as `2026-11-30`), empty clearing it.
+
+use crate::db::{Change, DbError};
+use crate::planner::Planner;
+use crate::quick_add;
+use crate::repeat::Repeat;
+use crate::task::{Draft, Task};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Title,
+    Project,
+    /// Its bookings from today on.
+    Booked,
+    Due,
+    Estimate,
+    Repeat,
+    Activity,
+}
+
+/// A line of a task's details: a field, or a note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    Field(Field),
+    /// A note, by id.
+    Note(i64),
+}
+
+impl Field {
+    /// Its name in the details, as quick add's prefix where it has one.
+    pub fn name(self) -> &'static str {
+        match self {
+            Field::Title => "title",
+            Field::Project => "project",
+            Field::Booked => "on",
+            Field::Due => "due",
+            Field::Estimate => "est",
+            Field::Repeat => "every",
+            Field::Activity => "activity",
+        }
+    }
+
+    /// What it's called while it's edited.
+    pub fn title(self) -> &'static str {
+        match self {
+            Field::Title => "Title",
+            Field::Project => "Project",
+            Field::Booked => "Bookings",
+            Field::Due => "Due date",
+            Field::Estimate => "Estimate",
+            Field::Repeat => "Repeat",
+            Field::Activity => "Activity",
+        }
+    }
+}
+
+/// The fields `task` has, in order. A subtask's project and repeat are
+/// its task's, so it has neither.
+pub fn fields(task: &Task) -> Vec<Field> {
+    let top = task.parent_id.is_none();
+    [
+        (Field::Title, true),
+        (Field::Project, top),
+        (Field::Booked, true),
+        (Field::Due, true),
+        (Field::Estimate, true),
+        (Field::Repeat, top),
+        (Field::Activity, true),
+    ]
+    .into_iter()
+    .filter_map(|(field, has)| has.then_some(field))
+    .collect()
+}
+
+impl Planner {
+    /// `task`'s items in order: its fields, then its notes, newest first.
+    pub fn items(&self, task: &Task) -> Vec<Item> {
+        let notes = self.task_notes(task.id).map(|n| Item::Note(n.id));
+        fields(task)
+            .into_iter()
+            .map(Item::Field)
+            .chain(notes)
+            .collect()
+    }
+
+    /// `field` of `task` as it's edited: as quick add writes it, empty
+    /// when it isn't set.
+    pub fn field_text(&self, task: &Task, field: Field) -> String {
+        match field {
+            Field::Title => Some(task.title.clone()),
+            Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
+            Field::Booked => Some(quick_add::format_slots(&self.future_slots(task.id))),
+            Field::Due => task.due.map(|d| match task.due_time {
+                Some(time) => format!("{d} {}", time.format("%H:%M")),
+                None => d.to_string(),
+            }),
+            Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
+            Field::Repeat => task.repeat.map(|r| r.to_string()),
+            Field::Activity => task.activity.clone(),
+        }
+        .unwrap_or_default()
+    }
+
+    /// Sets `field` of task `id` from `text`, the rest as it was; `record`
+    /// the change after.
+    pub fn save_field(&mut self, id: i64, field: Field, text: &str) -> Result<Change, DbError> {
+        let today = self.today();
+        let task = self
+            .task(id)
+            .ok_or_else(|| DbError::Invalid(format!("There's no task #{id}.")))?;
+        let mut draft = Draft {
+            title: task.title.clone(),
+            project: match task.parent_id {
+                Some(_) => None,
+                None => self.project(task.project_id).map(|p| p.name.clone()),
+            },
+            due: task.due,
+            due_time: task.due_time,
+            bookings: self.future_slots(id),
+            estimate_minutes: task.estimate_minutes,
+            repeat: task.repeat,
+            activity: task.activity.clone(),
+        };
+        let text = text.trim();
+        let value = (!text.is_empty()).then_some(text);
+        let invalid = DbError::Invalid;
+        match field {
+            Field::Title => draft.title = text.to_string(),
+            Field::Project => draft.project = value.map(str::to_string),
+            Field::Booked => {
+                let slots = quick_add::parse_slots(text, today).map_err(invalid)?;
+                return self.db.set_bookings(id, &slots, today);
+            }
+            // A day, and maybe a time: `fri 17:00`.
+            Field::Due => {
+                let mut words = text.split_whitespace();
+                draft.due = words
+                    .next()
+                    .map(|v| quick_add::parse_date(v, today))
+                    .transpose()
+                    .map_err(invalid)?;
+                draft.due_time = match words.next() {
+                    Some(v) => Some(
+                        quick_add::parse_time(v)
+                            .ok_or_else(|| invalid(format!("{v} isn't a time; try 17:00.")))?,
+                    ),
+                    None => None,
+                };
+            }
+            Field::Estimate => {
+                draft.estimate_minutes = value
+                    .map(quick_add::parse_estimate)
+                    .transpose()
+                    .map_err(invalid)?;
+            }
+            Field::Repeat => {
+                draft.repeat = value
+                    .map(|v| {
+                        Repeat::parse(v).ok_or_else(|| {
+                            format!(
+                                "{v} isn't a repeat; try day, weekday, week, month, mon,thu or 2w."
+                            )
+                        })
+                    })
+                    .transpose()
+                    .map_err(invalid)?;
+            }
+            // As quick add writes it or not: `@"deep work"` or deep work.
+            Field::Activity => {
+                draft.activity = value.map(|v| {
+                    let v = v.strip_prefix('@').unwrap_or(v);
+                    v.trim_matches('"').trim().to_string()
+                });
+            }
+        }
+        self.db.edit_task(id, &draft, today)
+    }
+}

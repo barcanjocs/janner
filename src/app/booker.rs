@@ -76,18 +76,19 @@ impl App {
     /// (its estimate, less the work so far and what's booked from today),
     /// in steps, at most two hours; else the default.
     fn slot_length(&self, id: i64) -> i64 {
-        let Some(task) = self.task(id) else {
+        let Some(task) = self.planner.task(id) else {
             return BOOKING_DEFAULT;
         };
         let Some(estimate) = task.estimate_minutes else {
             return BOOKING_DEFAULT;
         };
         let booked: i64 = self
+            .planner
             .bookings_of(id)
-            .filter(|b| b.day >= self.today)
+            .filter(|b| b.day >= self.planner.today())
             .map(|b| b.minutes)
             .sum();
-        let spent = self.spent(id, chrono::Utc::now()).num_minutes();
+        let spent = self.planner.spent(id, chrono::Utc::now()).num_minutes();
         let left = estimate - spent - booked;
         match left <= 0 {
             true => BOOKING_DEFAULT,
@@ -99,13 +100,21 @@ impl App {
     /// task's title.
     pub(super) fn taken(&self, day: NaiveDate) -> Vec<(i64, i64, &str)> {
         let minutes = |t: NaiveTime| i64::from(t.hour() * 60 + t.minute());
-        self.bookings
+        self.planner
+            .bookings()
             .iter()
             .filter(|b| b.day == day)
-            .filter(|b| self.task(b.task_id).is_some_and(|t| self.shown(t)))
+            .filter(|b| {
+                self.planner
+                    .task(b.task_id)
+                    .is_some_and(|t| self.views().shown(t))
+            })
             .filter_map(|b| {
                 let start = minutes(b.start?);
-                let title = self.task(b.task_id).map_or("", |t| t.title.as_str());
+                let title = self
+                    .planner
+                    .task(b.task_id)
+                    .map_or("", |t| t.title.as_str());
                 Some((start, start + b.minutes, title))
             })
             .collect()
@@ -133,7 +142,7 @@ impl App {
     /// day's start.
     fn earliest(&self, day: NaiveDate) -> i64 {
         let start = i64::from(self.settings.day_start) * 60;
-        match day == self.today {
+        match day == self.planner.today() {
             true => {
                 let now = Local::now().time();
                 start.max(i64::from(now.hour() * 60 + now.minute()))
@@ -145,8 +154,8 @@ impl App {
     /// The day the view plans: tomorrow in Tomorrow, else today.
     fn planned_day(&self) -> NaiveDate {
         match self.view {
-            super::views::View::Tomorrow => self.today + Days::new(1),
-            _ => self.today,
+            janner_core::views::View::Tomorrow => self.planner.today() + Days::new(1),
+            _ => self.planner.today(),
         }
     }
 
@@ -191,14 +200,14 @@ impl App {
             None => self.error(format!(
                 "No free {} left {}; o picks another day.",
                 quick_add::format_estimate(minutes),
-                fmt_day(day, self.today)
+                fmt_day(day, self.planner.today())
             )),
         }
     }
 
     /// Books task `id` on `day` from `start` (minutes) for `minutes`.
     pub(super) fn book(&mut self, id: i64, day: NaiveDate, start: i64, minutes: i64) {
-        let Some(title) = self.task(id).map(|t| t.title.clone()) else {
+        let Some(title) = self.planner.task(id).map(|t| t.title.clone()) else {
             return;
         };
         let time = NaiveTime::from_hms_opt((start / 60) as u32, (start % 60) as u32, 0);
@@ -209,11 +218,11 @@ impl App {
         };
         let notice = format!(
             "Booked {title} for {} {}–{}.",
-            fmt_day(day, self.today),
+            fmt_day(day, self.planner.today()),
             clock(start),
             clock(start + minutes)
         );
-        match self.db.add_booking(id, slot) {
+        match self.planner.db.add_booking(id, slot) {
             Ok(change) => self.changed(change, notice),
             Err(e) => self.error(e.to_string()),
         }
@@ -266,7 +275,9 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => start -= BOOKING_STEP,
             KeyCode::Char('J') => minutes += BOOKING_STEP,
             KeyCode::Char('K') => minutes -= BOOKING_STEP,
-            KeyCode::Left | KeyCode::Char('h') if day > self.today => day = day - Days::new(1),
+            KeyCode::Left | KeyCode::Char('h') if day > self.planner.today() => {
+                day = day - Days::new(1)
+            }
             KeyCode::Right | KeyCode::Char('l') => day = day + Days::new(1),
             KeyCode::Char('g') => match self.next_free(day, self.earliest(day), minutes) {
                 Some(free) => start = free,
@@ -309,7 +320,10 @@ impl App {
             height,
         };
         frame.render_widget(Clear, modal);
-        let title = self.task(booker.task).map_or("", |t| t.title.as_str());
+        let title = self
+            .planner
+            .task(booker.task)
+            .map_or("", |t| t.title.as_str());
         let inner_width = usize::from(width.saturating_sub(6));
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
@@ -331,11 +345,11 @@ impl App {
         };
         let mut lines = Vec::new();
         let mut about = vec![Span::styled(
-            format!("← {} →", fmt_day(booker.day, self.today)),
+            format!("← {} →", fmt_day(booker.day, self.planner.today())),
             theme::VALUE,
         )];
-        if let Some(task) = self.task(booker.task) {
-            if let Some(left) = self.to_book(task).filter(|&m| m > 0) {
+        if let Some(task) = self.planner.task(booker.task) {
+            if let Some(left) = self.planner.to_book(task).filter(|&m| m > 0) {
                 about.push(Span::styled(
                     format!("   {} to book", quick_add::format_estimate(left)),
                     theme::DETAIL,
@@ -343,7 +357,7 @@ impl App {
             }
             if let Some(due) = task.due {
                 about.push(Span::styled(
-                    format!(" · due {}", fmt_day(due, self.today)),
+                    format!(" · due {}", fmt_day(due, self.planner.today())),
                     theme::DETAIL,
                 ));
             }
