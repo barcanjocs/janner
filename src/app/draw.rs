@@ -323,26 +323,9 @@ impl App {
         Some((name, bar))
     }
 
-    /// A view's name: the sidebar's, and the list's title.
-    pub(super) fn view_name(&self, view: View) -> &str {
-        match view {
-            View::Overview => "Overview",
-            View::Today => "Today",
-            View::Tomorrow => "Tomorrow",
-            View::Upcoming => "Upcoming",
-            View::Week => "Week",
-            View::Month => "Month",
-            View::Projects => "Projects",
-            View::Project(id) => self
-                .planner
-                .project(id)
-                .map_or("Inbox", |p| p.name.as_str()),
-        }
-    }
-
     /// The list's title: the view, with which week for the week.
     fn list_title(&self) -> Line<'_> {
-        let mut spans = vec![Span::raw(" "), Span::raw(self.view_name(self.view))];
+        let mut spans = vec![Span::raw(" "), Span::raw(self.planner.view_name(self.view))];
         if self.view == View::Week {
             let monday = week_start(self.planner.today(), self.week_offset);
             let sunday = monday + chrono::Days::new(6);
@@ -424,7 +407,7 @@ impl App {
                 n => format!(" {n}"),
             };
             let room = width.saturating_sub(1 + indent.len() + count.len());
-            let name = truncate(self.view_name(entry.view), room);
+            let name = truncate(self.planner.view_name(entry.view), room);
             let gap = width.saturating_sub(1 + indent.len() + name.chars().count() + count.len());
             let line = Line::from(vec![
                 Span::styled(marker, theme::TITLE),
@@ -1002,7 +985,10 @@ impl App {
             .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
             .collect::<Vec<_>>();
         let mut lines = vec![
-            Line::from(Span::styled(self.view_name(self.view), theme::VALUE)),
+            Line::from(Span::styled(
+                self.planner.view_name(self.view),
+                theme::VALUE,
+            )),
             Line::from(Span::styled(
                 match open.len() {
                     0 => "nothing open".to_string(),

@@ -164,6 +164,35 @@ pub enum Heading {
     Day(NaiveDate),
 }
 
+impl Planner {
+    /// A view's name: the sidebar's, and the list's title.
+    pub fn view_name(&self, view: View) -> &str {
+        match view {
+            View::Overview => "Overview",
+            View::Today => "Today",
+            View::Tomorrow => "Tomorrow",
+            View::Upcoming => "Upcoming",
+            View::Week => "Week",
+            View::Month => "Month",
+            View::Projects => "Projects",
+            View::Project(id) => self.project(id).map_or("Inbox", |p| p.name.as_str()),
+        }
+    }
+
+    /// A heading's name, as a list shows it.
+    pub fn heading_name(&self, heading: Heading) -> String {
+        match heading {
+            Heading::Project(id) => self.view_name(View::Project(id)).to_string(),
+            Heading::Doing => "In progress".to_string(),
+            Heading::Overdue => "Overdue".to_string(),
+            Heading::Missed => "Missed".to_string(),
+            Heading::NeedsBooking => "Needs booking".to_string(),
+            Heading::LeftFromToday => "Left from today".to_string(),
+            Heading::Day(day) => crate::days::day_heading(day, self.today()),
+        }
+    }
+}
+
 /// Overdue: open, and its due date (and time, if it has one) has passed.
 pub fn overdue(task: &Task, now: NaiveDateTime) -> bool {
     let Some(day) = task.due else {

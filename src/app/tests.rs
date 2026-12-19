@@ -546,7 +546,7 @@ fn the_sidebar_picks_what_the_list_shows() {
         t.app
             .sidebar
             .iter()
-            .map(|e| format!("{} {}", t.app.view_name(e.view), e.open))
+            .map(|e| format!("{} {}", t.app.planner.view_name(e.view), e.open))
             .collect()
     };
     assert_eq!(
@@ -611,21 +611,21 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
     let mut t = TestApp::new();
     t.add("a p:jiary").add("b p:home");
     t.key(KeyCode::BackTab).keys("3jjjjjjj");
-    assert_eq!(t.app.view_name(t.app.view), "jiary");
+    assert_eq!(t.app.planner.view_name(t.app.view), "jiary");
     // Task keys do nothing from here.
     t.keys("x");
     assert!(t.app.planner.tasks().iter().all(|t| !t.status.is_closed()));
     t.keys("e").ctrl_u().keys("Jiary").key(KeyCode::Enter);
-    assert_eq!(t.app.view_name(t.app.view), "Jiary");
+    assert_eq!(t.app.planner.view_name(t.app.view), "Jiary");
     t.keys("z");
     assert_eq!(
         t.status(),
         "Archived Jiary; . shows archived projects. u undoes."
     );
     // Gone from the sidebar, it gives way to what's in its place.
-    assert_eq!(t.app.view_name(t.app.view), "home");
+    assert_eq!(t.app.planner.view_name(t.app.view), "home");
     t.keys("u").keys("j");
-    assert_eq!(t.app.view_name(t.app.view), "Jiary");
+    assert_eq!(t.app.planner.view_name(t.app.view), "Jiary");
     t.keys("d");
     assert!(
         t.status().starts_with("Deleted project Jiary"),
@@ -636,7 +636,7 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
         t.app
             .sidebar
             .iter()
-            .all(|e| t.app.view_name(e.view) != "Jiary")
+            .all(|e| t.app.planner.view_name(e.view) != "Jiary")
     );
 }
 
@@ -1316,7 +1316,7 @@ fn a_click_selects_and_a_double_click_opens() {
     let (x, y) = find(&t, "home");
     click(&mut t, x, y, now);
     assert_eq!(t.app.focus, Pane::Sidebar);
-    assert_eq!(t.app.view_name(t.app.view), "home");
+    assert_eq!(t.app.planner.view_name(t.app.view), "home");
     // The list: a click selects the row; twice quickly, it opens.
     t.keys("2");
     let (x, y) = find(&t, "[ ] first");
