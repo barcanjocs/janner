@@ -5,7 +5,7 @@
 //! `Planner::record` (with whatever it does around that, such as asking
 //! for focus after work ends), and adds its own hints to the summary.
 
-use chrono::{Days, Local, NaiveDate, Utc};
+use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 
 use crate::booking::{self, clock};
 use crate::days::fmt_day;
@@ -220,6 +220,39 @@ impl Planner {
             format!("Back to {}.", task.title),
             Some(task.id),
         ))
+    }
+
+    /// Time away from the running task, `since` to `back` (the user
+    /// was gone, the computer idle or asleep): a detour, the work going
+    /// on from `back`; or, as `None`, the work stopped when they left.
+    pub fn count_away(
+        &mut self,
+        since: DateTime<Utc>,
+        back: DateTime<Utc>,
+        as_detour: Option<Detour>,
+    ) -> Result<Done, DbError> {
+        let Some((started, task)) = self.running().and_then(|s| {
+            let task = self.task(s.task_id?)?;
+            Some((s.started_at, task.clone()))
+        }) else {
+            return invalid("No task is being worked on.");
+        };
+        let since = since.max(started);
+        let back = back.max(since);
+        let change = self.db.count_away(since, back, as_detour)?;
+        let hm = |t: DateTime<Utc>| t.with_timezone(&Local).format("%H:%M").to_string();
+        let summary = match as_detour {
+            Some(detour) => format!(
+                "{} {}–{}, then back to {}.",
+                detour.name(),
+                hm(since),
+                hm(back),
+                task.title
+            ),
+            None => format!("Stopped {} at {}.", task.title, hm(since)),
+        };
+        // Not about a task to select: it's about time, wherever you are.
+        Ok(Done::new(change, summary, None))
     }
 
     /// The running session's start moved by `minutes`.
@@ -513,6 +546,32 @@ mod tests {
             (back.summary.as_str(), back.task),
             ("Back to write.", Some(id))
         );
+    }
+
+    #[test]
+    fn time_away_says_what_it_became() {
+        let mut tmp = Tmp::new();
+        assert!(
+            tmp.planner
+                .count_away(Utc::now(), Utc::now(), None)
+                .is_err()
+        );
+        let id = tmp.act(|p| p.add("write", None)).task.unwrap();
+        tmp.act(|p| p.work_on(id));
+        let now = Utc::now();
+        let hm = |t: DateTime<Utc>| t.with_timezone(&Local).format("%H:%M").to_string();
+        // Since before the work began: from its start.
+        let since = now - chrono::TimeDelta::hours(1);
+        let away = tmp.act(|p| p.count_away(since, now, Some(Detour::Break)));
+        let started = hm(tmp.planner.sessions()[0].started_at);
+        assert_eq!(
+            away.summary,
+            format!("Break {started}–{}, then back to write.", hm(now))
+        );
+        assert_eq!(tmp.planner.running().unwrap().task_id, Some(id));
+        let stopped = tmp.act(|p| p.count_away(now, now, None));
+        assert_eq!(stopped.summary, format!("Stopped write at {}.", hm(now)));
+        assert!(tmp.planner.running().is_none());
     }
 
     #[test]

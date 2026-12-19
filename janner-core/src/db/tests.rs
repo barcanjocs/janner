@@ -781,3 +781,51 @@ fn a_due_time_needs_a_day() {
     };
     assert!(tmp.db.add_task(&timed, None, today()).is_err());
 }
+
+#[test]
+fn time_away_becomes_a_detour_or_the_end_of_the_work() {
+    let mut tmp = TmpDb::new();
+    let id = tmp.add(Draft {
+        activity: Some("writing".to_string()),
+        ..draft("write")
+    });
+    tmp.db.start_work(id, at(0)).unwrap();
+    // Away from 30 to 90, as a break: work, the break, work again.
+    let change = tmp
+        .db
+        .count_away(at(30), at(90), Some(Detour::Break))
+        .unwrap();
+    let sessions = tmp.db.sessions().unwrap();
+    let spans = sessions
+        .iter()
+        .map(|s| (s.started_at, s.ended_at, s.task_id, s.detour))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        spans,
+        [
+            (at(0), Some(at(30)), Some(id), None),
+            (at(30), Some(at(90)), None, Some(Detour::Break)),
+            (at(90), None, Some(id), None),
+        ]
+    );
+    assert_eq!(sessions[2].activity.as_deref(), Some("writing"));
+    // Undone: the work runs from the start again.
+    tmp.db.undo(&change).unwrap();
+    let sessions = tmp.db.sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(
+        (sessions[0].started_at, sessions[0].ended_at),
+        (at(0), None)
+    );
+
+    // Away since before it started: from its start. As no detour, the
+    // work ends there.
+    tmp.db.count_away(at(-10), at(90), None).unwrap();
+    let sessions = tmp.db.sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].ended_at, Some(at(0)));
+    // Nothing running, or a detour: nothing to count.
+    assert!(tmp.db.count_away(at(0), at(10), None).is_err());
+    tmp.db.start_detour(Detour::Break, at(100)).unwrap();
+    assert!(tmp.db.count_away(at(100), at(130), None).is_err());
+}

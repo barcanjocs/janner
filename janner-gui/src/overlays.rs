@@ -21,7 +21,12 @@ use crate::calendar::Use;
 
 impl Janner {
     /// A panel over the dimmed window, `width` wide, a fifth down.
-    fn panel(&self, width: f32, content: impl IntoElement, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn panel(
+        &self,
+        width: f32,
+        content: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let veil = cx.theme().overlay;
         self.panel_over(veil, width, content, cx)
     }
@@ -101,6 +106,9 @@ impl Janner {
                         .child(line.purpose.hint()),
                 );
             return Some(self.panel(640., content, cx));
+        }
+        if let Some(away) = &self.away {
+            return Some(self.render_away(away, cx));
         }
         if self.focus_shown() {
             return Some(self.render_focus(cx));

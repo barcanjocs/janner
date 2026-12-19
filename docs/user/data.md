@@ -11,7 +11,8 @@ In it:
 - `settings.conf`: what Janner remembers between runs: how wide the
   sidebar and the details are (in percent of the screen), and your
   working day (`day_start`, `day_end`, in hours) that booked time shows
-  against, and whether hints show (`hints`, `H`). Plain `key=value` lines; delete it to go back to the
+  against, whether hints show (`hints`, `H`), and after how many
+  minutes away the desktop app asks about it (`away_minutes`). Plain `key=value` lines; delete it to go back to the
   defaults.
 - `janner.lock`: held while Janner runs, so only one runs at a time.
   [Commands](cli.md) such as `janner add` don't need it: they work

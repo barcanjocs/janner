@@ -25,6 +25,7 @@ use janner_core::quick_add;
 use janner_core::session::Detour;
 use janner_core::settings::{Appearance, Divider, Settings};
 
+use crate::away::{Away, Watch};
 use crate::menubar::MenuBar;
 use crate::status::MenuAction;
 use crate::themes::Family;
@@ -368,6 +369,10 @@ pub struct Janner {
     pub menu_bar: Option<MenuBar>,
     pub menu_actions: Vec<MenuAction>,
     _menu_picks: Option<gpui_kit::Task<()>>,
+    /// Time away from the running task, asked about (away.rs), and what
+    /// watches for it.
+    pub away: Option<Away>,
+    pub away_watch: Watch,
 }
 
 impl Janner {
@@ -446,6 +451,8 @@ impl Janner {
             menu_bar,
             menu_actions: Vec::new(),
             _menu_picks: menu_picks,
+            away: None,
+            away_watch: Watch::default(),
         };
         janner.apply_theme(window, cx);
         janner.refresh_menu_bar();
@@ -469,6 +476,7 @@ impl Janner {
         if self.focus_view && !self.focus_shown() {
             self.focus_view = false;
         }
+        self.watch_away();
         self.refresh_menu_bar();
         cx.notify();
     }
@@ -1569,6 +1577,11 @@ impl Janner {
                 Some(Key::Tab) => self.complete_activity(window, cx),
                 _ => return false,
             }
+            return true;
+        }
+        // The away question takes the keys, but not Cmd's.
+        if self.away.is_some() && !keystroke.modifiers.platform {
+            self.away_key(keystroke, window, cx);
             return true;
         }
         match &self.overlay {

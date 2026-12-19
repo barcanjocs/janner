@@ -11,6 +11,7 @@ use janner_core::quick_add;
 use janner_core::session::{Detour, fmt_clock};
 
 use crate::app::{Janner, Purpose};
+use crate::away::{Answer, Away, hm};
 use crate::menubar::{self, Entry};
 
 /// What a menu item does; its tag is its index in `Janner::menu_actions`.
@@ -21,6 +22,8 @@ pub enum MenuAction {
     Resume,
     Start(i64),
     Note(i64),
+    /// What time away was.
+    Away(Answer),
     Open,
     Quit,
 }
@@ -60,12 +63,14 @@ impl Menu {
 }
 
 /// `● 00:42:07 write the release notes`, `◌ 00:05:12 Break`, or
-/// `Janner` with nothing running.
-fn title(planner: &Planner, now: DateTime<Utc>) -> String {
+/// `Janner` with nothing running; `?` for the mark while time away
+/// waits to be told.
+fn title(planner: &Planner, now: DateTime<Utc>, asking: bool) -> String {
     let Some(running) = planner.running() else {
         return "Janner".to_string();
     };
     let mark = match running.detour {
+        _ if asking => '?',
         Some(_) => '◌',
         None => '●',
     };
@@ -76,8 +81,26 @@ fn title(planner: &Planner, now: DateTime<Utc>) -> String {
     )
 }
 
-fn menu(planner: &Planner, now: DateTime<Utc>, clock: NaiveTime) -> Menu {
+fn menu(planner: &Planner, now: DateTime<Utc>, clock: NaiveTime, away: Option<&Away>) -> Menu {
     let mut menu = Menu::default();
+    // The question first: it's what's waiting.
+    if let Some(away) = away {
+        menu.push(Entry::Label(format!("Away {}", away.span())));
+        menu.push_action(
+            "It was a break",
+            MenuAction::Away(Answer::Was(Detour::Break)),
+        );
+        menu.push_action(
+            "It was a meeting",
+            MenuAction::Away(Answer::Was(Detour::Meeting)),
+        );
+        menu.push_action("It was work", MenuAction::Away(Answer::Work));
+        menu.push_action(
+            format!("I'd stopped at {}", hm(away.since)),
+            MenuAction::Away(Answer::Stopped),
+        );
+        menu.push(Entry::Separator);
+    }
     let running = planner.running();
     let running_task = running.and_then(|s| s.task_id);
     let last = planner.last_work_task();
@@ -166,8 +189,13 @@ impl Janner {
         if self.menu_bar.is_none() {
             return;
         }
-        let title = title(&self.planner, Utc::now());
-        let menu = menu(&self.planner, Utc::now(), Local::now().time());
+        let title = title(&self.planner, Utc::now(), self.away.is_some());
+        let menu = menu(
+            &self.planner,
+            Utc::now(),
+            Local::now().time(),
+            self.away.as_ref(),
+        );
         let Some(bar) = self.menu_bar.as_mut() else {
             return;
         };
@@ -199,6 +227,7 @@ impl Janner {
                 self.show_window(window, cx);
                 self.open(Purpose::Note(id), String::new(), 0, window, cx);
             }
+            MenuAction::Away(answer) => self.answer_away(answer, window, cx),
             MenuAction::Open => self.show_window(window, cx),
             MenuAction::Quit => cx.quit(),
         }
@@ -228,6 +257,7 @@ mod tests {
     // Not `super::*`: through gpui_kit's glob, GPUI's `test` attribute
     // would stand in for Rust's.
     use super::{BAR_NAME, Menu, MenuAction, menu, title};
+    use crate::away::{Answer, Away};
     use crate::menubar::Entry;
 
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -263,7 +293,7 @@ mod tests {
         }
 
         fn menu(&self, clock: NaiveTime) -> Menu {
-            menu(&self.planner, Utc::now(), clock)
+            menu(&self.planner, Utc::now(), clock, None)
         }
     }
 
@@ -309,7 +339,7 @@ mod tests {
         let mut t = Tmp::new();
         let noon = at(12, 0);
         // Nothing yet.
-        assert_eq!(title(&t.planner, Utc::now()), "Janner");
+        assert_eq!(title(&t.planner, Utc::now(), false), "Janner");
         assert_eq!(
             lines(&t.menu(noon).entries),
             ["Not working", "—", "Open Janner", "Quit Janner"]
@@ -320,7 +350,7 @@ mod tests {
             .act(|p| p.add("write notes p:janner est:1h", None))
             .unwrap();
         t.act(|p| p.work_on(notes));
-        let shown = title(&t.planner, Utc::now());
+        let shown = title(&t.planner, Utc::now(), false);
         assert!(shown.starts_with("● 00:00:0"), "{shown}");
         assert!(shown.ends_with(" write notes"), "{shown}");
         let menu = t.menu(noon);
@@ -348,8 +378,8 @@ mod tests {
 
         // Stepped away: back to the task, or stop.
         t.act(|p| p.step_away(Detour::Break));
-        assert!(title(&t.planner, Utc::now()).starts_with("◌ 00:00:0"));
-        assert!(title(&t.planner, Utc::now()).ends_with(" Break"));
+        assert!(title(&t.planner, Utc::now(), false).starts_with("◌ 00:00:0"));
+        assert!(title(&t.planner, Utc::now(), false).ends_with(" Break"));
         let menu = t.menu(noon);
         let shown = lines(&menu.entries);
         assert!(shown[0].starts_with("Break since "), "{shown:?}");
@@ -393,12 +423,46 @@ mod tests {
     }
 
     #[test]
+    fn time_away_is_asked_about_first() {
+        let mut t = Tmp::new();
+        let id = t.act(|p| p.add("write", None)).unwrap();
+        t.act(|p| p.work_on(id));
+        let session = t.planner.running().unwrap().id;
+        let since = "2026-12-19T12:03:00Z".parse().unwrap();
+        let back = since + chrono::TimeDelta::minutes(62);
+        let away = Away {
+            session,
+            since,
+            back,
+        };
+        assert!(title(&t.planner, Utc::now(), true).starts_with("? 00:00:0"));
+        let menu = menu(&t.planner, Utc::now(), at(12, 0), Some(&away));
+        let shown = lines(&menu.entries);
+        assert!(
+            shown[0].starts_with("Away ") && shown[0].ends_with(" · 1h02"),
+            "{shown:?}"
+        );
+        assert_eq!(
+            shown[1..4],
+            ["It was a break", "It was a meeting", "It was work"]
+        );
+        assert!(shown[4].starts_with("I'd stopped at "), "{shown:?}");
+        assert_eq!((shown[5].as_str(), shown[6].as_str()), ("—", "write"));
+        assert_eq!(
+            picks(&menu, "It was a break"),
+            MenuAction::Away(Answer::Was(Detour::Break))
+        );
+        assert_eq!(picks(&menu, "It was work"), MenuAction::Away(Answer::Work));
+        assert_eq!(picks(&menu, &shown[4]), MenuAction::Away(Answer::Stopped));
+    }
+
+    #[test]
     fn long_names_are_cut() {
         let mut t = Tmp::new();
         let long = "a very long task name that would crowd the menu bar out";
         let id = t.act(|p| p.add(long, None)).unwrap();
         t.act(|p| p.work_on(id));
-        let shown = title(&t.planner, Utc::now());
+        let shown = title(&t.planner, Utc::now(), false);
         let name = shown.split_once(' ').unwrap().1.split_once(' ').unwrap().1;
         assert_eq!(name.chars().count(), BAR_NAME);
         assert!(name.ends_with('…'));

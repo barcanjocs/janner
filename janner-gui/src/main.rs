@@ -9,6 +9,7 @@
 //! up on a timer.
 
 mod app;
+mod away;
 mod calendar;
 mod menubar;
 mod overlays;

@@ -801,6 +801,46 @@ impl Db {
         Ok(change)
     }
 
+    /// Time away from the running work, from `since` to `back`, told
+    /// after coming back: a detour (`as_detour`), with work going on
+    /// from `back`; or, with none, the work stopped at `since`.
+    pub fn count_away(
+        &mut self,
+        since: DateTime<Utc>,
+        back: DateTime<Utc>,
+        as_detour: Option<Detour>,
+    ) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let Some(current) = running(&tx)?.filter(|s| s.task_id.is_some()) else {
+            return invalid("No task is being worked on.");
+        };
+        let since = since.max(current.started_at);
+        let back = back.max(since);
+        end_running(&tx, since, &mut change)?;
+        if let Some(detour) = as_detour {
+            let away = Session {
+                id: 0,
+                started_at: since,
+                ended_at: Some(back),
+                task_id: None,
+                activity: None,
+                detour: Some(detour),
+                focus: None,
+            };
+            change.created_sessions.push(insert_session(&tx, &away)?);
+            let again = Session {
+                id: 0,
+                started_at: back,
+                ended_at: None,
+                ..current
+            };
+            change.created_sessions.push(insert_session(&tx, &again)?);
+        }
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Rates an ended session's focus, 1 to 5.
     pub fn set_focus(&mut self, id: i64, focus: u8) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;

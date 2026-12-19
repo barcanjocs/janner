@@ -64,6 +64,30 @@ in the menu bar, and its Dock icon or **Open Janner** brings it back.
 **Quit Janner** (or `Cmd+Q`) ends it, which you'll need before running
 `janner` in a terminal, since one of the two is open at a time.
 
+## Time away (desktop app, macOS)
+
+Left for lunch with the clock running? When the computer has gone
+untouched (or asleep) for 10 minutes while you work on a task, the
+desktop app asks, once you're back, what that time was:
+
+```
+You were away 1h02
+From 12:03 to 13:05, with write the release notes running.
+k Work   b A break   m A meeting   s Stopped at 12:03
+```
+
+- `k` (or `Esc`): work after all; nothing changes.
+- `b` or `m`: a break or a meeting from when you left to when you came
+  back, and the work carries on from there.
+- `s`: the work ended when you left.
+
+`u` undoes the answer. The question waits until it's answered, or the
+work ends some other way. With the window hidden, it's at the top of the
+menu bar item's menu, and the item's `●` turns to `?`.
+
+`away_minutes` in `settings.conf` sets how long counts as away; `0`
+turns the question off.
+
 ## Something new
 
 `W` opens a `Work on:` line, the same as quick add's: `fix the printer

@@ -1,7 +1,8 @@
 //! Settings kept between runs, in `settings.conf` in the data dir (see
 //! files.rs): how wide the sidebar and the details are, the working day
-//! the calendars show booked time against, and (the GUI's) the theme and
-//! whether it's light or dark. The TUI keeps the last two as they are.
+//! the calendars show booked time against, and (the GUI's) the theme,
+//! whether it's light or dark, and when to ask about time away. The TUI
+//! keeps the last three as they are.
 //!
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
@@ -58,6 +59,11 @@ impl Appearance {
     }
 }
 
+/// How long without touching the computer, while a task runs, before
+/// the desktop app asks what that time was (`away_minutes`; 0 never).
+pub const AWAY_DEFAULT: u32 = 10;
+pub const AWAY_MOST: u32 = 240;
+
 /// The theme a fresh Janner has.
 pub const THEME_DEFAULT: &str = "Default";
 
@@ -73,6 +79,8 @@ pub struct Settings {
     /// The GUI's theme, by name, and light or dark.
     pub theme: String,
     pub appearance: Appearance,
+    /// The desktop app's away question: after how many minutes, 0 off.
+    pub away_minutes: u32,
 }
 
 impl Default for Settings {
@@ -85,6 +93,7 @@ impl Default for Settings {
             hints: true,
             theme: THEME_DEFAULT.to_string(),
             appearance: Appearance::System,
+            away_minutes: AWAY_DEFAULT,
         }
     }
 }
@@ -140,6 +149,13 @@ impl Settings {
                         settings.day_start = hour;
                     }
                 }
+                "away_minutes" => {
+                    if let Ok(minutes) = value.parse::<u32>()
+                        && minutes <= AWAY_MOST
+                    {
+                        settings.away_minutes = minutes;
+                    }
+                }
                 "day_end" => {
                     if let Ok(hour) = value.parse::<u32>()
                         && (1..=24).contains(&hour)
@@ -170,7 +186,10 @@ impl Settings {
              hints={}\n\
              # the desktop app's theme, and light, dark or as the system is\n\
              theme={}\n\
-             appearance={}\n",
+             appearance={}\n\
+             # minutes away from the computer, with a task running, before\n\
+             # the desktop app asks what that time was; 0 never asks\n\
+             away_minutes={}\n",
             self.sidebar_percent,
             self.details_percent,
             self.day_start,
@@ -178,6 +197,7 @@ impl Settings {
             if self.hints { "on" } else { "off" },
             self.theme,
             self.appearance.as_str(),
+            self.away_minutes,
         )
     }
 
@@ -242,9 +262,14 @@ mod tests {
             day_start: 9,
             day_end: 17,
             hints: false,
+            away_minutes: 0,
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);
+        assert_eq!(
+            Settings::parse("away_minutes=999").away_minutes,
+            AWAY_DEFAULT
+        );
         let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";
         assert_eq!(Settings::parse(junk), Settings::default());
     }
