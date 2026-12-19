@@ -2,8 +2,6 @@
 //! Inbox, or a new project named as typed. Fuzzy, like the palette.
 
 use crossterm::event::KeyCode;
-use fuzzy_matcher::FuzzyMatcher;
-use fuzzy_matcher::skim::SkimMatcherV2;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -22,14 +20,7 @@ pub(super) struct ProjectPicker {
     pub(super) selection: usize,
 }
 
-/// Where the task can go.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Choice {
-    Inbox,
-    Project(i64),
-    /// A project by the name typed, made when picked.
-    New(String),
-}
+pub(super) use janner_core::choices::ProjectChoice as Choice;
 
 impl App {
     /// `p`: the picker for the selected task. A subtask's project is its
@@ -48,47 +39,9 @@ impl App {
         }));
     }
 
-    /// The choices for what's typed, best first: with nothing typed, the
-    /// Inbox then every open project by name; else those matching, and a
-    /// new project by that name when none has it.
+    /// The choices for what's typed (see core's `project_choices`).
     pub(super) fn project_choices(&self, query: &str) -> Vec<(Choice, String)> {
-        let all = std::iter::once((Choice::Inbox, "Inbox".to_string())).chain(
-            self.planner
-                .projects()
-                .iter()
-                .filter(|p| p.archived_at.is_none())
-                .map(|p| (Choice::Project(p.id), p.name.clone())),
-        );
-        let query = query.trim();
-        if query.is_empty() {
-            return all.collect();
-        }
-        let matcher = SkimMatcherV2::default();
-        let mut scored = all
-            .filter_map(|(choice, name)| {
-                matcher
-                    .fuzzy_match(&name, query)
-                    .map(|score| (score, choice, name))
-            })
-            .collect::<Vec<_>>();
-        scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
-        let mut choices = scored
-            .into_iter()
-            .map(|(_, choice, name)| (choice, name))
-            .collect::<Vec<_>>();
-        let taken = self
-            .planner
-            .projects()
-            .iter()
-            .any(|p| p.name.eq_ignore_ascii_case(query))
-            || query.eq_ignore_ascii_case("inbox");
-        if !taken {
-            choices.push((
-                Choice::New(query.to_string()),
-                format!("New project: {query}"),
-            ));
-        }
-        choices
+        self.planner.project_choices(query)
     }
 
     /// Keys in the picker: typing filters, ↑↓ pick, Enter moves the task,

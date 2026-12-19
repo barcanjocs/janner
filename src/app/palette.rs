@@ -1,11 +1,7 @@
 //! The command palette (`/`): the commands it offers, its fuzzy matching,
 //! its keys and its modal. Jiary's, with Janner's commands.
 
-use std::sync::LazyLock;
-
 use crossterm::event::KeyCode;
-use fuzzy_matcher::FuzzyMatcher;
-use fuzzy_matcher::skim::SkimMatcherV2;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -13,6 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, ListItem, ListState, Paragraph};
 
 use crate::theme;
+
+use janner_core::commands::{COMMANDS, palette_matches};
 
 use super::modal::{WrappedInput, palette_layout, picker_list};
 use super::text::plural;
@@ -23,85 +21,6 @@ use super::{App, Overlay};
 pub(super) struct PaletteForm {
     pub(super) input: String,
     pub(super) selection: usize,
-}
-
-/// A command: its name (typed after `/`), what it does, and its key,
-/// which is what it runs, so a command can never drift from its key.
-pub(super) struct Command {
-    pub(super) name: &'static str,
-    description: &'static str,
-    key: char,
-}
-
-const fn command(name: &'static str, description: &'static str, key: char) -> Command {
-    Command {
-        name,
-        description,
-        key,
-    }
-}
-
-/// Everything the palette offers, in the order it lists them: the views
-/// first, then what is used most.
-pub(super) const COMMANDS: &[Command] = &[
-    command("overview", "what needs a decision", '1'),
-    command("inbox", "tasks with no project yet", '2'),
-    command("today", "today, and how it's going", '3'),
-    command("tomorrow", "tomorrow, to plan it", '4'),
-    command("upcoming", "the days ahead", '5'),
-    command("week", "the week, by day", '6'),
-    command("month", "the month, a box a day", '7'),
-    command("projects", "every task, by project", '8'),
-    command("work", "work on the task, or stop", 'w'),
-    command("new-work", "work on something new", 'W'),
-    command("stop", "stop working", 's'),
-    command("focus", "the session alone, large", 'f'),
-    command("interruption", "interrupted: step away", 'i'),
-    command("break", "take a break", 'b'),
-    command("meeting", "join a meeting", 'm'),
-    command("resume", "back to the last task", 'r'),
-    command("earlier", "started 5 minutes earlier", '{'),
-    command("later", "started 5 minutes later", '}'),
-    command("schedule-today", "for today, or no day", 't'),
-    command("schedule-tomorrow", "for tomorrow, or no day", 'T'),
-    command("move", "move to a project", 'p'),
-    command("book", "book a time slot", 'o'),
-    command("book-next", "the soonest free slot today", 'O'),
-    command("add", "add a task", 'a'),
-    command("capture", "to the Inbox, to sort later", 'c'),
-    command("subtask", "add a subtask", 'A'),
-    command("edit", "edit task, rename project", 'e'),
-    command("note", "write a note on the task", 'n'),
-    command("done", "mark done, or reopen", 'x'),
-    command("drop", "drop, or reopen", '-'),
-    command("delete", "delete task or project", 'd'),
-    command("archive", "archive or unarchive", 'z'),
-    command("undo", "undo the last change", 'u'),
-    command("closed", "show or hide closed", '.'),
-    command("help", "show all keys", '?'),
-    command("hints", "explanations on or off", 'H'),
-    command("quit", "quit Janner", 'q'),
-];
-
-/// The fuzzy matcher, built once: the palette matches on every keystroke.
-fn matcher() -> &'static SkimMatcherV2 {
-    static MATCHER: LazyLock<SkimMatcherV2> = LazyLock::new(SkimMatcherV2::default);
-    &MATCHER
-}
-
-/// The commands matching `query` (fuzzy, on the name), best first; all of
-/// them, in order, for an empty query.
-pub(super) fn palette_matches(query: &str) -> Vec<&'static Command> {
-    if query.is_empty() {
-        return COMMANDS.iter().collect();
-    }
-    let mut scored = COMMANDS
-        .iter()
-        .filter_map(|c| matcher().fuzzy_match(c.name, query).map(|score| (score, c)))
-        .collect::<Vec<_>>();
-    // Stable: ties keep the list's order.
-    scored.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
-    scored.into_iter().map(|(_, c)| c).collect()
 }
 
 /// The palette: a modal with the matches under the input as `name

@@ -4149,7 +4149,6 @@ version = "0.1.2"
 dependencies = [
  "chrono",
  "crossterm",
- "fuzzy-matcher",
  "janner-core",
  "ratatui",
 ]
@@ -4160,6 +4159,7 @@ version = "0.1.2"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
+ "fuzzy-matcher",
  "rusqlite",
 ]
 

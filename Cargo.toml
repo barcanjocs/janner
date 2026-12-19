@@ -15,6 +15,5 @@ version = "0.1.2"
 [dependencies]
 chrono = "0.4.45"
 crossterm = "0.29.0"
-fuzzy-matcher = "0.3.7"
 janner-core = { path = "janner-core" }
 ratatui = "0.30.2"

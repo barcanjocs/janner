@@ -4,8 +4,6 @@
 
 use chrono::NaiveDate;
 use crossterm::event::KeyCode;
-use fuzzy_matcher::FuzzyMatcher;
-use fuzzy_matcher::skim::SkimMatcherV2;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -29,12 +27,7 @@ pub(super) struct SlotPicker {
     pub(super) selection: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum SlotChoice {
-    Task(i64),
-    /// A task to make, as typed (quick add's line).
-    New(String),
-}
+pub(super) use janner_core::choices::SlotChoice;
 
 impl App {
     /// A slot dragged out on `day`, `start` for `minutes`: what goes in?
@@ -48,48 +41,11 @@ impl App {
         }));
     }
 
-    /// The tasks it offers for what's typed: every open task, the
-    /// selected one first, then as the views order them; typed, those
-    /// matching best first, and a new task by what's typed last (first
-    /// when nothing matches).
+    /// The tasks it offers for what's typed (see core's `slot_choices`),
+    /// the selected one first.
     pub(super) fn slot_choices(&self, query: &str) -> Vec<(SlotChoice, String)> {
         let selected = self.selected_task().map(|t| t.id);
-        let mut tasks = self
-            .planner
-            .tasks()
-            .iter()
-            .filter(|t| !t.status.is_closed() && self.views().shown(t))
-            .collect::<Vec<_>>();
-        tasks.sort_by_key(|t| {
-            (
-                Some(t.id) != selected,
-                self.planner.soonest(t).is_none(),
-                self.planner.soonest(t),
-                t.id,
-            )
-        });
-        let query = query.trim();
-        if query.is_empty() {
-            return tasks
-                .into_iter()
-                .map(|t| (SlotChoice::Task(t.id), t.title.clone()))
-                .collect();
-        }
-        let matcher = SkimMatcherV2::default();
-        let mut scored = tasks
-            .into_iter()
-            .filter_map(|t| matcher.fuzzy_match(&t.title, query).map(|score| (score, t)))
-            .collect::<Vec<_>>();
-        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        let mut choices = scored
-            .into_iter()
-            .map(|(_, t)| (SlotChoice::Task(t.id), t.title.clone()))
-            .collect::<Vec<_>>();
-        choices.push((
-            SlotChoice::New(query.to_string()),
-            format!("New task: {query}"),
-        ));
-        choices
+        self.views().slot_choices(query, selected)
     }
 
     pub(super) fn slot_picker_key(&mut self, key: KeyCode) {
