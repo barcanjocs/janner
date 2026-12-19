@@ -95,7 +95,8 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1400x860
   target/debug/janner-gui < script`, lines like `type 3`, `key tab`,
   `click label:Today`, `drag 600 650 600 730`, `screenshot /tmp/a.png`,
-  `quit` (gpui-kit.com/docs/driver.md). A task's status is a box with
+  `quit` (gpui-kit.com/docs/driver.md). The hint bar at the foot shows
+  only with hints on (`H`). A task's status is a box with
   the TUI's marks drawn (`status_mark`): empty, a dot in progress, a
   tick done, a dash dropped; a click toggles done. The strip is the window's title
   bar (GPUI Kit's `TitleBar`, the system's hidden: white, traffic lights

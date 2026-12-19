@@ -1006,10 +1006,13 @@ impl Janner {
     }
 
     /// The foot: what the keys do where the keys are.
-    fn render_hints(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// None with hints off (`H`): the window gets the room.
+    fn render_hints(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.settings.hints {
+            return None;
+        }
         let theme = cx.theme().clone();
         let text = match (&self.line, &self.overlay) {
-            _ if !self.settings.hints => "? keys",
             (Some(line), _) => line.purpose.hint(),
             (None, Some(Overlay::Help)) => "Any key closes the help.",
             (None, Some(Overlay::Slot { .. })) => {
@@ -1051,15 +1054,17 @@ impl Janner {
                 }
             }
         };
-        div()
-            .h_flex()
-            .h(px(28.))
-            .px_4()
-            .border_t_1()
-            .border_color(theme.border)
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .child(text)
+        Some(
+            div()
+                .h_flex()
+                .h(px(28.))
+                .px_4()
+                .border_t_1()
+                .border_color(theme.border)
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(text),
+        )
     }
 }
 
@@ -1167,7 +1172,7 @@ impl Render for Janner {
                     .child(divider(Divider::Details, cx))
                     .child(self.render_details(details, cx)),
             )
-            .child(self.render_hints(cx))
+            .children(self.render_hints(cx))
             .children(self.render_overlay(window, cx))
     }
 }
