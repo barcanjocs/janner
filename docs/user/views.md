@@ -135,7 +135,7 @@ top with what's booked on it, its tasks under that, and the rest of the
 column its timeline (08:00 to 20:00 unless `settings.conf` says), filled
 where it's booked; the hours line up across the week. The details pane
 shows the selected task, or, with the day itself selected (its heading),
-that day and its timeline, as in the Month.
+that day and its timeline; the Month does the same.
 
 ## Month
 
@@ -152,8 +152,10 @@ fit. It opens on this month, on the selected task's day (or today's).
 - `]` and `[` go to the next and previous month, on its first day.
 - `a` adds a task for the selected day. A click picks a day or a task.
 
-The details pane shows the selected day: how many tasks, and its
-timeline (two lanes on today), where dragging books a slot as anywhere.
+As in the Week, the details pane shows the selected task, or, with the
+day itself selected, that day: how many tasks, its timeline (two lanes
+on today), where dragging books a slot as anywhere, and its tasks under
+it, a click on one showing it.
 
 The boxes are narrow with the details beside them: `>` (from the list)
 gives the month more room.

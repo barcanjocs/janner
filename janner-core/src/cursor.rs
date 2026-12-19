@@ -305,15 +305,11 @@ impl Cursor {
             })
     }
 
-    /// Whether the details show the selected day rather than a task:
-    /// always in the month, in the week while the day (its heading) is
-    /// selected.
+    /// Whether the details show the selected day rather than a task: in
+    /// the week and the month, while the day (its heading) is selected;
+    /// a task selected shows the task.
     pub fn shows_day(&self) -> bool {
-        match self.view {
-            View::Month => true,
-            View::Week => self.selected == 0,
-            _ => false,
-        }
+        matches!(self.view, View::Week | View::Month) && self.selected == 0
     }
 
     /// The day selected in the week or the month.

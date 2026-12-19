@@ -2147,8 +2147,12 @@ fn the_calendars_details_are_the_task_or_the_day() {
     t.app.cursor.selected = 0;
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("1 task"), "{screen}");
-    // The month: always the day.
+    // The month as the week: on a task, the task; on the day, the day.
     t.keys("6");
+    assert_ne!(t.app.cursor.selected, 0);
+    let screen = t.screen_at(160, 40);
+    assert!(screen.contains("est       1h"), "{screen}");
+    t.app.cursor.selected = 0;
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Booked"), "{screen}");
     let hits = t.app.hits.borrow();
@@ -2366,6 +2370,8 @@ fn a_selected_days_tasks_show_under_its_schedule() {
     t.add("pay rent due:today");
     t.keys("6");
     assert_eq!(t.app.cursor.view, View::Month);
+    // On the day, not the task.
+    t.app.cursor.selected = 0;
     let screen = t.screen_at(160, 48);
     assert!(screen.contains("Tasks"), "{screen}");
     // Cut short in the day's box, whole under the day's schedule.
