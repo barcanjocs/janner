@@ -160,6 +160,16 @@ impl Planner {
         self.task(session.task_id?)
     }
 
+    /// A session as the strip and notices name it: its task's title, or
+    /// its detour.
+    pub fn session_name(&self, session: &Session) -> String {
+        match (session.detour, session.task_id.and_then(|id| self.task(id))) {
+            (Some(detour), _) => detour.name().to_string(),
+            (None, Some(task)) => task.title.clone(),
+            (None, None) => "work".to_string(),
+        }
+    }
+
     /// Time on task `id` and its subtasks, the running session's so far.
     pub fn spent(&self, id: i64, now: DateTime<Utc>) -> TimeDelta {
         let subtask = |task_id| self.task(task_id).is_some_and(|t| t.parent_id == Some(id));

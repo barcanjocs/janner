@@ -14,7 +14,6 @@ use crate::theme;
 use super::modal::{WrappedInput, modal_inner_width, palette_layout, picker_list};
 use super::text::truncate;
 use super::{App, Overlay};
-use janner_core::details::Field;
 
 pub(super) struct ProjectPicker {
     /// The task being moved.
@@ -131,29 +130,13 @@ impl App {
     }
 
     fn move_to(&mut self, id: i64, choice: Choice) {
-        let Some(title) = self.planner.task(id).map(|t| t.title.clone()) else {
-            return;
+        let name = match &choice {
+            Choice::Inbox => None,
+            Choice::Project(p) => self.planner.project(Some(*p)).map(|p| p.name.clone()),
+            Choice::New(name) => Some(name.clone()),
         };
-        let (name, notice) = match &choice {
-            Choice::Inbox => (String::new(), format!("Moved {title} to the Inbox.")),
-            Choice::Project(p) => {
-                let name = self
-                    .planner
-                    .project(Some(*p))
-                    .map(|p| p.name.clone())
-                    .unwrap_or_default();
-                let notice = format!("Moved {title} to {name}.");
-                (name, notice)
-            }
-            Choice::New(name) => (
-                name.clone(),
-                format!("Moved {title} to {name}, a new project."),
-            ),
-        };
-        match self.planner.save_field(id, Field::Project, &name) {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.move_to(id, name.as_deref());
+        self.act(result);
     }
 
     pub(super) fn draw_project_picker(

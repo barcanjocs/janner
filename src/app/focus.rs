@@ -215,7 +215,7 @@ impl App {
         lines.push(Line::default());
 
         // What it's on.
-        for row in wrap_text(&self.session_name(running), width) {
+        for row in wrap_text(&self.planner.session_name(running), width) {
             lines.push(Line::from(Span::styled(
                 row.trim_end().to_string(),
                 theme::VALUE,

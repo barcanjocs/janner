@@ -2,7 +2,7 @@
 //! asks what goes in it, an open task (fuzzy, the selected one first) or
 //! a new one typed as quick add writes it, which is made in the slot.
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use crossterm::event::KeyCode;
 use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
@@ -13,9 +13,7 @@ use ratatui::widgets::{Block, BorderType, Clear, ListItem, ListState, Paragraph}
 
 use crate::theme;
 use janner_core::booking::clock;
-use janner_core::db::DbError;
 use janner_core::quick_add;
-use janner_core::task::Slot;
 
 use super::modal::{WrappedInput, modal_inner_width, palette_layout, picker_list};
 use super::text::truncate;
@@ -139,32 +137,13 @@ impl App {
 
     /// A new task from `line` (quick add's), booked in the slot.
     fn new_task_in_slot(&mut self, line: &str, day: NaiveDate, start: i64, minutes: i64) {
-        let slot = Slot {
-            day,
-            start: NaiveTime::from_hms_opt((start / 60) as u32, (start % 60) as u32, 0),
-            minutes,
-        };
-        let result = quick_add::parse(line, self.planner.today())
-            .map_err(DbError::Invalid)
-            .and_then(|mut draft| {
-                draft.bookings.push(slot);
-                let title = draft.title.clone();
-                let (id, change) = self
-                    .planner
-                    .db
-                    .add_task(&draft, None, self.planner.today())?;
-                Ok((id, change, title))
-            });
-        match result {
-            Ok((id, change, title)) => {
-                let notice = format!(
-                    "Added {title}, booked {} {}–{}.",
-                    fmt_day(day, self.planner.today()),
-                    clock(start),
-                    clock(start + minutes)
-                );
-                self.changed(change, notice);
-                self.select(janner_core::views::Row::Task(id), true);
+        match self.planner.add_in_slot(line, day, start, minutes) {
+            Ok(done) => {
+                let task = done.task;
+                self.changed(done.change, done.summary);
+                if let Some(id) = task {
+                    self.select(janner_core::views::Row::Task(id), true);
+                }
             }
             Err(e) => self.error(e.to_string()),
         }

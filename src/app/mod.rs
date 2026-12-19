@@ -14,19 +14,19 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use chrono::{Local, NaiveDate, Utc};
+use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use janner_core::actions::Done;
 use janner_core::db::{Change, DbError, SHIFT_MINUTES};
 use janner_core::details::{Field, Item};
 use janner_core::planner::Planner;
 use janner_core::quick_add;
-use janner_core::session::{Detour, FOCUS, Session};
+use janner_core::session::Detour;
 use janner_core::settings::{Divider, Settings};
 use janner_core::task::{Status, Task};
 use janner_core::views::{Entry, Heading, Row, View, Views, month_grid, week_start};
 
-use janner_core::days::fmt_day;
 use palette::PaletteForm;
 
 mod booker;
@@ -79,8 +79,6 @@ pub struct App {
     /// The columns the input box's text wrapped to on the last frame, for
     /// Up and Down in a note.
     input_width: Cell<usize>,
-    /// A note just written, for the details to select.
-    new_note: Option<i64>,
     /// Whether the last frame had room for the details (set by `draw`):
     /// they can't be focused when they're hidden.
     details_shown: Cell<bool>,
@@ -255,7 +253,6 @@ impl App {
             detail_seen: Cell::new(None),
             detail_height: Cell::new(0),
             input_width: Cell::new(60),
-            new_note: None,
             details_shown: Cell::new(true),
             sidebar: Vec::new(),
             // The Inbox first: what's new, before what's planned.
@@ -820,40 +817,17 @@ impl App {
     /// `t` and `T`: the selected task scheduled `days` from today (0 or
     /// 1), or unscheduled when it already is.
     fn schedule(&mut self, days: u64) {
-        let Some(task) = self.selected_task().cloned() else {
+        let Some(id) = self.selected_task().map(|t| t.id) else {
             return self.error("Select a task to book.");
         };
-        let day = self.planner.today() + chrono::Days::new(days);
-        let when = fmt_day(day, self.planner.today());
-        match self.planner.db.toggle_day(task.id, day) {
-            Ok((true, change)) => {
-                self.changed(change, format!("{} is booked for {when}.", task.title));
-            }
-            Ok((false, change)) => {
-                self.changed(
-                    change,
-                    format!("{} isn't booked for {when} any more.", task.title),
-                );
-            }
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.toggle_day(id, days);
+        self.act(result);
     }
 
     /// `z` on a task that missed its bookings: let them go.
     fn dismiss_missed(&mut self, task: &Task) {
-        let ids = self
-            .planner
-            .missed(task)
-            .iter()
-            .map(|b| b.id)
-            .collect::<Vec<_>>();
-        match self.planner.db.dismiss_bookings(&ids) {
-            Ok(change) => {
-                let notice = format!("Let go of {}'s missed booking.", task.title);
-                self.changed(change, notice);
-            }
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.let_go_missed(task.id);
+        self.act(result);
     }
 
     /// `n`: a new note on the selected task, dated now.
@@ -1003,120 +977,45 @@ impl App {
         let Some(input) = self.input.as_ref() else {
             return;
         };
-        let today = self.planner.today();
+        let text = input.text.clone();
         let result = match input.purpose {
-            Purpose::Add { parent } => quick_add::parse(&input.text, today)
-                .map_err(DbError::Invalid)
-                .and_then(|draft| {
-                    let (id, change) = self.planner.db.add_task(&draft, parent, today)?;
-                    Ok((Some(id), change, format!("Added {}.", draft.title)))
-                }),
-            Purpose::Work => quick_add::parse(&input.text, today)
-                .map_err(DbError::Invalid)
-                .and_then(|draft| {
-                    let (id, mut change) = self.planner.db.add_task(&draft, None, today)?;
-                    match self.planner.db.start_work(id, Utc::now()) {
-                        Ok(started) => change.absorb(started),
-                        Err(e) => {
-                            // Not half done: the task goes too.
-                            let _ = self.planner.db.undo(&change);
-                            return Err(e);
-                        }
-                    }
-                    Ok((Some(id), change, format!("Working on {}.", draft.title)))
-                }),
-            Purpose::Edit(id) => quick_add::parse(&input.text, today)
-                .map_err(DbError::Invalid)
-                .and_then(|draft| {
-                    let change = self.planner.db.edit_task(id, &draft, today)?;
-                    Ok((Some(id), change, "Saved.".to_string()))
-                }),
-            Purpose::Note(id) => {
-                let text = input.text.clone();
-                match self.planner.db.add_note(id, &text, Utc::now()) {
-                    Ok((note, change)) => {
-                        self.new_note = Some(note);
-                        Ok((Some(id), change, "Noted.".to_string()))
-                    }
-                    Err(e) => Err(e),
-                }
-            }
-            Purpose::EditNote(note) => {
-                let deleted = input.text.trim().is_empty();
-                let task = self
-                    .planner
-                    .notes()
-                    .iter()
-                    .find(|n| n.id == note)
-                    .map(|n| n.task_id);
-                self.planner.db.edit_note(note, &input.text).map(|change| {
-                    let notice = match deleted {
-                        true => "Deleted the note.",
-                        false => "Saved the note.",
-                    };
-                    (task, change, notice.to_string())
-                })
-            }
-            Purpose::Field(id, field) => {
-                let text = input.text.clone();
-                self.planner
-                    .save_field(id, field, &text)
-                    .map(|change| (Some(id), change, "Saved.".to_string()))
-            }
+            Purpose::Add { parent } => self.planner.add(&text, parent),
+            Purpose::Work => self.planner.add_and_work(&text),
+            Purpose::Edit(id) => self.planner.edit(id, &text),
+            Purpose::Note(id) => self.planner.note(id, &text),
+            Purpose::EditNote(note) => self.planner.edit_note(note, &text),
+            Purpose::Field(id, field) => self.planner.edit_field(id, field, &text),
             // No task back: the view and its selection stay as they were.
-            Purpose::Capture => quick_add::parse(&input.text, today)
-                .map_err(DbError::Invalid)
-                .and_then(|draft| {
-                    let to = draft
-                        .project
-                        .clone()
-                        .unwrap_or_else(|| "the Inbox".to_string());
-                    let (_, change) = self.planner.db.add_task(&draft, None, today)?;
-                    Ok((None, change, format!("Captured {} to {to}.", draft.title)))
-                }),
-            Purpose::Rename(id) => quick_add::parse_project(&input.text)
-                .map_err(DbError::Invalid)
-                .and_then(|(name, activity)| {
-                    let change = self
-                        .planner
-                        .db
-                        .edit_project(id, &name, activity.as_deref())?;
-                    Ok((None, change, "Saved.".to_string()))
-                }),
+            Purpose::Capture => self.planner.capture(&text),
+            Purpose::Rename(id) => self.planner.rename_project(id, &text),
         };
-        match result {
-            Ok((id, change, notice)) => {
-                self.input = None;
-                self.changed(change, notice.clone());
-                let Some(id) = id else { return };
-                self.select(Row::Task(id), true);
-                // A note just written is selected in the details.
-                if let Some(note) = self.new_note.take()
-                    && let Some(task) = self.planner.task(id)
-                    && let Some(at) = self
-                        .planner
-                        .items(task)
-                        .iter()
-                        .position(|i| *i == Item::Note(note))
-                {
-                    self.detail_item = at;
-                }
-                // A task this view doesn't list (say, added for next week
-                // from Today): say where it went.
-                if !self.current_view_has(id)
-                    && let Some(task) = self.planner.task(id)
-                {
-                    let where_to = match self.planner.soonest(task) {
-                        Some(day) => format!("for {}", fmt_day(day, self.planner.today())),
-                        None => match self.planner.project(task.project_id) {
-                            Some(project) => format!("with no day, in {}", project.name),
-                            None => "in the Inbox".to_string(),
-                        },
-                    };
-                    self.notice(format!("{notice} It's {where_to}. u undoes."));
-                }
-            }
-            Err(e) => self.error(e.to_string()),
+        let done = match result {
+            Ok(done) => done,
+            Err(e) => return self.error(e.to_string()),
+        };
+        self.input = None;
+        let (task, note, summary) = (done.task, done.note, done.summary.clone());
+        self.changed(done.change, done.summary);
+        let Some(id) = task else { return };
+        self.select(Row::Task(id), true);
+        // A note just written is selected in the details.
+        if let Some(note) = note
+            && let Some(task) = self.planner.task(id)
+            && let Some(at) = self
+                .planner
+                .items(task)
+                .iter()
+                .position(|i| *i == Item::Note(note))
+        {
+            self.detail_item = at;
+        }
+        // A task this view doesn't list (say, added for next week from
+        // Today): say where it went.
+        if !self.current_view_has(id)
+            && let Some(task) = self.planner.task(id)
+        {
+            let where_to = self.planner.whereabouts(task);
+            self.notice(format!("{summary} It's {where_to}. u undoes."));
         }
     }
 
@@ -1129,72 +1028,33 @@ impl App {
 
     /// Sets `status` on `task`, or back to todo when it has it.
     fn set_status_of(&mut self, task: Task, status: Status) {
-        let status = if task.status == status {
-            Status::Todo
-        } else {
-            status
-        };
-        let mut notice = match status {
-            Status::Todo => format!("Reopened {}.", task.title),
-            Status::Doing => format!("Started {}.", task.title),
-            Status::Done => format!("Done: {}.", task.title),
-            Status::Dropped => format!("Dropped {}.", task.title),
-        };
-        if let Some(rule) = task.repeat
-            && status.is_closed()
-            && !task.status.is_closed()
-        {
-            let first_booked = self.planner.bookings_of(task.id).map(|b| b.day).min();
-            let anchor = [task.due, first_booked]
-                .into_iter()
-                .flatten()
-                .min()
-                .unwrap_or(self.planner.today());
-            let next = rule.roll(anchor, self.planner.today());
-            notice = format!("{notice} Next: {}.", fmt_day(next, self.planner.today()));
-        }
-        match self
-            .planner
-            .db
-            .set_status(task.id, status, self.planner.today())
-        {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.toggle_status(task.id, status);
+        self.act(result);
     }
 
     /// `w`: work on the selected task, ending what runs; on the task that
     /// runs, stop.
     fn work_on_selected(&mut self) {
-        let Some(task) = self.selected_task().cloned() else {
+        let Some(id) = self.selected_task().map(|t| t.id) else {
             return self.error("Select a task to work on, or W for something new.");
         };
         if self
             .planner
             .running()
-            .is_some_and(|s| s.task_id == Some(task.id))
+            .is_some_and(|s| s.task_id == Some(id))
         {
             return self.stop();
         }
-        match self.planner.db.start_work(task.id, Utc::now()) {
-            Ok(change) => self.changed(change, format!("Working on {}.", task.title)),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.work_on(id);
+        self.act(result);
     }
 
     fn stop(&mut self) {
-        let Some(running) = self.planner.running().cloned() else {
+        if self.planner.running().is_none() {
             return self.notice("Nothing is running.");
-        };
-        let notice = format!(
-            "Stopped {} after {}.",
-            self.session_name(&running),
-            quick_add::format_estimate(running.duration(Utc::now()).num_minutes())
-        );
-        match self.planner.db.stop(Utc::now()) {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
         }
+        let result = self.planner.stop();
+        self.act(result);
     }
 
     fn detour(&mut self, detour: Detour) {
@@ -1202,42 +1062,35 @@ impl App {
             Some(task) => format!(" r goes back to {}.", task.title),
             None => String::new(),
         };
-        let notice = format!("{}.{back}", detour.name());
-        match self.planner.db.start_detour(detour, Utc::now()) {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.step_away(detour).map(|mut done| {
+            done.summary.push_str(&back);
+            done
+        });
+        self.act(result);
     }
 
     /// `r`: back to the task last worked on.
     fn resume(&mut self) {
-        let Some(task) = self.planner.last_work_task().cloned() else {
-            return self.notice("No work to go back to yet.");
-        };
-        if self
-            .planner
-            .running()
-            .is_some_and(|s| s.task_id == Some(task.id))
-        {
-            return self.notice(format!("Already working on {}.", task.title));
+        // Nothing to go back to is news, not a mistake.
+        match self.planner.last_work_task() {
+            None => return self.notice("No work to go back to yet."),
+            Some(task)
+                if self
+                    .planner
+                    .running()
+                    .is_some_and(|s| s.task_id == Some(task.id)) =>
+            {
+                return self.notice(format!("Already working on {}.", task.title));
+            }
+            Some(_) => {}
         }
-        match self.planner.db.start_work(task.id, Utc::now()) {
-            Ok(change) => self.changed(change, format!("Back to {}.", task.title)),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.resume();
+        self.act(result);
     }
 
     fn shift_start(&mut self, minutes: i64) {
-        match self.planner.db.shift_start(minutes, Utc::now()) {
-            Ok(change) => {
-                self.changed(change, String::new());
-                if let Some(running) = self.planner.running() {
-                    let at = running.started_at.with_timezone(&Local).format("%H:%M");
-                    self.notice(format!("Started at {at}. u undoes."));
-                }
-            }
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.shift_start(minutes);
+        self.act(result);
     }
 
     /// The running session's rating window, while it's open.
@@ -1252,73 +1105,28 @@ impl App {
     /// ended it.
     fn rate(&mut self, session: i64, focus: u8) {
         self.rating = None;
-        match self.planner.db.set_focus(session, focus) {
-            Ok(change) => {
-                if let Err(e) = self.planner.record_with_last(change) {
-                    self.error(e.to_string());
-                }
-                self.rebuild(true);
-                let word = FOCUS[usize::from(focus - 1)];
-                self.notice(format!("Focus: {word}. u undoes."));
-            }
-            Err(e) => self.error(e.to_string()),
+        let done = match self.planner.rate(session, focus) {
+            Ok(done) => done,
+            Err(e) => return self.error(e.to_string()),
+        };
+        if let Err(e) = self.planner.record_with_last(done.change) {
+            self.error(e.to_string());
         }
-    }
-
-    /// A session as the strip and notices name it: its task's title, or
-    /// its detour.
-    fn session_name(&self, session: &Session) -> String {
-        match (
-            session.detour,
-            session.task_id.and_then(|id| self.planner.task(id)),
-        ) {
-            (Some(detour), _) => detour.name().to_string(),
-            (None, Some(task)) => task.title.clone(),
-            (None, None) => "work".to_string(),
-        }
+        self.rebuild(true);
+        self.notice(format!("{} u undoes.", done.summary));
     }
 
     fn delete(&mut self) {
         if let Some(id) = self.selected_project() {
-            let Some(project) = self.planner.project(Some(id)) else {
-                return;
-            };
-            let notice = format!(
-                "Deleted project {}; its tasks are kept, without a project.",
-                project.name
-            );
-            match self.planner.db.delete_project(id) {
-                Ok(change) => self.changed(change, notice),
-                Err(e) => self.error(e.to_string()),
-            }
-            return;
+            let result = self.planner.delete_project(id);
+            return self.act(result);
         }
-        let result = match self.selected_row() {
+        match self.selected_row() {
             Some(Row::Task(id)) if self.focus != Pane::Sidebar => {
-                let Some(task) = self.planner.task(id) else {
-                    return;
-                };
-                let subtasks = self
-                    .planner
-                    .tasks()
-                    .iter()
-                    .filter(|t| t.parent_id == Some(id))
-                    .count();
-                let notice = match subtasks {
-                    0 => format!("Deleted {}.", task.title),
-                    1 => format!("Deleted {} and its subtask.", task.title),
-                    n => format!("Deleted {} and its {n} subtasks.", task.title),
-                };
-                self.planner
-                    .db
-                    .delete_task(id)
-                    .map(|change| (change, notice))
+                let result = self.planner.delete_task(id);
+                self.act(result);
             }
-            _ => return,
-        };
-        match result {
-            Ok((change, notice)) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
+            _ => {}
         }
     }
 
@@ -1335,15 +1143,17 @@ impl App {
             return;
         };
         let archive = project.archived_at.is_none();
-        let notice = match (archive, self.show_closed) {
-            (true, false) => format!("Archived {}; . shows archived projects.", project.name),
-            (true, true) => format!("Archived {}.", project.name),
-            (false, _) => format!("Unarchived {}.", project.name),
-        };
-        match self.planner.db.set_archived(id, archive) {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
-        }
+        let hidden = archive && !self.show_closed;
+        let result = self.planner.set_archived(id, archive).map(|mut done| {
+            if hidden {
+                done.summary = format!(
+                    "{}; . shows archived projects.",
+                    done.summary.trim_end_matches('.')
+                );
+            }
+            done
+        });
+        self.act(result);
     }
 
     fn undo(&mut self) {
@@ -1358,10 +1168,19 @@ impl App {
         }
     }
 
+    /// An action's outcome (janner_core's `actions`): recorded and said,
+    /// as `changed` does, or its error shown.
+    pub(super) fn act(&mut self, result: Result<Done, DbError>) {
+        match result {
+            Ok(done) => self.changed(done.change, done.summary),
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
     /// After a change: kept for undo, the views reloaded, `notice` shown
     /// (with how to undo).
     /// Work it ended (a switch, `s`, a detour, `x`) gets the focus window.
-    fn changed(&mut self, change: Change, notice: String) {
+    pub(super) fn changed(&mut self, change: Change, notice: String) {
         if change.is_empty() {
             return;
         }

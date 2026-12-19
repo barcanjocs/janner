@@ -13,6 +13,7 @@ use ratatui::text::Line;
 use std::time::{Duration, Instant};
 
 use super::*;
+use chrono::{Local, Utc};
 use janner_core::db::Db;
 use janner_core::details::{self, Item};
 use janner_core::views::week_start;

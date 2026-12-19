@@ -57,7 +57,14 @@ truth for state — this file plus `git log` is all that is needed to resume.
   lookups (`task`, `running`, `spent`, `missed`, `to_book`, ...);
   `views` has `View`, `Row`, `Heading` and what each view lists, through
   `Views::new(&planner, show_closed)`; `details` a task's fields, as
-  text and saved from it. The TUI's `App` keeps only UI state: focus,
+  text and saved from it. `actions` is every change a front end
+  makes (add, edit, note, toggle_status, work_on, stop, book, move_to,
+  delete, ...), each returning a `Done`: the change, a summary to show
+  ("Deleted x and its 2 subtasks."), the task it was about. The front
+  end records it (`planner.record`, or `record_with_last` for a focus
+  rating) and adds its own hints ("u undoes"). `booking` finds room for
+  a slot (`first_free`, `next_free`, `slot_length`), `days` writes days
+  ("tomorrow", "Wed 25 Nov"). The TUI's `App` keeps only UI state: focus,
   selection, the input box, overlays, the mouse. Nothing in core may
   depend on ratatui or crossterm (its Cargo.toml has neither). A GUI
   (GPUI was asked about) would be another crate on core.

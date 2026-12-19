@@ -283,7 +283,7 @@ impl App {
             Span::styled(" ● ", theme::TITLE),
             Span::styled(fmt_clock(running.duration(Utc::now())), theme::TITLE),
             Span::raw("  "),
-            Span::styled(self.session_name(running), theme::VALUE),
+            Span::styled(self.planner.session_name(running), theme::VALUE),
         ];
         let task = running.task_id.and_then(|id| self.planner.task(id));
         let project = task.and_then(|t| {
@@ -314,7 +314,7 @@ impl App {
             .sessions()
             .iter()
             .find(|s| s.id == rating.session)
-            .map_or("it".to_string(), |s| self.session_name(s));
+            .map_or("it".to_string(), |s| self.planner.session_name(s));
         let cells = (left.as_millis() as usize).div_ceil(500).min(10);
         let bar = Line::from(vec![
             Span::styled("▰".repeat(cells), theme::NOTICE),
@@ -1748,7 +1748,7 @@ impl App {
                     to,
                     mark,
                     style,
-                    name: self.session_name(s),
+                    name: self.planner.session_name(s),
                 }
             })
             .collect()

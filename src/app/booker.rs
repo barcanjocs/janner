@@ -16,7 +16,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::theme;
-use janner_core::booking::{self, DAY_MINUTES, clock, round_up, typed_time};
+use janner_core::booking::{DAY_MINUTES, clock, round_up, typed_time};
 use janner_core::quick_add;
 use janner_core::task::BOOKING_STEP;
 
@@ -99,20 +99,8 @@ impl App {
 
     /// Books task `id` on `day` from `start` (minutes) for `minutes`.
     pub(super) fn book(&mut self, id: i64, day: NaiveDate, start: i64, minutes: i64) {
-        let Some(title) = self.planner.task(id).map(|t| t.title.clone()) else {
-            return;
-        };
-        let slot = booking::slot(day, start, minutes);
-        let notice = format!(
-            "Booked {title} for {} {}–{}.",
-            fmt_day(day, self.planner.today()),
-            clock(start),
-            clock(start + minutes)
-        );
-        match self.planner.db.add_booking(id, slot) {
-            Ok(change) => self.changed(change, notice),
-            Err(e) => self.error(e.to_string()),
-        }
+        let result = self.planner.book(id, day, start, minutes);
+        self.act(result);
     }
 
     pub(super) fn booker_key(&mut self, code: KeyCode) {
