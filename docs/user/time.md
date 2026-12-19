@@ -38,6 +38,32 @@ away and `r` comes back, `s` stops, `{` `}` fix the start, `u` undoes.
 The focus question shows in the panel when work ends. `f` or `Esc`
 goes back to Janner.
 
+## The menu bar (desktop app, macOS)
+
+The desktop app puts the session in the menu bar, so it's in sight with
+Janner's window closed or behind other windows:
+
+```
+● 00:42:07 write the release notes
+```
+
+`◌` marks a step away (`◌ 00:05:12 Break`); with nothing running it
+says `Janner`. Its menu shows the task with its project and time against
+the estimate, and offers:
+
+- **Stop**, **Step away** (interruption, break or meeting), and
+  **Write a note…**, which brings Janner forward with the note box open.
+- While stepped away, **Back to** the task; with nothing running,
+  **Resume** the last one.
+- Under **Booked now**, **Start** for each task booked for this time
+  today.
+- **Open Janner** and **Quit Janner**.
+
+Closing the window hides Janner rather than quitting it: it carries on
+in the menu bar, and its Dock icon or **Open Janner** brings it back.
+**Quit Janner** (or `Cmd+Q`) ends it, which you'll need before running
+`janner` in a terminal, since one of the two is open at a time.
+
 ## Something new
 
 `W` opens a `Work on:` line, the same as quick add's: `fix the printer

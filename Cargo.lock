@@ -4167,6 +4167,7 @@ dependencies = [
 name = "janner-gui"
 version = "0.1.3"
 dependencies = [
+ "async-channel",
  "chrono",
  "gpui-kit",
  "janner-core",

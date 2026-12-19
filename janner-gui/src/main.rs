@@ -10,8 +10,10 @@
 
 mod app;
 mod calendar;
+mod menubar;
 mod overlays;
 mod render;
+mod status;
 mod style;
 mod themes;
 

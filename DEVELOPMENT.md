@@ -135,6 +135,16 @@ truth for state — this file plus `git log` is all that is needed to resume.
   workspace version, signed ad hoc; `--install` puts it in Applications);
   the release's `app` job zips it per Mac CPU, and the release goes out
   without it if it fails; `install.sh --app` installs it. Not notarized.
+  The menu bar item (2026-12-19, the first of the "work companion"
+  ideas: menu bar, the away prompt, a day log, nudges): `menubar.rs` is
+  AppKit's side (an `NSStatusItem`; an Objective-C target class sends a
+  clicked item's tag down an async channel), `status.rs` what it says
+  (`title`, `menu`: functions of the planner and the time, tested) and
+  does (`Janner::menu_pick`); refreshed on the tick, AppKit touched only
+  on change. `Planner::booked_now` (core) feeds Booked now. With it,
+  closing the window hides the app (`on_window_should_close`). Its
+  clicks weren't driven live (menus need accessibility access): the
+  tests cover what each item does.
   Not yet looked at: the dark theme, Linux.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.

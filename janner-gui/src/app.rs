@@ -25,6 +25,8 @@ use janner_core::quick_add;
 use janner_core::session::Detour;
 use janner_core::settings::{Appearance, Divider, Settings};
 
+use crate::menubar::MenuBar;
+use crate::status::MenuAction;
 use crate::themes::Family;
 use janner_core::task::{BOOKING_STEP, Status, Task};
 use janner_core::views::{Heading, Row, View, Views};
@@ -361,6 +363,11 @@ pub struct Janner {
     /// Follows the system between light and dark, when the settings say.
     _appearance: Subscription,
     _tick: gpui_kit::Task<()>,
+    /// The menu bar item (macOS; status.rs), what its menu's tags mean,
+    /// and the task its clicks come in by.
+    pub menu_bar: Option<MenuBar>,
+    pub menu_actions: Vec<MenuAction>,
+    _menu_picks: Option<gpui_kit::Task<()>>,
 }
 
 impl Janner {
@@ -393,7 +400,30 @@ impl Janner {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let cursor = Cursor::new(&planner);
-        let janner = Self {
+        let (menu_bar, picks) = match MenuBar::new() {
+            Some((bar, picks)) => (Some(bar), Some(picks)),
+            None => (None, None),
+        };
+        let menu_picks = picks.map(|picks| {
+            cx.spawn_in(window, async move |this, cx| {
+                while let Ok(tag) = picks.recv().await {
+                    let picked =
+                        this.update_in(cx, |this, window, cx| this.menu_pick(tag, window, cx));
+                    if picked.is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+        // With the menu bar item there, closing the window hides Janner:
+        // it keeps going, in the bar, until it's quit.
+        if menu_bar.is_some() {
+            window.on_window_should_close(cx, |_, cx| {
+                cx.hide();
+                false
+            });
+        }
+        let mut janner = Self {
             planner,
             cursor,
             settings,
@@ -413,8 +443,12 @@ impl Janner {
             _subscriptions: Vec::new(),
             _appearance: appearance,
             _tick: tick,
+            menu_bar,
+            menu_actions: Vec::new(),
+            _menu_picks: menu_picks,
         };
         janner.apply_theme(window, cx);
+        janner.refresh_menu_bar();
         janner
     }
 
@@ -435,6 +469,7 @@ impl Janner {
         if self.focus_view && !self.focus_shown() {
             self.focus_view = false;
         }
+        self.refresh_menu_bar();
         cx.notify();
     }
 

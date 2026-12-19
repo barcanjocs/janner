@@ -12,6 +12,8 @@ chrono = "0.4.45"
 gpui-kit = "1"
 janner-core = { path = "../janner-core" }
 serde_json = "1"
+# Menu bar clicks into the app (menubar.rs); the version GPUI uses.
+async-channel = "2"
 
 [features]
 # Drive the app from a script, for screenshots: see DEVELOPMENT.md.
@@ -19,7 +21,25 @@ driver = ["gpui-kit/driver"]
 
 # The Dock icon, set at start: `cargo run` has no app bundle to carry one.
 # The versions GPUI already uses.
+# And the menu bar item (menubar.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSButton",
+    "NSCell",
+    "NSControl",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSView",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString"] }

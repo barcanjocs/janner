@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, Utc};
 
 use crate::db::{Change, Db, DbError};
 use crate::session::Session;
@@ -190,6 +190,25 @@ impl Planner {
         self.bookings.iter().filter(move |b| b.task_id == id)
     }
 
+    /// The open tasks booked for `now`, today, with their bookings, by
+    /// start: what the menu bar offers to start.
+    pub fn booked_now(&self, now: NaiveTime) -> Vec<(&Task, &Booking)> {
+        let mut booked = self
+            .bookings
+            .iter()
+            .filter(|b| b.day == self.today)
+            .filter(|b| {
+                b.slot()
+                    .span()
+                    .is_some_and(|(start, end)| start <= now && now < end)
+            })
+            .filter_map(|b| Some((self.task(b.task_id)?, b)))
+            .filter(|(task, _)| !task.status.is_closed())
+            .collect::<Vec<_>>();
+        booked.sort_by_key(|(_, b)| b.start);
+        booked
+    }
+
     /// Task `id`'s bookings from today on, as quick add writes them.
     pub fn future_slots(&self, id: i64) -> Vec<Slot> {
         self.bookings_of(id)
@@ -370,5 +389,36 @@ mod tests {
         assert_eq!(tmp.planner.task_notes(id).count(), 1);
         assert!(!tmp.planner.can_undo());
         assert!(!tmp.planner.catch_up().unwrap());
+    }
+
+    #[test]
+    fn booked_now_is_what_is_booked_at_this_time_today() {
+        let mut tmp = Tmp::new();
+        let bank = tmp.add("call the bank");
+        let rent = tmp.add("pay rent");
+        let today = tmp.planner.today();
+        let tomorrow = today.succ_opt().unwrap();
+        // Tomorrow's doesn't count.
+        for (id, day, start, minutes) in [
+            (bank, today, 9 * 60, 60),
+            (rent, today, 9 * 60 + 30, 30),
+            (rent, tomorrow, 9 * 60, 60),
+        ] {
+            let done = tmp.planner.book(id, day, start, minutes).unwrap();
+            tmp.planner.record(done.change).unwrap();
+        }
+        let at = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let names = |t| {
+            tmp.planner
+                .booked_now(t)
+                .iter()
+                .map(|(task, _)| task.title.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(at(8, 59)), Vec::<String>::new());
+        assert_eq!(names(at(9, 0)), ["call the bank"]);
+        assert_eq!(names(at(9, 45)), ["call the bank", "pay rent"]);
+        // A slot's end is the next one's start, not its own.
+        assert_eq!(names(at(10, 0)), Vec::<String>::new());
     }
 }
