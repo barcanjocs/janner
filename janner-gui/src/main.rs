@@ -14,6 +14,7 @@ mod overlays;
 mod render;
 mod style;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use janner_core::db::Db;
 use janner_core::planner::Planner;
@@ -58,13 +59,15 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             app::init(cx);
+            // Janner draws its own title bar (the strip, in render.rs).
+            let base = TitleBar::window_options();
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1320.), px(820.)), cx)),
-                titlebar: Some(TitlebarOptions {
+                titlebar: base.titlebar.map(|titlebar| TitlebarOptions {
                     title: Some("Janner".into()),
-                    ..Default::default()
+                    ..titlebar
                 }),
-                ..Default::default()
+                ..base
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| app::Janner::new(planner, settings, Some(settings_path), window, cx))

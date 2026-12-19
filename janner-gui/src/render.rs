@@ -8,7 +8,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
 };
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _};
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -30,14 +30,9 @@ impl Janner {
     /// running, how to start.
     fn render_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let strip = div()
-            .h_flex()
-            .h(px(36.))
-            .px_4()
-            .gap_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar);
+        // The window's title bar, the system's hidden: white like the rest,
+        // the traffic lights at its start, dragged to move the window.
+        let strip = div().h_flex().flex_1().h_full().pr_4().gap_3();
         if let Some(session) = self.rating_open() {
             let name = self
                 .planner
@@ -1125,7 +1120,12 @@ impl Render for Janner {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(self.render_strip(cx))
+            .child(
+                TitleBar::new()
+                    .bg(theme.background)
+                    .border_color(theme.border)
+                    .child(self.render_strip(cx)),
+            )
             .child(
                 div()
                     .h_flex()
