@@ -96,11 +96,24 @@ impl Janner {
                 .as_ref()
                 .and_then(|r| r.until.checked_duration_since(std::time::Instant::now()))
                 .map_or(0.0, |d| d.as_secs_f32() / 5.0);
+            // The question quiet, what it's about standing out.
             return strip
                 .child(
                     div()
-                        .font_semibold()
-                        .child(format!("How focused was {name}?")),
+                        .h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child("How focused was"),
+                        )
+                        // The question mark with the name, not a gap away.
+                        .child(
+                            div()
+                                .h_flex()
+                                .child(div().font_semibold().child(name))
+                                .child(div().text_color(theme.muted_foreground).child("?")),
+                        ),
                 )
                 .children((1..=5u8).map(|focus| {
                     Button::new(ElementId::named_usize("rate", focus as usize))
@@ -149,12 +162,24 @@ impl Janner {
         {
             details.push(format!("r goes back to {}", back.title));
         }
+        // On the bar's accent while working (`working_colors`), quieter
+        // details in the same colour.
+        let (_, ink) = self.strip_colors(cx);
+        let quiet = match self.working() {
+            true => ink.opacity(0.75),
+            false => theme.muted_foreground,
+        };
+        let accent = match self.working() {
+            true => ink,
+            false => theme.primary,
+        };
         strip
-            .child(div().text_color(theme.primary).child("●"))
+            .text_color(ink)
+            .child(div().text_color(accent).child("●"))
             .child(
                 div()
                     .font_semibold()
-                    .text_color(theme.primary)
+                    .text_color(accent)
                     .child(fmt_clock(running.duration(Utc::now()))),
             )
             .child(
@@ -171,11 +196,26 @@ impl Janner {
                     })
                     .child(self.planner.session_name(running)),
             )
-            .children(details.into_iter().map(|d| {
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("· {d}"))
-            }))
+            .children(
+                details
+                    .into_iter()
+                    .map(|d| div().text_color(quiet).child(format!("· {d}"))),
+            )
+    }
+
+    /// Working on a task (not on a detour, not asking for focus).
+    fn working(&self) -> bool {
+        self.rating_open().is_none() && self.planner.running().is_some_and(|s| s.task_id.is_some())
+    }
+
+    /// The title bar's background and text: the accent while working,
+    /// else the window's own.
+    fn strip_colors(&self, cx: &mut Context<Self>) -> (Hsla, Hsla) {
+        let theme = cx.theme();
+        match self.working() {
+            true => (theme.primary, theme.primary_foreground),
+            false => (theme.background, theme.foreground),
+        }
     }
 
     fn render_sidebar(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1165,7 +1205,8 @@ impl Render for Janner {
             .text_color(theme.foreground)
             .child(
                 TitleBar::new()
-                    .bg(theme.background)
+                    .bg(self.strip_colors(cx).0)
+                    .text_color(self.strip_colors(cx).1)
                     .border_color(theme.border)
                     .child(self.render_strip(cx)),
             )

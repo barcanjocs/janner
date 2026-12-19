@@ -358,9 +358,21 @@ impl Janner {
                     .py_8()
                     .child(
                         div()
+                            .h_flex()
+                            .gap_2()
                             .text_xl()
-                            .font_semibold()
-                            .child(format!("How focused was {name}?")),
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child("How focused was"),
+                            )
+                            // The question mark with the name, not a gap away.
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .child(div().font_semibold().child(name))
+                                    .child(div().text_color(theme.muted_foreground).child("?")),
+                            ),
                     )
                     .child(div().h_flex().gap_2().children((1..=5u8).map(|focus| {
                         Button::new(ElementId::named_usize("focus-rate", focus as usize))

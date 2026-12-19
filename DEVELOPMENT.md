@@ -98,7 +98,10 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `quit` (gpui-kit.com/docs/driver.md). The hint bar at the foot shows
   only with hints on (`H`). A task's status is a box with
   the TUI's marks drawn (`status_mark`): empty, a dot in progress, a
-  tick done, a dash dropped; a click toggles done. The strip is the window's title
+  tick done, a dash dropped; a click toggles done. While working on a task the title
+  bar takes the theme's primary (`strip_colors`); detours and the focus
+  question keep it white. The question is quiet, the task's name bold.
+  The strip is the window's title
   bar (GPUI Kit's `TitleBar`, the system's hidden: white, traffic lights
   at its start, it moves the window). The strip's task name selects the running task in a view that lists it
   (`Cursor::go_to`: the view, else Today, its project, Projects). In
