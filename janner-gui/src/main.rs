@@ -1,16 +1,23 @@
 //! Janner as a desktop app: GPUI, with GPUI Kit's components, on
-//! janner-core. The planner, its views and every change are core's; this
-//! crate only shows them and turns clicks and keys into core's actions.
+//! janner-core. The planner, where you are in it, what it says and every
+//! change are core's; this crate shows them and turns keys and clicks into
+//! them, the TUI's keys, so the two work alike.
 //!
-//! It opens the planner the TUI opens, and takes the same lock: one
-//! Janner at a time, the TUI or this. `janner add` and the other commands
-//! still write while it's open; it picks their changes up on a timer.
+//! It opens the planner the TUI opens, with the same settings, and takes
+//! the same lock: one Janner at a time, the TUI or this. `janner add` and
+//! the other commands still write while it's open; it picks their changes
+//! up on a timer.
 
-mod janner;
+mod app;
+mod calendar;
+mod overlays;
+mod render;
+mod style;
 
 use gpui_kit::*;
 use janner_core::db::Db;
 use janner_core::planner::Planner;
+use janner_core::settings::Settings;
 use janner_core::{files, lock};
 
 fn main() {
@@ -37,22 +44,30 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let settings_path = dir.join(files::SETTINGS);
+    let settings = match Settings::load(&settings_path) {
+        Ok(settings) => settings,
+        Err(e) => {
+            eprintln!("janner: couldn't read {}: {e}", settings_path.display());
+            Settings::default()
+        }
+    };
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            janner::init(cx);
+            app::init(cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1200.), px(780.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1320.), px(820.)), cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Janner".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| janner::Janner::new(planner, window, cx))
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| app::Janner::new(planner, settings, Some(settings_path), window, cx))
             })
             .detach_and_log_err(cx);
         });

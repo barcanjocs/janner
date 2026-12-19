@@ -1,0 +1,502 @@
+//! The days as time: a day's timeline (the working day a row per half
+//! hour, booked time and, on today, what was worked beside it), the week
+//! a column a day, and the month a box a day. Dragging down a timeline
+//! books a slot, as in the TUI.
+
+use chrono::{Datelike, Local, NaiveDate, Timelike};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use janner_core::describe::WorkKind;
+use janner_core::quick_add;
+use janner_core::task::Status;
+use janner_core::views::{Heading, Row, month_grid, overdue, week_start};
+
+use crate::app::{Janner, Pane};
+use crate::style;
+
+/// A timeline's rows: half an hour each.
+pub const STEP: i64 = 30;
+
+/// What a timeline is for: a day in the views (drag to book), or the
+/// booking picker's day (click and drag move the slot).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Day,
+    Booker,
+}
+
+impl Janner {
+    /// `day`'s timeline: a heading with what's booked (and, with
+    /// `worked`, what was worked), then the working day a row per half
+    /// hour: the hour on its rows, booked time filled with the task named
+    /// where it starts, now marked on today; untimed bookings last.
+    /// `slot`, the booking picker's, shaded across.
+    pub fn timeline(
+        &self,
+        day: NaiveDate,
+        worked: bool,
+        heading: bool,
+        slot: Option<(i64, i64)>,
+        for_use: Use,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let views = self.views();
+        let bookings = views.day_bookings(day);
+        let total: i64 = bookings.iter().map(|b| b.minutes).sum();
+        let untimed: i64 = bookings
+            .iter()
+            .filter(|b| b.start.is_none())
+            .map(|b| b.minutes)
+            .sum();
+        let timed = views.timed(day);
+        let worked_spans = match worked {
+            true => views.worked(day),
+            false => Vec::new(),
+        };
+        let start = i64::from(self.settings.day_start) * 60;
+        let end = i64::from(self.settings.day_end) * 60;
+        let now = Local::now();
+        let now = (day == now.date_naive()).then(|| i64::from(now.hour() * 60 + now.minute()));
+        let dragged = self
+            .dragged()
+            .filter(|(on, ..)| *on == day)
+            .map(|(_, from, to)| (from, to + STEP));
+
+        let mut column = div().v_flex().w_full().text_xs();
+        if heading {
+            let worked_total: i64 = worked_spans
+                .iter()
+                .filter(|w| matches!(w.kind, WorkKind::Planned | WorkKind::Unplanned))
+                .map(|w| w.to - w.from)
+                .sum();
+            column = column.child(
+                div()
+                    .h_flex()
+                    .pb_1()
+                    .text_sm()
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_flex()
+                            .gap_2()
+                            .child(div().font_semibold().child("Booked"))
+                            .child(div().text_color(theme.muted_foreground).child(match total {
+                                0 => "nothing yet".to_string(),
+                                n => quick_add::format_estimate(n),
+                            })),
+                    )
+                    .when(worked, |head| {
+                        head.child(
+                            div()
+                                .flex_1()
+                                .h_flex()
+                                .gap_2()
+                                .child(div().font_semibold().child("Worked"))
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(quick_add::format_estimate(worked_total)),
+                                ),
+                        )
+                    }),
+            );
+        }
+        let mut row = start;
+        while row < end {
+            let next = row + STEP;
+            let here = now.is_some_and(|n| (row..next).contains(&n));
+            let label = match row % 60 {
+                0 => format!("{:02}", row / 60),
+                _ => String::new(),
+            };
+            let taken = timed.iter().find(|&&(a, b, ..)| a < next && b > row);
+            let starts =
+                taken.filter(|&&(a, ..)| (row..next).contains(&a) || (a < start && row == start));
+            let drag = dragged.is_some_and(|(from, to)| from < next && to > row);
+            let in_slot = slot.is_some_and(|(from, to)| from < next && to > row);
+            let booked_cell = div()
+                .flex_1()
+                .h_full()
+                .px_1()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .border_t_1()
+                .border_color(theme.border.opacity(0.5))
+                .when_some(taken, |cell, _| {
+                    cell.bg(style::booked(cx))
+                        .text_color(theme.primary_foreground)
+                })
+                .when(drag, |cell| cell.bg(style::unplanned(cx)))
+                .when(in_slot, |cell| {
+                    cell.bg(match taken {
+                        Some(_) => theme.danger.opacity(0.6),
+                        None => theme.primary.opacity(0.35),
+                    })
+                })
+                .when_some(starts, |cell, &(_, _, _, title)| {
+                    cell.child(title.to_string())
+                });
+            let worked_cell = worked.then(|| {
+                let starting = worked_spans.iter().find(|w| (row..next).contains(&w.from));
+                let through = || worked_spans.iter().find(|w| w.from < next && w.to > row);
+                let span = starting.or_else(through);
+                div()
+                    .flex_1()
+                    .h_full()
+                    .px_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .border_t_1()
+                    .border_color(theme.border.opacity(0.5))
+                    .when_some(span, |cell, w| {
+                        let bg = match w.kind {
+                            WorkKind::Planned => style::booked(cx),
+                            WorkKind::Unplanned => style::unplanned(cx),
+                            WorkKind::Away => theme.muted,
+                            WorkKind::Interruption => theme.danger.opacity(0.6),
+                        };
+                        cell.bg(bg)
+                    })
+                    .when_some(starting, |cell, w| cell.child(w.name.clone()))
+            });
+            let id = ElementId::named_usize(format!("{day}-{for_use:?}"), row as usize);
+            let mut line = div()
+                .id(id)
+                .h_flex()
+                .h(px(20.))
+                .gap_1()
+                .child(
+                    div()
+                        .w(px(26.))
+                        .flex_none()
+                        .text_color(match here {
+                            true => theme.primary,
+                            false => theme.muted_foreground,
+                        })
+                        .child(match here {
+                            true => format!("{label}▶"),
+                            false => label,
+                        }),
+                )
+                .child(booked_cell)
+                .children(worked_cell);
+            line = match for_use {
+                Use::Day => line
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| this.drag_slot(day, row, row, cx)),
+                    )
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        if event.pressed_button == Some(MouseButton::Left) && this.drag.is_some() {
+                            this.drag_slot(day, row, row, cx);
+                        }
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.finish_drag(STEP, window, cx)),
+                    ),
+                Use::Booker => line
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| this.booker_at(row, false, cx)),
+                    )
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            this.booker_at(row, true, cx);
+                        }
+                    })),
+            };
+            column = column.child(line);
+            row = next;
+        }
+        if untimed > 0 {
+            column = column.child(
+                div()
+                    .pt_1()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("+{} untimed", quick_add::format_estimate(untimed))),
+            );
+        }
+        column.into_any_element()
+    }
+
+    /// A day's line in the week or the month: a task's mark and title, a
+    /// subtask indented, an overdue one's mark in red.
+    fn day_task(
+        &self,
+        row: Row,
+        day_index: usize,
+        index: usize,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Row::Task(id) = row else {
+            return div().into_any_element();
+        };
+        let Some(task) = self.planner.task(id) else {
+            return div().into_any_element();
+        };
+        let running = self
+            .planner
+            .running()
+            .is_some_and(|s| s.task_id == Some(id));
+        let late = task.parent_id.is_none() && overdue(task, Local::now().naive_local());
+        let mark = match (running, task.status, compact) {
+            (true, ..) => "● ",
+            (_, Status::Todo, true) => "○ ",
+            (_, Status::Doing, true) => "~ ",
+            (_, Status::Done, true) => "✓ ",
+            (_, Status::Dropped, true) => "– ",
+            (_, status, false) => janner_core::describe::mark(status),
+        };
+        let selected = self.cursor.week_day == day_index && self.cursor.selected == index;
+        div()
+            .id(ElementId::named_usize(
+                format!("day-task-{day_index}"),
+                index,
+            ))
+            .h_flex()
+            .h(px(18.))
+            .px_1()
+            .rounded_sm()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_xs()
+            .when(task.parent_id.is_some(), |line| line.pl_3())
+            .when(selected, |line| match self.pane == Pane::List {
+                true => line.bg(theme.list_active),
+                false => line.bg(theme.muted),
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(day_index), index, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(match (running, late) {
+                        (true, _) => theme.primary,
+                        (_, true) => theme.danger,
+                        _ => theme.muted_foreground,
+                    })
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .when(task.status.is_closed(), |title| {
+                        title.line_through().text_color(theme.muted_foreground)
+                    })
+                    .child(task.title.clone()),
+            )
+            .into_any_element()
+    }
+
+    /// The week, a column a day: the day with its booked total, its
+    /// tasks, and its timeline.
+    pub fn render_week(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let today = self.planner.today();
+        let monday = week_start(today, self.cursor.week_offset);
+        let columns = self.cursor.columns.clone();
+        // Every day gives its tasks the busiest's room, so the hours line
+        // up across the week.
+        let busiest = columns
+            .iter()
+            .map(|c| c.len().saturating_sub(1))
+            .max()
+            .unwrap_or(0);
+        let room = px(18. * busiest.max(1) as f32 + 4.);
+        let mut week = div().h_flex().items_start().gap_2().w_full().px_3();
+        for (index, column) in columns.iter().enumerate() {
+            let date = monday + chrono::Days::new(index as u64);
+            let booked: i64 = self
+                .views()
+                .day_bookings(date)
+                .iter()
+                .map(|b| b.minutes)
+                .sum();
+            let selected = self.cursor.week_day == index && self.cursor.selected == 0;
+            let head = div()
+                .id(ElementId::named_usize("week-day", index))
+                .h_flex()
+                .justify_between()
+                .px_1()
+                .rounded_sm()
+                .text_sm()
+                .font_semibold()
+                .when(date == today, |head| head.text_color(theme.primary))
+                .when(selected, |head| head.bg(theme.list_active))
+                .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(index), 0, cx)))
+                .child(date.format("%a %-d").to_string())
+                .when(booked > 0, |head| {
+                    head.child(
+                        div()
+                            .text_xs()
+                            .font_normal()
+                            .text_color(theme.muted_foreground)
+                            .child(quick_add::format_estimate(booked)),
+                    )
+                });
+            let tasks = column
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, row)| self.day_task(*row, index, i, false, cx))
+                .collect::<Vec<_>>();
+            week = week.child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(head)
+                    .child(div().v_flex().h(room).flex_none().children(tasks))
+                    .child(self.timeline(date, false, false, None, Use::Day, cx)),
+            );
+        }
+        week.into_any_element()
+    }
+
+    /// The month: the weekdays' names, then a box a day, a row a week,
+    /// each titled with its day and listing its tasks.
+    pub fn render_month(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let today = self.planner.today();
+        let (first, start, weeks) = month_grid(today, self.cursor.month_offset);
+        let names =
+            div()
+                .h_flex()
+                .px_3()
+                .children(
+                    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(|name| {
+                        div()
+                            .flex_1()
+                            .text_center()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(name)
+                    }),
+                );
+        let columns = self.cursor.columns.clone();
+        let mut grid = div().v_flex().flex_1().gap_1().px_3().pb_3();
+        for week in 0..weeks {
+            let mut cells = div()
+                .flex()
+                .flex_row()
+                .items_stretch()
+                .flex_1()
+                .gap_1()
+                .min_h(px(96.));
+            for weekday in 0..7 {
+                let index = week * 7 + weekday;
+                let day = start + chrono::Days::new(index as u64);
+                let column = columns.get(index).cloned().unwrap_or_default();
+                let selected = self.cursor.week_day == index;
+                const SHOWN: usize = 4;
+                let tasks = column
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .take(SHOWN)
+                    .map(|(i, row)| self.day_task(*row, index, i, true, cx))
+                    .collect::<Vec<_>>();
+                let hidden = column.len().saturating_sub(1 + SHOWN);
+                cells = cells.child(
+                    div()
+                        .id(ElementId::named_usize("month-day", index))
+                        .flex()
+                        .flex_col()
+                        .justify_start()
+                        .flex_1()
+                        .min_w_0()
+                        .p_1()
+                        .gap_0p5()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(match (selected, self.pane == Pane::List) {
+                            (true, true) => theme.primary,
+                            (true, false) => theme.muted_foreground,
+                            (false, _) => theme.border,
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.cursor.week_day != index {
+                                this.click_row(Some(index), 0, cx);
+                            }
+                        }))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(match day {
+                                    _ if day == today => theme.primary,
+                                    _ if day.month() != first.month() => {
+                                        theme.muted_foreground.opacity(0.5)
+                                    }
+                                    _ => theme.foreground,
+                                })
+                                .child(day.day().to_string()),
+                        )
+                        .children(tasks)
+                        .when(hidden > 0, |cell| {
+                            cell.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!("+{hidden} more")),
+                            )
+                        }),
+                );
+            }
+            grid = grid.child(cells);
+        }
+        div()
+            .v_flex()
+            .size_full()
+            .gap_1()
+            .child(names)
+            .child(grid)
+            .into_any_element()
+    }
+
+    /// The details as the selected day: how many tasks, then its timeline
+    /// (with what was worked, on today), where dragging books a slot.
+    pub fn render_day(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let day = self.cursor.selected_day(&self.planner);
+        let tasks = self
+            .cursor
+            .columns
+            .get(self.cursor.week_day)
+            .map_or(0, |c| c.len().saturating_sub(1));
+        div()
+            .v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_lg()
+                    .font_semibold()
+                    .child(janner_core::days::day_heading(day, self.planner.today())),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(match tasks {
+                        0 => "nothing on it".to_string(),
+                        n => janner_core::describe::plural(n, "task"),
+                    }),
+            )
+            .child(self.timeline(day, day == self.planner.today(), true, None, Use::Day, cx))
+            .into_any_element()
+    }
+
+    /// The headings a list shows by a day's tasks: whether it heads a
+    /// day, for the timeline after Today's and Tomorrow's lists.
+    pub fn list_day(&self) -> Option<NaiveDate> {
+        self.cursor.rows.iter().find_map(|row| match row {
+            Row::Heading(Heading::Day(day)) => Some(*day),
+            _ => None,
+        })
+    }
+}

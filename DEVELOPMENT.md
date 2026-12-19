@@ -68,25 +68,35 @@ truth for state — this file plus `git log` is all that is needed to resume.
   selection, the input box, overlays, the mouse. Nothing in core may
   depend on ratatui or crossterm (its Cargo.toml has neither). A GUI
   (GPUI was asked about) would be another crate on core.
-- A desktop app, `janner-gui` (asked for 2026-12-19, a prototype, not
-  released): GPUI with GPUI Kit's components (`gpui-kit = "1"`,
-  longbridge/gpui-kit, once gpui-component), on janner-core, so it only
-  draws the planner and calls core's actions. Sidebar, the view's list,
-  the selected task's details; quick add, done, work and stop, notes
-  (Cmd+Enter), undo (Cmd+Z), the CLI's writes picked up every 250 ms.
-  It takes `janner.lock` too: one Janner at a time. GPUI needs Rust
-  1.100 (the maintainer updated stable); its shaders compile at
-  runtime, so Xcode's Command Line Tools are enough. `cargo run -p
-  janner-gui`. To see it without a screen of your own, the driver
-  (feature `driver`) clicks, types and takes screenshots; with HOME set
-  elsewhere for demo data, run the built binary, not cargo (rustup
-  lives in HOME):
+- A desktop app, `janner-gui` (asked for 2026-12-19; at parity with the
+  TUI the same day, not yet released): GPUI with GPUI Kit's components
+  (`gpui-kit = "1"`, longbridge/gpui-kit, once gpui-component), on
+  janner-core. Everything it shows and does is core's (`Cursor` for
+  where it is, `actions`, `describe`, `booking`, `choices`, `commands`),
+  so it and the TUI can't drift; it holds only what a window has:
+  `app.rs` (state, the TUI's keys as one `list_key`, the boxes and
+  pickers), `render.rs` (strip, sidebar, list, details, hints),
+  `calendar.rs` (timelines, week, month; dragging books a slot),
+  `overlays.rs` (boxes, palette, help, pickers, booking picker, focus
+  view), `style.rs` (core's tones in the theme's colours). Typing is
+  only ever in a box, so single-letter keys never meet an input; keys
+  go through `capture_key_down`, Tab and Shift+Tab through actions in
+  the `Janner` key context (GPUI Kit binds Tab to moving focus). Notes:
+  Enter saves, Shift+Enter breaks the line (the textarea's
+  `submit_on_enter`). The mouse too: click to select, double-click to
+  edit, the checkbox for done, buttons, drag the pane borders, drag down
+  a timeline to book. It takes `janner.lock` (one Janner at a time) and
+  shares `settings.conf`. GPUI needs Rust 1.100 (the maintainer updated
+  stable); shaders compile at runtime, so the Command Line Tools are
+  enough. `cargo run -p janner-gui`. To see it: the driver (feature
+  `driver`) clicks, types and takes screenshots; with HOME set elsewhere
+  for demo data, run the built binary, not cargo (rustup lives in HOME):
   `cargo build -p janner-gui --features driver`, then
-  `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1300x800
-  target/debug/janner-gui < script`, a script of lines like `click
-  label:Today`, `type ...`, `key enter`, `screenshot /tmp/a.png`,
-  `quit` (gpui-kit.com/docs/driver.md). Next for it: editing fields,
-  the calendars as calendars, booking, the palette.
+  `HOME=/tmp/x GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1400x860
+  target/debug/janner-gui < script`, lines like `type 3`, `key tab`,
+  `click label:Today`, `drag 600 650 600 730`, `screenshot /tmp/a.png`,
+  `quit` (gpui-kit.com/docs/driver.md). Not yet looked at: the dark
+  theme, Linux, dragging the pane borders.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for

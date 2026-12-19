@@ -1,0 +1,453 @@
+//! What opens over the panes, the TUI's: the box a line or a note is
+//! typed in, the palette, the project and slot pickers, the help, the
+//! booking picker, and the focus view.
+
+use chrono::{Local, Utc};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use janner_core::booking::clock;
+use janner_core::commands::{COMMANDS, Group, HELP_LEFT, HELP_RIGHT, palette_matches};
+use janner_core::days::day_heading;
+use janner_core::describe::plural;
+use janner_core::quick_add;
+use janner_core::session::fmt_clock;
+
+use crate::app::{Editor, Janner, Overlay};
+use crate::calendar::Use;
+
+impl Janner {
+    /// A panel over the dimmed window, `width` wide, a fifth down.
+    fn panel(&self, width: f32, content: impl IntoElement, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(theme.overlay)
+            .occlude()
+            .flex()
+            .flex_col()
+            .items_center()
+            .pt(relative(0.06))
+            .child(
+                div()
+                    .id("panel")
+                    .w(px(width))
+                    .max_h(relative(0.9))
+                    .overflow_y_scroll()
+                    .p_4()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .shadow_lg()
+                    .child(content),
+            )
+            .into_any_element()
+    }
+
+    pub fn render_overlay(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let _ = window;
+        if let Some(line) = &self.line {
+            let theme = cx.theme().clone();
+            let editor = match &line.editor {
+                Editor::Line(state) => Input::new(state).into_any_element(),
+                Editor::Text(state) => Textarea::new(state).into_any_element(),
+            };
+            let content = div()
+                .v_flex()
+                .gap_2()
+                .child(div().font_semibold().child(line.purpose.title()))
+                .child(editor)
+                .when_some(line.error.clone(), |col, error| {
+                    col.child(div().text_sm().text_color(theme.danger).child(error))
+                })
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(line.purpose.hint()),
+                );
+            return Some(self.panel(640., content, cx));
+        }
+        if self.focus_shown() {
+            return Some(self.render_focus(cx));
+        }
+        let overlay = self.overlay.as_ref()?;
+        let theme = cx.theme().clone();
+        let element = match overlay {
+            Overlay::Help => {
+                let column = |groups: &[Group]| {
+                    div().v_flex().flex_1().gap_3().children(groups.iter().map(
+                        |(heading, keys)| {
+                            div()
+                                .v_flex()
+                                .gap_0p5()
+                                .child(div().font_semibold().pb_1().child(heading.to_string()))
+                                .children(keys.iter().map(|(key, what)| {
+                                    div()
+                                        .h_flex()
+                                        .gap_3()
+                                        .text_sm()
+                                        .child(
+                                            div()
+                                                .w(px(120.))
+                                                .flex_none()
+                                                .text_color(theme.primary)
+                                                .child(key.to_string()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_color(theme.muted_foreground)
+                                                .child(what.to_string()),
+                                        )
+                                }))
+                        },
+                    ))
+                };
+                let content = div()
+                    .v_flex()
+                    .gap_3()
+                    .child(div().text_lg().font_semibold().child("Keys"))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_start()
+                            .gap_6()
+                            .child(column(HELP_LEFT))
+                            .child(column(HELP_RIGHT)),
+                    );
+                self.panel(860., content, cx)
+            }
+            Overlay::Palette { input, selection } => {
+                let query = input.read(cx).value().to_string();
+                let matches = palette_matches(&query);
+                let count = match matches.len() {
+                    n if n == COMMANDS.len() => plural(n, "command"),
+                    n => format!("{n} of {}", plural(COMMANDS.len(), "command")),
+                };
+                let rows = matches.iter().enumerate().map(|(i, command)| {
+                    let key = command.key;
+                    div()
+                        .id(ElementId::named_usize("command", i))
+                        .h_flex()
+                        .gap_3()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .text_sm()
+                        .when(i == *selection, |row| row.bg(theme.list_active))
+                        .hover(|row| row.bg(theme.list_hover))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.close_overlay(window, cx);
+                            this.list_key(crate::app::Key::Char(key), window, cx);
+                        }))
+                        .child(
+                            div()
+                                .w(px(150.))
+                                .flex_none()
+                                .font_semibold()
+                                .child(command.name),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_color(theme.muted_foreground)
+                                .child(command.description),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .child(key.to_string()),
+                        )
+                });
+                let content = div()
+                    .v_flex()
+                    .gap_2()
+                    .child(Input::new(input))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(count),
+                    )
+                    .child(div().v_flex().children(rows));
+                self.panel(560., content, cx)
+            }
+            Overlay::Projects {
+                input, selection, ..
+            } => {
+                let choices = self.planner.project_choices(&input.read(cx).value());
+                self.picker(
+                    "Move to",
+                    input,
+                    *selection,
+                    choices.into_iter().map(|(_, name)| name).collect(),
+                    cx,
+                )
+            }
+            Overlay::Slot {
+                day,
+                start,
+                minutes,
+                input,
+                selection,
+            } => {
+                let title = format!(
+                    "{} {}–{}",
+                    day_heading(*day, self.planner.today()),
+                    clock(*start),
+                    clock(start + minutes)
+                );
+                let choices = self.slot_choices(&input.read(cx).value());
+                self.picker(
+                    &title,
+                    input,
+                    *selection,
+                    choices.into_iter().map(|(_, name)| name).collect(),
+                    cx,
+                )
+            }
+            Overlay::Book(booker) => {
+                let title = self
+                    .planner
+                    .task(booker.task)
+                    .map_or(String::new(), |t| t.title.clone());
+                let slot = format!(
+                    "{} {}–{}  ({})",
+                    day_heading(booker.day, self.planner.today()),
+                    clock(booker.start),
+                    clock(booker.start + booker.minutes),
+                    quick_add::format_estimate(booker.minutes)
+                );
+                let content = div()
+                    .v_flex()
+                    .gap_2()
+                    .child(div().text_lg().font_semibold().child(format!("Book {title}")))
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("day-before")
+                                    .xsmall()
+                                    .ghost()
+                                    .label("←")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.key_down(&Keystroke::parse("left").unwrap_or_default(), window, cx);
+                                    })),
+                            )
+                            .child(div().font_semibold().child(slot))
+                            .child(
+                                Button::new("day-after")
+                                    .xsmall()
+                                    .ghost()
+                                    .label("→")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.key_down(&Keystroke::parse("right").unwrap_or_default(), window, cx);
+                                    })),
+                            )
+                            .when(!booker.typed.is_empty(), |row| {
+                                row.child(div().text_color(theme.muted_foreground).child(format!("typed {}", booker.typed)))
+                            }),
+                    )
+                    .child(self.timeline(
+                        booker.day,
+                        false,
+                        true,
+                        Some((booker.start, booker.start + booker.minutes)),
+                        Use::Booker,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("j k move · type 930 to go · J K length · h l day · g n free · Enter books · Esc"),
+                    )
+                    .child(
+                        div().h_flex().justify_end().child(
+                            Button::new("book-it")
+                                .primary()
+                                .small()
+                                .label("Book")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.key_down(&Keystroke::parse("enter").unwrap_or_default(), window, cx);
+                                })),
+                        ),
+                    );
+                self.panel(520., content, cx)
+            }
+        };
+        Some(element)
+    }
+
+    /// A search line and its choices, the pick highlighted; a click picks.
+    fn picker(
+        &self,
+        title: &str,
+        input: &Entity<gpui_kit::component::input::InputState>,
+        selection: usize,
+        names: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let rows = names.into_iter().enumerate().map(|(i, name)| {
+            div()
+                .id(ElementId::named_usize("choice", i))
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .when(i == selection, |row| row.bg(theme.list_active))
+                .hover(|row| row.bg(theme.list_hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    match &mut this.overlay {
+                        Some(Overlay::Projects { selection, .. })
+                        | Some(Overlay::Slot { selection, .. }) => *selection = i,
+                        _ => {}
+                    }
+                    this.pick(window, cx);
+                }))
+                .child(name)
+        });
+        let content = div()
+            .v_flex()
+            .gap_2()
+            .child(div().font_semibold().child(title.to_string()))
+            .child(Input::new(input))
+            .child(div().v_flex().children(rows));
+        self.panel(480., content, cx)
+    }
+
+    /// The session that runs, alone and large: the clock, what it's on,
+    /// its time against the estimate, and its notes.
+    fn render_focus(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        // Just after work ends, the question alone, its bar draining.
+        if let Some(session) = self.rating_open() {
+            let name = self
+                .planner
+                .sessions()
+                .iter()
+                .find(|s| s.id == session)
+                .map_or("it".to_string(), |s| self.planner.session_name(s));
+            let left = self
+                .rating
+                .as_ref()
+                .and_then(|r| r.until.checked_duration_since(std::time::Instant::now()))
+                .map_or(0.0, |d| d.as_secs_f32() / 5.0);
+            let content =
+                div()
+                    .v_flex()
+                    .items_center()
+                    .gap_4()
+                    .py_8()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_semibold()
+                            .child(format!("How focused was {name}?")),
+                    )
+                    .child(div().h_flex().gap_2().children((1..=5u8).map(|focus| {
+                        Button::new(ElementId::named_usize("focus-rate", focus as usize))
+                            .outline()
+                            .label(format!(
+                                "{focus} {}",
+                                janner_core::session::FOCUS[usize::from(focus - 1)]
+                            ))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.rate_now(focus, window, cx)
+                            }))
+                    })))
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(theme.muted)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .w(relative(left))
+                                    .bg(theme.primary),
+                            ),
+                    );
+            return self.panel(760., content, cx);
+        }
+        let running = self.planner.running();
+        let clock_text =
+            running.map_or("0:00:00".to_string(), |s| fmt_clock(s.duration(Utc::now())));
+        let name = running.map_or(String::new(), |s| self.planner.session_name(s));
+        let task = running
+            .and_then(|s| s.task_id)
+            .and_then(|id| self.planner.task(id));
+        let against = task.map(|t| {
+            let spent =
+                quick_add::format_estimate(self.planner.spent(t.id, Utc::now()).num_minutes());
+            match t.estimate_minutes {
+                Some(estimate) => format!("{spent} of {}", quick_add::format_estimate(estimate)),
+                None => format!("{spent} on it"),
+            }
+        });
+        let notes = task
+            .map(|t| self.planner.task_notes(t.id).cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        let content =
+            div()
+                .v_flex()
+                .items_center()
+                .gap_3()
+                .py_6()
+                .child(
+                    div()
+                        .text_size(px(96.))
+                        .font_semibold()
+                        .text_color(theme.primary)
+                        .child(clock_text),
+                )
+                .child(div().text_xl().font_semibold().child(name))
+                .children(against.map(|a| div().text_color(theme.muted_foreground).child(a)))
+                .child(
+                    div()
+                        .v_flex()
+                        .w_full()
+                        .gap_2()
+                        .pt_4()
+                        .children(notes.into_iter().map(|note| {
+                            let written = note.created_at.with_timezone(&Local);
+                            div()
+                                .h_flex()
+                                .items_start()
+                                .gap_3()
+                                .text_sm()
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(written.format("%H:%M").to_string()),
+                                )
+                                .child(div().v_flex().children(
+                                    note.text.lines().map(|l| div().child(l.to_string())),
+                                ))
+                        })),
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(
+                    "n note · i b m step away · r back · s stop · x done · { } start · Esc leave",
+                ));
+        self.panel(760., content, cx)
+    }
+}
