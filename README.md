@@ -33,6 +33,27 @@ With a Rust toolchain, you can build it from source instead:
 cargo install --git https://github.com/barcanjocs/janner
 ```
 
+### The desktop app (macOS)
+
+Janner also comes as a desktop app, Janner.app, with the same planner,
+views and keys. To install it too, put `--app` after the command above:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/barcanjocs/janner/main/install.sh | sh -s -- --app
+```
+
+It goes in `/Applications` (or `~/Applications`), so it opens from
+Spotlight and Launchpad. It shares the terminal app's planner and
+settings; one of the two is open at a time. It's signed ad hoc, not by
+Apple: installed this way it opens as is, but a copy downloaded with a
+browser needs a right-click → Open the first time.
+
+From source, in a clone, with Rust 1.100 or newer:
+
+```sh
+janner-gui/bundle.sh --install
+```
+
 ## Getting started
 
 Run `janner` in a terminal. Your planner is created on first run.

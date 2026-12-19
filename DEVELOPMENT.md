@@ -130,8 +130,12 @@ truth for state — this file plus `git log` is all that is needed to resume.
   block over an ink one in its open side, squared off with its hook; `make-icon.sh` draws `icon.png` (AppKit,
   `make-icon.swift`) and `Janner.icns` for a bundle, none yet. The app
   sets the PNG as its Dock icon at start (`dock_icon`), as `cargo run`
-  has no bundle to carry it. Not yet
-  looked at: the dark theme, Linux.
+  has no bundle to carry it. Janner.app (2026-12-19): `janner-gui/bundle.sh` builds
+  it (the release binary, `icon/Janner.icns`, an Info.plist with the
+  workspace version, signed ad hoc; `--install` puts it in Applications);
+  the release's `app` job zips it per Mac CPU, and the release goes out
+  without it if it fails; `install.sh --app` installs it. Not notarized.
+  Not yet looked at: the dark theme, Linux.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for

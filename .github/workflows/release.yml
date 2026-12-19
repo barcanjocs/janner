@@ -45,8 +45,8 @@ jobs:
           targets: ${{ matrix.target }}
       # Tests only: fmt and clippy belong to ./check before tagging, and a
       # new stable lint shouldn't block a release.
-      # The TUI and core: the GUI isn't released yet, and GPUI would
-      # need Linux's window system libraries here.
+      # The TUI and core: the GUI is built by the app job, on macOS
+      # only, as GPUI would need Linux's window system libraries here.
       - run: cargo test -p janner -p janner-core --locked
         if: matrix.target != 'x86_64-apple-darwin' # can't run on this runner
       - run: cargo build --release --locked --target ${{ matrix.target }}
@@ -63,8 +63,34 @@ jobs:
           name: janner-${{ matrix.target }}
           path: janner-${{ matrix.target }}.tar.gz*
 
+  # The desktop app, Janner.app, zipped, for each Mac. Its own job: should
+  # GPUI fail to build, the release still goes out, without the app.
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: janner-gui/bundle.sh --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name=Janner-${{ matrix.target }}
+          ditto -c -k --keepParent target/bundle/Janner.app "$name.zip"
+          shasum -a 256 "$name.zip" > "$name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.target }}
+          path: Janner-${{ matrix.target }}.zip*
+
   release:
-    needs: build
+    needs: [build, app]
+    # Without the app if its job failed, never without the builds.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
       # Only for the release notes, beside the archives (not over them).
@@ -85,8 +111,11 @@ jobs:
           else
             set -- --generate-notes
           fi
+          # The app's zips only when its job built them.
+          shopt -s nullglob
+          files=(janner-*.tar.gz* Janner-*.zip*)
           gh release create "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
             --title "${{ github.ref_name }}" \
             "$@" \
-            janner-*.tar.gz*
+            "${files[@]}"

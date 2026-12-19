@@ -5,10 +5,28 @@
 #
 # Picks the build for this OS and CPU, checks it against its published
 # SHA-256, and puts the `janner` binary in ~/.local/bin, no sudo needed.
+#
+# On a Mac, `--app` installs the desktop app, Janner.app, too:
+#
+#   curl -fsSL https://raw.githubusercontent.com/barcanjocs/janner/main/install.sh | sh -s -- --app
+#
+# in /Applications (~/Applications if that's not writable).
 # Environment:
 #   JANNER_INSTALL_DIR   where to put the binary (default: ~/.local/bin)
+#   JANNER_APP_DIR       where to put Janner.app (default: as above)
 #   JANNER_DOWNLOAD_URL  where the archives are (default: the latest release)
 set -eu
+
+app=false
+for arg in "$@"; do
+    case "$arg" in
+        --app) app=true ;;
+        *)
+            echo "janner: unknown option $arg (only --app)" >&2
+            exit 2
+            ;;
+    esac
+done
 
 repo="barcanjocs/janner"
 base="${JANNER_DOWNLOAD_URL:-https://github.com/$repo/releases/latest/download}"
@@ -31,21 +49,28 @@ case "$(uname -m)" in
 esac
 name="janner-$arch-$os"
 
+if $app && [ "$os" != apple-darwin ]; then
+    fail "the desktop app is macOS only for now; leave out --app"
+fi
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading $name..."
-curl -fsSL "$base/$name.tar.gz" -o "$tmp/$name.tar.gz" ||
-    fail "download failed: $base/$name.tar.gz"
-curl -fsSL "$base/$name.tar.gz.sha256" -o "$tmp/$name.tar.gz.sha256" ||
-    fail "download failed: $base/$name.tar.gz.sha256"
+# Downloads $1 and its .sha256, and checks one against the other.
+fetch() {
+    echo "Downloading $1..."
+    curl -fsSL "$base/$1" -o "$tmp/$1" || fail "download failed: $base/$1"
+    curl -fsSL "$base/$1.sha256" -o "$tmp/$1.sha256" ||
+        fail "download failed: $base/$1.sha256"
+    # The checksum file names the archive, so check it from its directory.
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$tmp" && sha256sum -c "$1.sha256" >/dev/null 2>&1)
+    else
+        (cd "$tmp" && shasum -a 256 -c "$1.sha256" >/dev/null 2>&1)
+    fi || fail "checksum mismatch for $1; not installing"
+}
 
-# The checksum file names the archive, so check it from its directory.
-if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$tmp" && sha256sum -c "$name.tar.gz.sha256" >/dev/null 2>&1)
-else
-    (cd "$tmp" && shasum -a 256 -c "$name.tar.gz.sha256" >/dev/null 2>&1)
-fi || fail "checksum mismatch for $name.tar.gz; not installing"
+fetch "$name.tar.gz"
 
 tar xzf "$tmp/$name.tar.gz" -C "$tmp"
 mkdir -p "$dir"
@@ -62,3 +87,17 @@ case ":$PATH:" in
         echo "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile"
         ;;
 esac
+
+if $app; then
+    fetch "Janner-$arch-$os.zip"
+    ditto -x -k "$tmp/Janner-$arch-$os.zip" "$tmp/app"
+    apps="${JANNER_APP_DIR:-/Applications}"
+    if [ -z "${JANNER_APP_DIR:-}" ] && [ ! -w "$apps" ]; then
+        apps="$HOME/Applications"
+    fi
+    mkdir -p "$apps"
+    # Replaced whole; an open Janner keeps running the old one.
+    rm -rf "$apps/Janner.app"
+    ditto "$tmp/app/Janner.app" "$apps/Janner.app"
+    echo "Installed Janner.app to $apps: open it from Spotlight or Launchpad"
+fi
