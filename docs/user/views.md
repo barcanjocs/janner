@@ -228,6 +228,12 @@ it, from the list or the details. The details show them last, newest
 first, under a heading for each day, each beside its time. Write them as
 you work: what you tried, what's left, what someone said.
 
+A note can run to several lines: `Shift+Enter` starts a new one, and a
+paste keeps its line breaks. `Enter` saves. Some terminals send
+`Shift+Enter` just as `Enter` (macOS's Terminal, for one); there,
+`Alt+Enter` starts a new line (with Option set to act as Meta). kitty,
+Ghostty, WezTerm and recent iTerm2 tell them apart.
+
 In the details, pick a note and `e` rewrites it (it keeps its date);
 saving it empty deletes it. `u` undoes either.
 

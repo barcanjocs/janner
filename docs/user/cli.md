@@ -94,9 +94,8 @@ all, for longer summaries:
 $ pbpaste | janner note -
 ```
 
-The planner shows a note's lines as they were written. Editing one
-(`e` in the details) still shows it as one line: the line breaks are
-kept but not shown.
+The planner shows a note's lines as they were written, and edits them
+as lines too (see [Notes](views.md#notes)).
 
 ## done
 

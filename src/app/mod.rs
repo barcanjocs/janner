@@ -79,6 +79,9 @@ pub struct App {
     detail_seen: Cell<Option<(i64, Option<usize>)>>,
     /// The details' height on the last frame, for half a page.
     detail_height: Cell<usize>,
+    /// The columns the input box's text wrapped to on the last frame, for
+    /// Up and Down in a note.
+    input_width: Cell<usize>,
     /// A note just written, for the details to select.
     new_note: Option<i64>,
     /// Whether the last frame had room for the details (set by `draw`):
@@ -130,6 +133,20 @@ pub(super) struct Input {
     cursor: usize,
     /// The `@` word Tab last completed, so the next Tab cycles on.
     completion: Option<Completion>,
+}
+
+impl Input {
+    /// Puts `text` in at the cursor, the cursor after it.
+    fn insert(&mut self, text: &str) {
+        let at = self
+            .text
+            .char_indices()
+            .nth(self.cursor)
+            .map_or(self.text.len(), |(i, _)| i);
+        self.text.insert_str(at, text);
+        self.cursor += text.chars().count();
+        self.completion = None;
+    }
 }
 
 struct Completion {
@@ -195,6 +212,12 @@ impl Purpose {
         }
     }
 
+    /// A note: Shift+Enter breaks the line, and a paste keeps its line
+    /// breaks. Everything else is one line.
+    fn multiline(self) -> bool {
+        matches!(self, Purpose::Note(_) | Purpose::EditNote(_))
+    }
+
     /// What the empty box suggests.
     fn placeholder(self) -> &'static str {
         match self {
@@ -248,6 +271,7 @@ impl App {
             detail_scroll: Cell::new(0),
             detail_seen: Cell::new(None),
             detail_height: Cell::new(0),
+            input_width: Cell::new(60),
             new_note: None,
             details_shown: Cell::new(true),
             sidebar: Vec::new(),
@@ -324,6 +348,35 @@ impl App {
                 self.set_width(Divider::Details, width - step);
             }
         }
+    }
+
+    /// Pasted text (the terminal's bracketed paste, see main.rs), as one
+    /// piece rather than as keys: a line break in it would otherwise save
+    /// the box, and the rest would run as commands. Into the open box, its
+    /// line breaks kept in a note and spaces anywhere else; with no box
+    /// open, nowhere.
+    pub fn paste(&mut self, text: &str) {
+        self.message = None;
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let multiline = self.input.as_ref().is_some_and(|i| i.purpose.multiline());
+        let text = match multiline {
+            true => text,
+            false => text.replace(['\n', '\t'], " "),
+        };
+        if let Some(input) = self.input.as_mut() {
+            return input.insert(&text);
+        }
+        // The pickers' search lines take it as typed.
+        if matches!(
+            self.overlay,
+            Some(Overlay::Palette(_) | Overlay::Projects(_) | Overlay::Slot(_))
+        ) {
+            for c in text.chars() {
+                self.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+            return;
+        }
+        self.notice("Nothing to paste into: open a box first (a, n, e).");
     }
 
     /// Handles one key; returns true when the app should quit.
@@ -860,9 +913,34 @@ impl App {
                 .nth(chars)
                 .map_or(text.len(), |(i, _)| i)
         };
+        let multiline = input.purpose.multiline();
+        // Shift+Enter where the terminal tells it from Enter (see main.rs),
+        // Alt+Enter where it doesn't.
+        let line_break = key
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         match key.code {
             KeyCode::Esc => self.input = None,
+            KeyCode::Enter if multiline && line_break => input.insert("\n"),
             KeyCode::Enter => self.submit(),
+            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End if multiline => {
+                let rows = modal::text_rows(&input.text, self.input_width.get());
+                let (row, col) = modal::cursor_place(&rows, input.cursor);
+                let target = match key.code {
+                    KeyCode::Up => row.checked_sub(1),
+                    KeyCode::Down => Some(row + 1).filter(|&r| r < rows.len()),
+                    _ => Some(row),
+                };
+                input.cursor = match (key.code, target) {
+                    (KeyCode::Home, _) => rows[row].start,
+                    (KeyCode::End, _) => rows[row].start + rows[row].last_col(),
+                    (_, Some(r)) => rows[r].start + col.min(rows[r].last_col()),
+                    // Up on the first row goes to its start, Down on the
+                    // last to its end.
+                    (KeyCode::Up, None) => 0,
+                    (_, None) => input.text.chars().count(),
+                };
+            }
             KeyCode::Char('u') if ctrl => {
                 input.text.clear();
                 input.cursor = 0;

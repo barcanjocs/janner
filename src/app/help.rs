@@ -48,6 +48,7 @@ const LEFT: &[Group] = &[
         "Typing a line",
         &[
             ("Enter", "save"),
+            ("Shift+Enter", "new line, in a note"),
             ("Esc", "cancel"),
             ("Ctrl+U", "clear"),
             ("Tab", "complete an @activity"),

@@ -71,6 +71,76 @@ pub(super) fn modal_inner_width(content: Rect) -> u16 {
     MODAL_WIDTH.min(content.width).saturating_sub(4)
 }
 
+/// What starts an input's first row.
+const PROMPT: &str = "› ";
+
+/// The columns an input's text gets in a box `width` wide, after the
+/// prompt's indent; what `text_rows` wraps to.
+pub(super) fn text_width(width: u16) -> usize {
+    (width as usize).saturating_sub(PROMPT.chars().count())
+}
+
+/// One row of an input's text as it's shown.
+pub(super) struct TextRow {
+    /// Where it starts in the text, in chars.
+    pub(super) start: usize,
+    pub(super) text: String,
+    /// It ends a line (at a line break or the text's end), rather than
+    /// wrapping on into the next row.
+    pub(super) line_end: bool,
+}
+
+impl TextRow {
+    fn len(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    /// The last place the cursor can be on this row: a wrapped row's end
+    /// is the next row's start, shown there.
+    pub(super) fn last_col(&self) -> usize {
+        match self.line_end {
+            true => self.len(),
+            false => self.len().saturating_sub(1),
+        }
+    }
+}
+
+/// `value` wrapped to `width`, each line (between line breaks) on rows of
+/// its own. The rows and the line breaks between them make up the text.
+pub(super) fn text_rows(value: &str, width: usize) -> Vec<TextRow> {
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for line in value.split('\n') {
+        let wrapped = wrap_text(line, width);
+        let last = wrapped.len() - 1;
+        for (i, text) in wrapped.into_iter().enumerate() {
+            let len = text.chars().count();
+            rows.push(TextRow {
+                start,
+                text,
+                line_end: i == last,
+            });
+            start += len;
+        }
+        // The line break.
+        start += 1;
+    }
+    rows
+}
+
+/// The row and column `cursor` (in chars) is at: on a wrapped row's end,
+/// the start of the next.
+pub(super) fn cursor_place(rows: &[TextRow], cursor: usize) -> (usize, usize) {
+    for (i, row) in rows.iter().enumerate() {
+        let end = row.start + row.len();
+        if cursor < end || (cursor == end && row.line_end) {
+            return (i, cursor.saturating_sub(row.start));
+        }
+    }
+    let last = rows.len() - 1;
+    (last, rows[last].len())
+}
+
 /// A text input wrapped to fit its modal: an accent `›` prompt on the
 /// first row, the value word-wrapped after it with later rows indented to
 /// line up, a dimmed placeholder while empty, and the cursor where it is
@@ -98,24 +168,14 @@ impl WrappedInput {
         max_rows: u16,
         cursor: usize,
     ) -> Self {
-        const PROMPT: &str = "› ";
         let indent = PROMPT.chars().count();
-        let rows = wrap_text(value, (width as usize).saturating_sub(indent));
-        let last = rows.len() - 1;
-        // The rows concatenate back to the text: the cursor is on the
-        // row it falls in, at the start of the next when on a boundary.
-        let (mut cursor_row, mut cursor_col, mut start) = (last, 0, 0);
-        for (i, row) in rows.iter().enumerate() {
-            let len = row.chars().count();
-            if cursor < start + len || i == last {
-                (cursor_row, cursor_col) = (i, indent + cursor.saturating_sub(start).min(len));
-                break;
-            }
-            start += len;
-        }
+        let rows = text_rows(value, text_width(width));
+        let (cursor_row, col) = cursor_place(&rows, cursor);
+        let cursor_col = indent + col;
 
         let mut lines = rows
             .into_iter()
+            .map(|row| row.text)
             .enumerate()
             .map(|(i, row)| match i {
                 0 if value.is_empty() => Line::from(vec![
@@ -173,8 +233,41 @@ mod tests {
             WrappedInput::new("alpha beta gamma", "", 10, 6).cursor,
             (7, 2)
         );
+        // Line breaks start rows of their own; the cursor just before
+        // one is at its row's end, just after it at the next row's start.
+        let input = WrappedInput::with_cursor("ab\ncd", "", 10, 6, 2);
+        assert_eq!(input.cursor, (4, 0));
+        let input = WrappedInput::with_cursor("ab\ncd", "", 10, 6, 3);
+        assert_eq!(input.cursor, (2, 1));
+        assert_eq!(WrappedInput::new("ab\n\ncd", "", 10, 6).cursor, (4, 2));
+        assert_eq!(WrappedInput::new("ab\n", "", 10, 6).cursor, (2, 1));
         // Too tall, the rows up to the cursor's are kept.
         let input = WrappedInput::with_cursor("alpha beta gamma", "", 10, 1, 0);
         assert_eq!((input.height(), input.cursor), (1, (2, 0)));
+    }
+
+    #[test]
+    fn rows_cover_the_text_line_by_line() {
+        let rows = text_rows("alpha beta\n\ngamma", 6);
+        let shown = rows
+            .iter()
+            .map(|r| (r.start, r.text.as_str(), r.line_end))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            shown,
+            [
+                (0, "alpha ", false),
+                (6, "beta", true),
+                (11, "", true),
+                (12, "gamma", true)
+            ]
+        );
+        // A wrapped row's last place is before its end, which is the
+        // next row's start; a line's is after its last char.
+        assert_eq!((rows[0].last_col(), rows[1].last_col()), (5, 4));
+        assert_eq!(cursor_place(&rows, 6), (1, 0));
+        assert_eq!(cursor_place(&rows, 10), (1, 4));
+        assert_eq!(cursor_place(&rows, 11), (2, 0));
+        assert_eq!(cursor_place(&rows, 17), (3, 5));
     }
 }

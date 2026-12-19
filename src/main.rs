@@ -14,8 +14,11 @@ mod theme;
 
 use std::io::{self, IsTerminal};
 
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
-use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
+use crossterm::terminal::{self, BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use crossterm::{cursor::Show, event, event::Event, execute};
 use ratatui::DefaultTerminal;
 
@@ -146,21 +149,44 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Err(e) = execute!(io::stdout(), EnableMouseCapture) {
+    // Pastes as one piece (App::paste), not as keys.
+    if let Err(e) = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste) {
         ratatui::restore();
         eprintln!("janner: could not set up the mouse: {e}");
         std::process::exit(1);
     }
+    // Where the terminal can tell Shift+Enter from Enter (kitty's keyboard
+    // protocol: kitty, Ghostty, WezTerm, recent iTerm2), Shift+Enter
+    // breaks a note's line; elsewhere Alt+Enter does (App::input_key).
+    // Only escape codes that were ambiguous change: Ctrl+H and the like
+    // still read as Ctrl plus the letter.
+    let enhanced = matches!(terminal::supports_keyboard_enhancement(), Ok(true))
+        && execute!(
+            io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )
+        .is_ok();
     let restore_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), Show, DisableMouseCapture);
+        let _ = execute!(
+            io::stdout(),
+            Show,
+            DisableMouseCapture,
+            DisableBracketedPaste
+        );
+        if enhanced {
+            let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        }
         restore_hook(info);
     }));
 
     let mut app = app::App::new(db);
     app.use_settings(dir.join(files::SETTINGS));
     let result = run(&mut terminal, &mut app);
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    if enhanced {
+        let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+    }
     let _ = terminal.show_cursor();
     ratatui::restore();
 
@@ -191,6 +217,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
             match event::read()? {
                 Event::Key(key) if app.handle_key(key) => return Ok(()),
                 Event::Mouse(mouse) => app.handle_mouse(mouse, std::time::Instant::now()),
+                Event::Paste(text) => app.paste(&text),
                 _ => {}
             }
         }

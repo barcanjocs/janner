@@ -78,8 +78,14 @@ See [Views](views.md).
 | Key | Action |
 |-----|--------|
 | `Enter` | Save |
+| `Shift+Enter` | In a note, a new line (`Alt+Enter` in terminals that can't tell it from `Enter`) |
 | `Esc` | Cancel |
-| `←` `→` `Home` `End` | Move the cursor |
+| `←` `→` `Home` `End` | Move the cursor; in a note, `Home` `End` go to the row's start and end |
+| `↑` `↓` | In a note, up and down a row |
 | `Backspace` `Delete` | Delete a character |
 | `Ctrl+U` | Clear the line |
 | `Tab` | Complete the `@` activity being typed; again for the next |
+
+Pasting puts the text in the open box, as one piece: in a note its line
+breaks stay, anywhere else they become spaces. With no box open, a paste
+does nothing.

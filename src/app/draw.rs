@@ -19,7 +19,7 @@ use crate::theme;
 
 use super::details::{self, Field, Item};
 use super::help::draw_help;
-use super::modal::{PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
+use super::modal::{self, PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
 use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{day_heading, fmt_day, plural, truncate, wrap_text};
@@ -46,11 +46,17 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
     let width = (area.width * 6 / 10).clamp(40, 90).min(area.width);
     // Border and a column of padding each side.
     let text_width = width.saturating_sub(4);
+    // As tall as fits below the box's top, a fifth down.
+    let room = area.height.saturating_sub(area.height / 5 + 4).max(1);
+    let max_rows = match input.purpose.multiline() {
+        true => NOTE_MAX_ROWS,
+        false => INPUT_MAX_ROWS,
+    };
     let wrapped = WrappedInput::with_cursor(
         &input.text,
         input.purpose.placeholder(),
         text_width,
-        INPUT_MAX_ROWS,
+        max_rows.min(room),
         input.cursor,
     );
     // The text, a gap, the hint, inside the border.
@@ -79,6 +85,8 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
 
 /// How tall the input box's text gets before it scrolls.
 const INPUT_MAX_ROWS: u16 = 6;
+/// As tall for a note, which can run to paragraphs.
+const NOTE_MAX_ROWS: u16 = 14;
 
 /// How wide Today's timeline (two lanes) and Tomorrow's are, centred
 /// under their tasks.
@@ -209,6 +217,8 @@ impl App {
                     ..strip
                 };
                 let (modal, text, hint, wrapped) = input_layout(above, input);
+                // For Up and Down, which move by the rows shown.
+                self.input_width.set(modal::text_width(text.width));
                 frame.render_widget(Clear, modal);
                 frame.render_widget(
                     Block::bordered()
@@ -1855,9 +1865,11 @@ impl App {
                         Purpose::Rename(_) => {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
-                        Purpose::Note(_) => "Enter saves · Esc cancels · Ctrl+U clears",
+                        Purpose::Note(_) => {
+                            "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
+                        }
                         Purpose::EditNote(_) => {
-                            "Enter saves · Esc cancels · empty deletes the note"
+                            "Enter saves · Shift+Enter new line · Esc cancels · empty deletes it"
                         }
                         Purpose::Field(_, Field::Activity) => {
                             "Enter saves · Esc cancels · empty clears · Tab completes"

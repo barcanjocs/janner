@@ -2190,3 +2190,109 @@ fn writes_from_outside_show_on_the_next_tick() {
     assert!(wide.contains(&format!("{time}  line one")), "{wide}");
     assert!(wide.contains("       line two"), "{wide}");
 }
+
+impl TestApp {
+    fn key_with(&mut self, code: KeyCode, modifiers: KeyModifiers) -> &mut Self {
+        self.app.handle_key(KeyEvent::new(code, modifiers));
+        self
+    }
+
+    fn input_text(&self) -> String {
+        self.app.input.as_ref().unwrap().text.clone()
+    }
+
+    fn input_cursor(&self) -> usize {
+        self.app.input.as_ref().unwrap().cursor
+    }
+}
+
+#[test]
+fn shift_enter_breaks_a_notes_line() {
+    let mut t = TestApp::new();
+    t.add("call the bank").select("call").keys("n");
+    t.keys("asked about the fee")
+        .key_with(KeyCode::Enter, KeyModifiers::SHIFT)
+        .keys("- they said Monday")
+        // Alt+Enter too, for terminals that can't tell Shift+Enter.
+        .key_with(KeyCode::Enter, KeyModifiers::ALT)
+        .keys("- call back");
+    // The box shows the lines as lines.
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("› asked about the fee"), "{screen}");
+    assert!(screen.contains("  - they said Monday"), "{screen}");
+    assert!(screen.contains("Shift+Enter new line"), "{screen}");
+    t.key(KeyCode::Enter);
+    assert_eq!(
+        t.app.notes[0].text,
+        "asked about the fee\n- they said Monday\n- call back"
+    );
+    // Editing it opens it with its lines.
+    t.key(KeyCode::Tab).keys("G").keys("e");
+    assert_eq!(t.input_text(), t.app.notes[0].text);
+}
+
+#[test]
+fn shift_enter_saves_a_one_line_box() {
+    let mut t = TestApp::new();
+    t.keys("a").ctrl_u().keys("call the bank");
+    t.key_with(KeyCode::Enter, KeyModifiers::SHIFT);
+    assert!(t.app.input.is_none());
+    assert_eq!(t.app.tasks[0].title, "call the bank");
+}
+
+#[test]
+fn up_down_home_end_move_by_rows_in_a_note() {
+    let mut t = TestApp::new();
+    t.add("call the bank").select("call").keys("n");
+    t.app.paste("first\nsecond line");
+    let _ = t.screen_at(120, 30);
+    assert_eq!(t.input_cursor(), 17);
+    t.key(KeyCode::Up);
+    // Its column kept, as far as the row goes.
+    assert_eq!(t.input_cursor(), 5);
+    t.key(KeyCode::Home);
+    assert_eq!(t.input_cursor(), 0);
+    t.key(KeyCode::Up);
+    assert_eq!(t.input_cursor(), 0);
+    t.key(KeyCode::Right).key(KeyCode::Right).key(KeyCode::Down);
+    assert_eq!(t.input_cursor(), 8);
+    t.key(KeyCode::End);
+    assert_eq!(t.input_cursor(), 17);
+    t.key(KeyCode::Home).key(KeyCode::Down);
+    assert_eq!(t.input_cursor(), 17);
+}
+
+#[test]
+fn a_paste_goes_in_whole() {
+    let mut t = TestApp::new();
+    t.add("call the bank").select("call");
+    // Nothing open: nothing happens, rather than its letters running as
+    // keys (x would mark the task done).
+    t.app.paste("x\r\nd");
+    assert_eq!(
+        t.status(),
+        "Nothing to paste into: open a box first (a, n, e)."
+    );
+    assert_eq!(t.app.tasks.len(), 1);
+    assert_eq!(t.app.tasks[0].status, Status::Todo);
+
+    // In a note, its line breaks stay, whatever the terminal sent.
+    t.keys("n").keys("Notes: ");
+    t.app.paste("one\r\ntwo\rthree");
+    assert_eq!(t.input_text(), "Notes: one\ntwo\nthree");
+    t.key(KeyCode::Esc);
+
+    // In a one-line box, they're spaces, and the box stays open.
+    t.keys("a").ctrl_u();
+    t.app.paste("pay\nthe\tbill");
+    assert_eq!(t.input_text(), "pay the bill");
+    t.key(KeyCode::Esc);
+
+    // The palette takes it as typed.
+    t.keys("/");
+    t.app.paste("hel\np");
+    let Some(Overlay::Palette(form)) = &t.app.overlay else {
+        panic!("no palette");
+    };
+    assert_eq!(form.input, "/hel p");
+}

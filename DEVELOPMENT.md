@@ -45,15 +45,23 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `PRAGMA data_version` every tick (`App::catch_up`), reloads when
   another connection wrote, and forgets its undo then (undoing could put
   back rows written since). Agent and user don't edit at the same
-  moment, so edits needn't merge. Notes from stdin can have line breaks:
-  the details show them, the edit box doesn't yet.
+  moment, so edits needn't merge. Notes from stdin can have line breaks.
 - Next: backlog 6 (looking back): Jiary's week and month views and
   rewind over Janner's sessions, with interruptions per period.
 - Typing happens in a box in the top half of the screen (asked for
   2026-11-22), wrapped to up to 6 rows, its hints and errors at its
   foot; the frame sets the cursor, which stopped it flickering.
-- Not yet: a note is one line as it's typed (wrapped in the box and the
-  details); a multi-line editor could come later.
+- Notes are multi-line (asked for 2026-12-19): `Shift+Enter` breaks the
+  line, chosen over Alt+Enter by the maintainer (Ghostty). It needs
+  kitty's keyboard protocol, pushed in `main.rs` only where
+  `supports_keyboard_enhancement` says so, with just
+  DISAMBIGUATE_ESCAPE_CODES (Ctrl+letters still read as before);
+  Alt+Enter does it elsewhere. `modal::text_rows` wraps each line on its
+  own rows; Up, Down, Home, End move by them, using the width
+  `draw` recorded (`input_width`). Bracketed paste (`App::paste`): into
+  the open box whole (line breaks kept in a note, spaces elsewhere),
+  into a picker as typed, else nowhere, since as keys a paste's line
+  break saved the box and its letters ran as commands.
 - Settings (asked for 2026-11-22, `src/settings.rs`): `settings.conf`
   in the data dir, Jiary's `key=value` format, junk ignored, written via
   a temp file. For now the sidebar and details widths in percent
