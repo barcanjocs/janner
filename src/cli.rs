@@ -1,9 +1,11 @@
 //! Commands for scripts and agents (`janner add …`, `janner note …`), run
 //! without the TUI, while it's open or not. Each writes in one
 //! transaction of its own and doesn't take `janner.lock`: a running
-//! Janner sees the change on its next tick (`App::catch_up`). Only adding
-//! and reading: nothing here edits or deletes what's there, so it can't
-//! clash with an edit in the TUI.
+//! Janner sees the change on its next tick (`App::catch_up`). The user
+//! and an agent take turns, never editing at the same moment, so a
+//! command doesn't guard against an edit open in the TUI. Adding,
+//! finishing, booking and tracking time; nothing renames, moves or
+//! deletes.
 //!
 //! Tasks print as one line, `12  [~] write the notes p:janner due:…`:
 //! the id, the status as the manual writes it, and the task as quick add
@@ -18,7 +20,9 @@ use crate::quick_add;
 use crate::task::{Booking, Note, Project, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
-pub const COMMANDS: [&str; 5] = ["current", "find", "show", "add", "note"];
+pub const COMMANDS: [&str; 9] = [
+    "current", "find", "show", "add", "note", "done", "book", "work", "stop",
+];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
   janner agent                     how an AI agent should use these commands
@@ -30,15 +34,21 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
                                    a task per line, in quick add's syntax;
                                    --under makes them subtasks. Prints the ids.
   janner note [<id>] <text>        a note on the task (else the current one);
-                                   text - reads it from stdin";
+                                   text - reads it from stdin
+  janner done [<id>]...            mark tasks done (else the current one)
+  janner book <id> <when>          book time for a task, as on: takes it
+                                   (mon 14:00 45m; several with commas)
+  janner work <id>                 start tracking time on a task
+  janner stop                      stop tracking time";
 
 /// `janner agent`: what an agent needs to work in Janner for the user,
 /// so a project's CLAUDE.md can say just "run `janner agent`". Printed
 /// as is; nothing is read from the db.
 pub const AGENT_GUIDE: &str = r#"Janner is the user's task planner (a terminal app). These commands let you
-add tasks, subtasks and notes for them, and look tasks up. They work while
-Janner is open: it shows your changes within a moment. They only add and
-read; nothing edits, finishes or deletes a task, so don't promise to.
+add tasks, subtasks and notes, finish tasks, book time for them, track the
+time worked, and look tasks up. They work while Janner is open: it shows
+your changes within a moment. Nothing here renames, moves or deletes a
+task, so don't promise to.
 
 COMMANDS
   janner current                     the task the user is working on now
@@ -53,6 +63,16 @@ COMMANDS
                                      current task; prints the task it went on
   janner note [<id>] -               the note's text from stdin (use this
                                      for anything longer than a line)
+  janner done [<id>] ...             mark tasks done (else the current one);
+                                     stops work on them, and a repeating
+                                     task's next one is made and printed
+  janner book <id> <when>            book time to work on a task, as quick
+                                     add's on: takes it: mon, mon 14:00,
+                                     mon 14:00 45m, 14:00 (today); several
+                                     with commas
+  janner work <id>                   start tracking time on a task (ends
+                                     what runs)
+  janner stop                        stop tracking time
 
 OUTPUT
   A task prints as one line: id, status, then the task as quick add takes it.
@@ -79,8 +99,7 @@ DOING WHAT THE USER ASKS
   Log progress / a summary of the work:
     1. janner current   (if it fails, nothing is running: ask which task,
        or find it with janner find)
-    2. printf '%s
-' "<summary>" | janner note -
+    2. printf '%s\n' "<summary>" | janner note -
        A few plain lines: what was done, what's left, decisions made.
        No headings; short "- " lists are fine.
   Split a task into subtasks:
@@ -89,9 +108,15 @@ DOING WHAT THE USER ASKS
        Short, concrete steps, in order; skip ones that already exist.
   Add tasks:
     janner add "<line>" ...
+  Finish a task: janner done <id>, or janner done for the current one.
+  Plan time for a task: janner book <id> "<when>".
+  Track the time worked: janner work <id> when the user starts on a
+  task, janner stop when they stop. Only when the user asks: the time
+  is their record of their day.
   Which task is meant? Use janner current or janner find; if more than
-  one could be it, ask the user rather than guessing.
-  Afterwards, tell the user what you added, with the ids."#;
+  one could be it, ask the user rather than guessing. Mark a task done
+  only when the user says it is.
+  Afterwards, tell the user what you changed, with the ids."#;
 
 /// What a run read from the db, for a command to look things up in.
 struct Data {
@@ -168,6 +193,10 @@ pub fn run(
         "show" => show(db, rest, today)?,
         "add" => add(db, rest, today)?,
         "note" => note(db, rest, input, now, today)?,
+        "done" => done(db, rest, today)?,
+        "book" => book(db, rest, today)?,
+        "work" => work(db, rest, now, today)?,
+        "stop" => stop(db, rest, now, today)?,
         other => return Err(format!("unknown command '{other}'")),
     };
     for line in lines {
@@ -353,6 +382,115 @@ fn note(
         "Noted on {}",
         data.line(data.task(id)?, today)
     )])
+}
+
+/// Marks tasks done (no id: the current one), each in a transaction of
+/// its own; every id is checked first, so a typo changes none. Prints
+/// each, and a repeating one's next occurrence.
+fn done(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+    let ids = match args {
+        [] => vec![current_task(db)?],
+        ids => ids
+            .iter()
+            .map(|id| parse_id(id))
+            .collect::<Result<_, _>>()?,
+    };
+    let data = Data::load(db)?;
+    for &id in &ids {
+        data.task(id)?;
+    }
+    let mut made = Vec::new();
+    for &id in &ids {
+        let change = db
+            .set_status(id, Status::Done, today)
+            .map_err(|e| e.to_string())?;
+        made.extend_from_slice(change.created_tasks());
+    }
+    let data = Data::load(db)?;
+    let mut lines = Vec::new();
+    for &id in &ids {
+        lines.push(format!("Done: {}", data.line(data.task(id)?, today)));
+    }
+    // Only the next task itself: its subtasks' copies come with it.
+    for &id in &made {
+        let task = data.task(id)?;
+        if task.parent_id.is_none_or(|p| !made.contains(&p)) {
+            lines.push(format!("Next: {}", data.line(task, today)));
+        }
+    }
+    Ok(lines)
+}
+
+/// Books time on a task, written as quick add's `on:` takes it, several
+/// with commas; the words may come as one argument or many.
+fn book(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+    let [id, when @ ..] = args else {
+        return Err("book takes a task's id and when, like: book 12 mon 14:00 45m".to_string());
+    };
+    let id = parse_id(id)?;
+    if when.is_empty() {
+        return Err("book needs when: mon, mon 14:00, mon 14:00 45m, 14:00.".to_string());
+    }
+    let slots = quick_add::parse_slots(&when.join(" "), today)?;
+    Data::load(db)?.task(id)?;
+    for slot in slots {
+        db.add_booking(id, slot).map_err(|e| e.to_string())?;
+    }
+    let data = Data::load(db)?;
+    Ok(vec![format!(
+        "Booked: {}",
+        data.line(data.task(id)?, today)
+    )])
+}
+
+/// Starts work on a task; on the one already running, leaves it be.
+fn work(
+    db: &mut Db,
+    args: &[String],
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Result<Vec<String>, String> {
+    let [id] = args else {
+        return Err("work takes a task's id.".to_string());
+    };
+    let id = parse_id(id)?;
+    let running = db.sessions().map_err(|e| e.to_string())?;
+    let running = running.iter().find(|s| s.ended_at.is_none());
+    let already = running.is_some_and(|s| s.task_id == Some(id));
+    if !already {
+        db.start_work(id, now).map_err(|e| e.to_string())?;
+    }
+    let data = Data::load(db)?;
+    let what = match already {
+        true => "Already working on",
+        false => "Working on",
+    };
+    Ok(vec![format!("{what} {}", data.line(data.task(id)?, today))])
+}
+
+/// Stops what runs: work on a task, or a detour.
+fn stop(
+    db: &mut Db,
+    args: &[String],
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Result<Vec<String>, String> {
+    if !args.is_empty() {
+        return Err("stop takes no arguments.".to_string());
+    }
+    let sessions = db.sessions().map_err(|e| e.to_string())?;
+    let running = sessions.into_iter().find(|s| s.ended_at.is_none());
+    db.stop(now).map_err(|e| e.to_string())?;
+    let data = Data::load(db)?;
+    let what = match running {
+        Some(s) => match (s.task_id, s.detour) {
+            (Some(id), _) => data.line(data.task(id)?, today),
+            (None, Some(detour)) => detour.name().to_lowercase(),
+            (None, None) => "work".to_string(),
+        },
+        None => "nothing".to_string(),
+    };
+    Ok(vec![format!("Stopped: {what}")])
 }
 
 /// A task's id, as printed (`12`) or with a `#`.

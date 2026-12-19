@@ -58,7 +58,8 @@ Press `/` for the command palette, `?` for every key, and `q` to quit.
 
 Janner takes a few commands that work while it's open, so an agent such
 as Claude Code can write a summary of your work as a note on the task
-you're on, split a task into subtasks, or add tasks for you:
+you're on, split a task into subtasks, add tasks, finish them, book time
+for them, or start and stop tracking time for you:
 
 ```sh
 janner current                        # the task you're working on

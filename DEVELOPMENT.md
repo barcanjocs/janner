@@ -36,10 +36,12 @@ truth for state — this file plus `git log` is all that is needed to resume.
   screenshots). It refuses a db that has tasks.
 - Commands for scripts and agents (asked for 2026-12-19, `src/cli.rs`,
   `docs/user/cli.md`): `current`, `find`, `show`, `add [--under]`,
-  `note [id] text|-`, and `agent` (instructions for an agent, printed
-  without opening the db; a test checks it names every command), so Claude Code can log summaries and split tasks
-  straight into Janner. They only add and read, and run while the TUI is
-  open: no `janner.lock`, one transaction each. The TUI checks
+  `note [id] text|-`, `done [id]...`, `book <id> <when>`, `work <id>`,
+  `stop` (added 2026-12-19, after v0.1.0), and `agent` (instructions
+  for an agent, printed without opening the db; tests check it names
+  every command, keeps its escapes and fits 80 columns), so Claude Code
+  can log summaries, split tasks and track time straight into Janner.
+  Nothing renames, moves or deletes. They run while the TUI is open: no `janner.lock`, one transaction each. The TUI checks
   `PRAGMA data_version` every tick (`App::catch_up`), reloads when
   another connection wrote, and forgets its undo then (undoing could put
   back rows written since). Agent and user don't edit at the same

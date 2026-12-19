@@ -174,6 +174,11 @@ impl Change {
         *self == Change::default()
     }
 
+    /// The tasks it made (a repeating task's next one, on done).
+    pub fn created_tasks(&self) -> &[i64] {
+        &self.created_tasks
+    }
+
     /// `later`, made after this, folded in: undoing the two is one undo.
     /// What each touched first is what's put back.
     pub fn absorb(&mut self, later: Change) {

@@ -251,3 +251,90 @@ fn the_agent_guide_covers_every_command() {
         assert!(AGENT_GUIDE.contains(&format!("    {prefix}")), "{prefix}");
     }
 }
+
+#[test]
+fn the_agent_guide_keeps_its_escapes_and_fits_80_columns() {
+    assert!(AGENT_GUIDE.contains(r#"printf '%s\n' "<summary>" | janner note -"#));
+    for line in AGENT_GUIDE.lines() {
+        assert!(line.chars().count() <= 80, "{line}");
+    }
+}
+
+#[test]
+fn done_finishes_tasks_and_stops_their_work() {
+    let mut cli = Cli::new();
+    let a = cli.add("write the notes");
+    let b = cli.add("tidy up");
+    cli.db.start_work(a, now() - TimeDelta::hours(1)).unwrap();
+    // No id: the current task.
+    let out = cli.ok(&["done"]);
+    assert_eq!(out, format!("Done: {a}  [x] write the notes\n"));
+    assert!(
+        cli.db
+            .sessions()
+            .unwrap()
+            .iter()
+            .all(|s| s.ended_at.is_some())
+    );
+    // A typo among the ids changes none.
+    assert!(
+        cli.err(&["done", &b.to_string(), "99"])
+            .contains("no task #99")
+    );
+    assert_eq!(cli.task(b).status, Status::Todo);
+    cli.ok(&["done", &format!("#{b}")]);
+    assert_eq!(cli.task(b).status, Status::Done);
+}
+
+#[test]
+fn done_on_a_repeating_task_prints_the_next_one() {
+    let mut cli = Cli::new();
+    let id = cli.add("water plants due:2026-12-16 every:week");
+    cli.ok(&["add", "--under", &id.to_string(), "fill the can"]);
+    let out = cli.ok(&["done", &id.to_string()]);
+    let lines = out.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(lines[0].starts_with(&format!("Done: {id}  [x] water plants")));
+    assert!(
+        lines[1].contains("[ ] water plants due:2026-12-23 every:week"),
+        "{out}"
+    );
+}
+
+#[test]
+fn book_takes_what_on_takes() {
+    let mut cli = Cli::new();
+    let id = cli.add("write the notes").to_string();
+    // As one argument or as words, several with commas.
+    let out = cli.ok(&["book", &id, "2026-12-18 14:00 45m,", "2026-12-19"]);
+    assert!(
+        out.contains("on:2026-12-18 14:00 45m on:2026-12-19"),
+        "{out}"
+    );
+    assert_eq!(cli.db.bookings().unwrap().len(), 2);
+    assert!(cli.err(&["book", &id, "someday"]).contains("someday"));
+    assert!(cli.err(&["book", &id]).contains("needs when"));
+    assert!(cli.err(&["book", "99", "today"]).contains("no task #99"));
+    assert_eq!(cli.db.bookings().unwrap().len(), 2);
+}
+
+#[test]
+fn work_and_stop_track_time() {
+    let mut cli = Cli::new();
+    assert_eq!(cli.err(&["stop"]), "Nothing is running.");
+    let a = cli.add("write the notes");
+    let b = cli.add("tidy up");
+    let out = cli.ok(&["work", &a.to_string()]);
+    assert_eq!(out, format!("Working on {a}  [~] write the notes\n"));
+    // Again on the same task: nothing new.
+    let out = cli.ok(&["work", &a.to_string()]);
+    assert!(out.starts_with("Already working on"), "{out}");
+    assert_eq!(cli.db.sessions().unwrap().len(), 1);
+    // Another task: the first ends there.
+    cli.ok(&["work", &b.to_string()]);
+    let sessions = cli.db.sessions().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions.iter().filter(|s| s.ended_at.is_none()).count(), 1);
+    assert_eq!(cli.ok(&["stop"]), format!("Stopped: {b}  [~] tidy up\n"));
+    assert!(cli.err(&["work"]).contains("takes a task's id"));
+}

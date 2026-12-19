@@ -1,11 +1,12 @@
 # Commands
 
 Besides the planner, `janner` takes a few commands for scripts and AI
-agents: add tasks and subtasks, write notes, and look tasks up. They
-work while Janner is open, and the open planner shows what they did
-within a moment, with no key pressed.
+agents: add tasks and subtasks, write notes, finish tasks, book time,
+track the time worked, and look tasks up. They work while Janner is
+open, and the open planner shows what they did within a moment, with no
+key pressed.
 
-They only add and read. Nothing here edits, finishes or deletes a task.
+Nothing here renames, moves or deletes a task.
 
 ```
 janner agent                     how an AI agent should use these commands
@@ -15,6 +16,10 @@ janner show <id>                 a task, its subtasks and its notes
 janner add [--under <id>] <line>...
                                  a task per line, in quick add's syntax
 janner note [<id>] <text>        a note on the task, else the current one
+janner done [<id>]...            mark tasks done, else the current one
+janner book <id> <when>          book time for a task, as on: takes it
+janner work <id>                 start tracking time on a task
+janner stop                      stop tracking time
 ```
 
 ## How tasks print
@@ -93,12 +98,47 @@ The planner shows a note's lines as they were written. Editing one
 (`e` in the details) still shows it as one line: the line breaks are
 kept but not shown.
 
+## done
+
+Marks the tasks given done, or the current task (see *current*) when no
+id is given, as `x` does: work running on one stops, and a repeating
+task's next one is made and printed after a `Next:`. Every id is checked
+first, so a typo marks none.
+
+```
+$ janner done 12
+Done: 12  [x] write the release notes p:janner
+$ janner done 7
+Done: 7  [x] water plants due:2026-12-16
+Next: 31  [ ] water plants due:2026-12-23 every:week
+```
+
+## book
+
+Books time to work on a task, written as quick add's `on:` takes it: a
+day, maybe a time, maybe a length. Several go with commas. The words can
+be one argument or several. A booking adds to the task's others.
+
+```
+$ janner book 12 mon 14:00 45m
+Booked: 12  [ ] write the release notes p:janner on:2026-12-21 14:00 45m
+$ janner book 12 "tomorrow, fri 9:00"
+```
+
+## work and stop
+
+`janner work <id>` starts tracking time on a task, as `w` does: what was
+running ends there, and the task is marked in progress. On the task
+already running it changes nothing. `janner stop` stops what runs, work
+or a detour, as `s` does. Neither asks for your focus rating.
+
 ## For AI agents
 
 `janner agent` prints instructions written for an AI agent: the
 commands, what they print, quick add's syntax, and how to do the usual
 asks (log a summary on the current task, split a task into subtasks, add
-tasks). So an agent needs one line to know about Janner, for example in
+tasks, finish them, book and track time). It tells the agent to finish a
+task or track time only when you ask. So an agent needs one line to know about Janner, for example in
 a project's `CLAUDE.md` or your global `~/.claude/CLAUDE.md`:
 
 ```
