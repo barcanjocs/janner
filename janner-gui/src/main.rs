@@ -12,6 +12,7 @@ mod app;
 mod away;
 mod calendar;
 mod dailies;
+mod drag;
 mod menubar;
 mod overlays;
 mod render;

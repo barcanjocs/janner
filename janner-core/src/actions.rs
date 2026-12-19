@@ -575,6 +575,92 @@ impl Planner {
         Ok(Done::new(change, summary, Some(id)))
     }
 
+    /// Task `id`'s siblings where it is, or would be in `section`: its
+    /// task's subtasks, or its project's top-level tasks in that section;
+    /// in their order, closed last.
+    fn siblings(&self, task: &Task, section: Option<i64>) -> Vec<i64> {
+        let mut tasks = self
+            .tasks()
+            .iter()
+            .filter(|t| match task.parent_id {
+                Some(parent) => t.parent_id == Some(parent),
+                None => {
+                    t.parent_id.is_none()
+                        && t.project_id == task.project_id
+                        && t.section_id == section
+                }
+            })
+            .collect::<Vec<_>>();
+        tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
+        tasks.into_iter().map(|t| t.id).collect()
+    }
+
+    /// Task `id` dropped on task `onto` (dragged): where `onto` is, after
+    /// it when it came from above in the same section, else before it. A
+    /// subtask moves among its task's; a task dropped on a subtask goes by
+    /// its task. Not into another project (`p` does that).
+    pub fn drop_on_task(&mut self, id: i64, onto: i64) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        let mut target = self.task_or_err(onto)?;
+        if task.parent_id.is_none()
+            && let Some(parent) = target.parent_id
+        {
+            target = self.task_or_err(parent)?;
+        }
+        if target.id == id {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        }
+        if task.parent_id.is_some() && task.parent_id != target.parent_id {
+            return invalid("A subtask moves among its own task's.");
+        }
+        if task.project_id != target.project_id {
+            return invalid(format!(
+                "{} is in another project: p moves it there.",
+                task.title
+            ));
+        }
+        let section = target.section_id;
+        let mut ids = self.siblings(&task, section);
+        let from = ids.iter().position(|&i| i == id);
+        ids.retain(|&i| i != id);
+        let at = ids.iter().position(|&i| i == target.id).unwrap_or(0);
+        let came_from_above = from.is_some_and(|from| from <= at && section == task.section_id);
+        ids.insert(if came_from_above { at + 1 } else { at }, id);
+        let change = self.db.reorder_tasks(&ids, section)?;
+        let summary = match (section != task.section_id, self.section(section)) {
+            (true, Some(s)) => format!("Moved {} to {}.", task.title, s.name),
+            (true, None) => format!("Moved {} out of its section.", task.title),
+            (false, _) => format!("Moved {}.", task.title),
+        };
+        Ok(Done::new(change, summary, Some(id)))
+    }
+
+    /// Task `id` dropped on a heading: the top of section `section` of
+    /// its project (`None`: the tasks in no section).
+    pub fn drop_in_section(&mut self, id: i64, section: Option<i64>) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        if task.parent_id.is_some() {
+            return invalid("A subtask stays with its task.");
+        }
+        if let Some(s) = self.section(section)
+            && Some(s.project_id) != task.project_id
+        {
+            return invalid(format!(
+                "{} is in another project: p moves it there.",
+                task.title
+            ));
+        }
+        let mut ids = self.siblings(&task, section);
+        ids.retain(|&i| i != id);
+        ids.insert(0, id);
+        let change = self.db.reorder_tasks(&ids, section)?;
+        let summary = match self.section(section) {
+            Some(s) => format!("Moved {} to {}.", task.title, s.name),
+            None => format!("Moved {} to the top.", task.title),
+        };
+        Ok(Done::new(change, summary, Some(id)))
+    }
+
     /// Deletes task `id` and its subtasks.
     pub fn delete_task(&mut self, id: i64) -> Result<Done, DbError> {
         let task = self.task_or_err(id)?;
@@ -891,6 +977,40 @@ mod tests {
         assert_eq!(tmp.planner.task(step).unwrap().section_id, None);
         // Only a project has sections.
         assert!(tmp.planner.add("x p:/docs", None).is_err());
+    }
+
+    #[test]
+    fn a_dropped_task_lands_where_it_was_dropped() {
+        let mut tmp = Tmp::new();
+        let add = |tmp: &mut Tmp, line: &str| tmp.act(|p| p.add(line, None)).task.unwrap();
+        let a = add(&mut tmp, "a p:janner");
+        let b = add(&mut tmp, "b p:janner");
+        let c = add(&mut tmp, "c p:janner");
+        let intro = add(&mut tmp, "intro p:janner/docs");
+        // Down onto c: after it. Up onto a: before it.
+        tmp.act(|p| p.drop_on_task(a, c));
+        assert_eq!(listed(&tmp.planner, "janner")[..3], ["b", "c", "a"]);
+        tmp.act(|p| p.drop_on_task(a, b));
+        assert_eq!(listed(&tmp.planner, "janner")[..3], ["a", "b", "c"]);
+        // Onto a task in a section: into it, before that task.
+        let moved = tmp.act(|p| p.drop_on_task(b, intro));
+        assert_eq!(moved.summary, "Moved b to docs.");
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["a", "c", "## docs", "b", "intro"]
+        );
+        // On a heading: the top of that section, or of none.
+        let docs = tmp.planner.task(intro).unwrap().section_id;
+        tmp.act(|p| p.drop_in_section(intro, docs));
+        assert_eq!(listed(&tmp.planner, "janner")[3..], ["intro", "b"]);
+        tmp.act(|p| p.drop_in_section(b, None));
+        assert_eq!(listed(&tmp.planner, "janner")[..3], ["b", "a", "c"]);
+        // Not into another project, and a subtask stays with its task.
+        let other = add(&mut tmp, "x p:home");
+        assert!(tmp.planner.drop_on_task(other, a).is_err());
+        let step = tmp.act(|p| p.add("step", Some(a))).task.unwrap();
+        assert!(tmp.planner.drop_on_task(step, c).is_err());
+        assert!(tmp.planner.drop_in_section(step, None).is_err());
     }
 
     #[test]

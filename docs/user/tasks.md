@@ -187,6 +187,15 @@ within its section, and past the last or first of a section into the
 next or previous one. A new task goes last. Done and dropped tasks sink
 to the end.
 
+In the desktop app, tasks can be dragged too. Drop one on another task
+and it takes that task's place: after it when it came from above in the
+same section, before it otherwise. Drop it on a section's heading and it
+goes to the top of that section. Drop it on the project's heading (in
+Projects) or the list's title (in a project's list) and it goes to the
+top of the project's tasks in no section. A subtask is dragged among its
+task's subtasks. `u` undoes a drop, and `p` moves a task to another
+project.
+
 The day views (Today, Tomorrow, Week, Month) and the Overview keep their
 own order, by time and urgency.
 

@@ -9,6 +9,7 @@ use gpui_kit::*;
 use janner_core::views::{Heading, Row, View};
 
 use crate::app::{Janner, Pane, Purpose};
+use crate::drag::DraggedTask;
 use crate::style;
 
 impl Janner {
@@ -78,6 +79,7 @@ impl Janner {
             return div().into_any_element();
         };
         let selected = self.cursor.selected == index;
+        let project = section.project_id;
         div()
             .id(ElementId::named_usize("section", index))
             .h_flex()
@@ -99,6 +101,14 @@ impl Janner {
                 if event.click_count() >= 2 {
                     this.open_rename_section(id, window, cx);
                 }
+            }))
+            // A task dropped here goes to the top of the section.
+            .drag_over::<DraggedTask>({
+                let over = theme.primary.opacity(0.18);
+                move |style, _, _, _| style.bg(over)
+            })
+            .on_drop(cx.listener(move |this, dragged: &DraggedTask, window, cx| {
+                this.dropped_in_section(dragged.id, Some(project), Some(id), window, cx)
             }))
             .child(
                 div()

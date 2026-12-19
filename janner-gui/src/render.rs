@@ -410,6 +410,13 @@ impl Janner {
             }
             _ => {}
         }
+        // In Projects, a task dropped on its project's heading goes to the
+        // top of its tasks in no section.
+        let drop_project = match (heading, self.cursor.view) {
+            (Heading::Project(project), View::Projects) => Some(project),
+            _ => None,
+        };
+        let over = theme.primary.opacity(0.18);
         div()
             .h_flex()
             .gap_3()
@@ -419,6 +426,14 @@ impl Janner {
             .border_b_1()
             .border_color(theme.border.opacity(0.6))
             .mx_2()
+            .when_some(drop_project, |row, project| {
+                row.drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
+                    .on_drop(cx.listener(
+                        move |this, dragged: &crate::drag::DraggedTask, window, cx| {
+                            this.dropped_in_section(dragged.id, project, None, window, cx)
+                        },
+                    ))
+            })
             .children(parts.into_iter().enumerate().map(|(i, (text, color))| {
                 div()
                     .text_color(color)
@@ -466,6 +481,21 @@ impl Janner {
                     this.open_edit(window, cx);
                 }
             }))
+            // In a project's list, dragged into order.
+            .when(self.orderable(), |row| {
+                let over = theme.primary.opacity(0.18);
+                let dragged = crate::drag::DraggedTask {
+                    id,
+                    title: task.title.clone().into(),
+                };
+                row.on_drag(dragged, Self::drag_ghost)
+                    .drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
+                    .on_drop(cx.listener(
+                        move |this, dragged: &crate::drag::DraggedTask, window, cx| {
+                            this.dropped_on_task(dragged.id, id, window, cx)
+                        },
+                    ))
+            })
             .child(self.status_mark("done", id, task.status, cx))
             .child(
                 div()
@@ -495,12 +525,30 @@ impl Janner {
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let view = self.cursor.view;
+        // In a project's list, a task dropped on the title goes to the top
+        // of its tasks in no section.
+        let over = theme.primary.opacity(0.18);
         let header = div()
             .h_flex()
             .justify_between()
             .px_4()
             .pt_3()
             .pb_2()
+            .when_some(
+                match view {
+                    View::Project(project) => Some(project),
+                    _ => None,
+                },
+                |header, project| {
+                    header
+                        .drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
+                        .on_drop(cx.listener(
+                            move |this, dragged: &crate::drag::DraggedTask, window, cx| {
+                                this.dropped_in_section(dragged.id, project, None, window, cx)
+                            },
+                        ))
+                },
+            )
             .child(div().text_xl().font_semibold().child(self.list_title()))
             .child(
                 div()
