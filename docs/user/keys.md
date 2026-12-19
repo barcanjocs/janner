@@ -37,6 +37,8 @@ See [Tracking time](time.md).
 | `z` | Archive or unarchive the selected project; on a missed task, let it go |
 | `J` / `K` | Move it down / up in its project (past a section's end, into the next) |
 | `S` | Add a section to the project |
+| `v` | The project as a board (To do, Doing, Done), or back to its list |
+| `H` / `L` | On a board: move the card a column left / right (its status follows) |
 | `Enter` | On a section's heading: fold / unfold it (`e` renames, `d` deletes, `J` `K` move it) |
 | `u` | Undo the last change |
 

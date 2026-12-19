@@ -30,7 +30,10 @@ impl Janner {
                 cx,
             );
         }
-        let result = self.planner.move_task(id, up);
+        let result = match self.cursor.is_board() {
+            true => self.planner.move_card(id, up),
+            false => self.planner.move_task(id, up),
+        };
         self.act(result, window, cx);
         self.cursor.select(Row::Task(id), true);
         self.scroll_to_selection();

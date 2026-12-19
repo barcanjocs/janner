@@ -30,6 +30,7 @@ use janner_core::views::{Heading, Row, View, Views};
 
 use palette::PaletteForm;
 
+mod board;
 mod booker;
 mod details;
 mod draw;
@@ -261,7 +262,11 @@ impl App {
     /// change. A file that can't be read leaves the defaults, and says so.
     pub fn use_settings(&mut self, path: std::path::PathBuf) {
         match Settings::load(&path) {
-            Ok(settings) => self.settings = settings,
+            Ok(settings) => {
+                self.cursor.boards = settings.board_views();
+                self.settings = settings;
+                self.rebuild(true);
+            }
             Err(e) => self.error(format!("Couldn't read {}: {e}", path.display())),
         }
         self.settings_path = Some(path);
@@ -413,7 +418,8 @@ impl App {
     fn list_key(&mut self, code: KeyCode) -> bool {
         let week = self.cursor.view == View::Week;
         let month = self.cursor.view == View::Month;
-        let grid = self.cursor.view.is_grid();
+        let grid = self.cursor.is_grid();
+        let board = self.cursor.is_board();
         let sidebar = self.focus == Pane::Sidebar;
         let details = self.focus == Pane::Details;
         match code {
@@ -450,6 +456,15 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
             KeyCode::Home | KeyCode::Char('g') => self.select_end(false),
             KeyCode::End | KeyCode::Char('G') => self.select_end(true),
+            KeyCode::Left | KeyCode::Char('h') if board && self.focus == Pane::List => {
+                self.cursor.move_column(-1);
+            }
+            KeyCode::Right | KeyCode::Char('l') if board && self.focus == Pane::List => {
+                self.cursor.move_column(1);
+            }
+            KeyCode::Char('H') if board && !sidebar => self.move_card_along(false),
+            KeyCode::Char('L') if board && !sidebar => self.move_card_along(true),
+            KeyCode::Char('v') => self.toggle_board(),
             KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
                 self.move_day(-1);
             }
@@ -572,7 +587,10 @@ impl App {
         if self.cursor.view.by_day() || self.cursor.view == View::Overview {
             return self.error("Tasks are put in order in their project's list.");
         }
-        let result = self.planner.move_task(id, up);
+        let result = match self.cursor.is_board() {
+            true => self.planner.move_card(id, up),
+            false => self.planner.move_task(id, up),
+        };
         self.act(result);
         self.select(Row::Task(id), true);
     }

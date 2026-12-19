@@ -16,6 +16,7 @@ use crate::planner::Planner;
 use crate::quick_add;
 use crate::session::{Detour, FOCUS};
 use crate::task::{Status, Task};
+use crate::views::{board_column, board_status};
 
 /// A change made, and what to say about it.
 #[derive(Debug)]
@@ -595,6 +596,93 @@ impl Planner {
         tasks.into_iter().map(|t| t.id).collect()
     }
 
+    /// A board's card to column `column` (0 To do, 1 Doing, 2 Done):
+    /// its status set to the column's. Nothing when it's there already.
+    pub fn move_to_column(&mut self, id: i64, column: usize) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        if board_column(task.status) == column.min(2) {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        }
+        self.toggle_status(id, board_status(column))
+    }
+
+    /// A board's card up or down its column, among the cards there; past
+    /// either end of its band, into the band (section) before or after.
+    pub fn move_card(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        if task.parent_id.is_some() {
+            return self.move_task(id, up);
+        }
+        let column = board_column(task.status);
+        let in_column = |ids: &[i64]| {
+            ids.iter()
+                .copied()
+                .filter(|&i| {
+                    self.task(i)
+                        .is_some_and(|t| board_column(t.status) == column)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut ids = self.siblings(&task, task.section_id);
+        let cards = in_column(&ids);
+        let at = cards.iter().position(|&i| i == id).unwrap_or(0);
+        let next = match up {
+            true => at.checked_sub(1),
+            false => Some(at + 1).filter(|&i| i < cards.len()),
+        };
+        if let Some(next) = next {
+            let (a, b) = (
+                ids.iter().position(|&i| i == id).unwrap_or(0),
+                ids.iter().position(|&i| i == cards[next]).unwrap_or(0),
+            );
+            ids.swap(a, b);
+            let change = self.db.reorder_tasks(&ids, task.section_id)?;
+            let way = if up { "up" } else { "down" };
+            return Ok(Done::new(
+                change,
+                format!("Moved {} {way}.", task.title),
+                Some(id),
+            ));
+        }
+        let Some(project) = task.project_id else {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        };
+        let groups = std::iter::once(None)
+            .chain(self.sections_of(project).map(|s| Some(s.id)))
+            .collect::<Vec<_>>();
+        let here = groups
+            .iter()
+            .position(|&g| g == task.section_id)
+            .unwrap_or(0);
+        let there = match up {
+            true => here.checked_sub(1),
+            false => Some(here + 1).filter(|&i| i < groups.len()),
+        };
+        let Some(target) = there.map(|i| groups[i]) else {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        };
+        let mut ids = self.siblings(&task, target);
+        let cards = in_column(&ids);
+        // Up: after the band's last card there; down: before its first.
+        let at = match up {
+            true => cards
+                .last()
+                .and_then(|last| ids.iter().position(|i| i == last))
+                .map_or(ids.len(), |i| i + 1),
+            false => cards
+                .first()
+                .and_then(|first| ids.iter().position(|i| i == first))
+                .unwrap_or(0),
+        };
+        ids.insert(at, id);
+        let change = self.db.reorder_tasks(&ids, target)?;
+        let summary = match self.section(target) {
+            Some(section) => format!("Moved {} to {}.", task.title, section.name),
+            None => format!("Moved {} out of its section.", task.title),
+        };
+        Ok(Done::new(change, summary, Some(id)))
+    }
+
     /// Task `id` dropped on task `onto` (dragged): where `onto` is, after
     /// it when it came from above in the same section, else before it. A
     /// subtask moves among its task's; a task dropped on a subtask goes by
@@ -1011,6 +1099,84 @@ mod tests {
         let step = tmp.act(|p| p.add("step", Some(a))).task.unwrap();
         assert!(tmp.planner.drop_on_task(step, c).is_err());
         assert!(tmp.planner.drop_in_section(step, None).is_err());
+    }
+
+    /// Project `name`'s board as its columns' names.
+    fn board(planner: &Planner, project: &str) -> Vec<Vec<String>> {
+        use crate::views::{Heading, Row, Views};
+        let id = planner
+            .projects()
+            .iter()
+            .find(|p| p.name == project)
+            .unwrap()
+            .id;
+        Views::new(planner, false)
+            .build_board(Some(id))
+            .into_iter()
+            .map(|column| {
+                column
+                    .into_iter()
+                    .map(|row| match row {
+                        Row::Task(id) => planner.task(id).unwrap().title.clone(),
+                        Row::Heading(Heading::Section(id)) => {
+                            format!("## {}", planner.section(Some(id)).unwrap().name)
+                        }
+                        other => format!("{other:?}"),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_board_is_columns_by_status_with_sections_across() {
+        let mut tmp = Tmp::new();
+        let add = |tmp: &mut Tmp, line: &str| tmp.act(|p| p.add(line, None)).task.unwrap();
+        let a = add(&mut tmp, "a p:janner");
+        let b = add(&mut tmp, "b p:janner");
+        let intro = add(&mut tmp, "intro p:janner/docs");
+        add(&mut tmp, "faq p:janner/docs");
+        tmp.act(|p| p.add("a step", Some(a)));
+        assert_eq!(
+            board(&tmp.planner, "janner"),
+            [
+                vec!["a", "b", "## docs", "intro", "faq"],
+                vec!["## docs"],
+                vec!["## docs"]
+            ]
+        );
+        // L: a column right; the status follows.
+        let moved = tmp.act(|p| p.move_to_column(intro, 1));
+        assert_eq!(moved.summary, "Started intro.");
+        assert_eq!(tmp.planner.task(intro).unwrap().status, Status::Doing);
+        tmp.act(|p| p.move_to_column(b, 2));
+        assert_eq!(
+            board(&tmp.planner, "janner"),
+            [
+                vec!["a", "## docs", "faq"],
+                vec!["## docs", "intro"],
+                vec!["b", "## docs"]
+            ]
+        );
+        // Back to To do reopens it.
+        tmp.act(|p| p.move_to_column(b, 0));
+        assert_eq!(tmp.planner.task(b).unwrap().status, Status::Todo);
+        // J K among the column's cards, then into the next band.
+        tmp.act(|p| p.move_card(a, false));
+        assert_eq!(
+            board(&tmp.planner, "janner")[0],
+            ["b", "a", "## docs", "faq"]
+        );
+        tmp.act(|p| p.move_card(a, false));
+        assert_eq!(
+            board(&tmp.planner, "janner")[0],
+            ["b", "## docs", "a", "faq"]
+        );
+        // intro is in Doing, so a stays before faq, and the list agrees.
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["b", "## docs", "intro", "a", "a step", "faq"]
+        );
     }
 
     #[test]

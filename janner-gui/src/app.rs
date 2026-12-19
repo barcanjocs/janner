@@ -420,7 +420,9 @@ impl Janner {
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let cursor = Cursor::new(&planner);
+        let mut cursor = Cursor::new(&planner);
+        cursor.boards = settings.board_views();
+        cursor.rebuild(&planner, true);
         let (menu_bar, picks) = match MenuBar::new() {
             Some((bar, picks)) => (Some(bar), Some(picks)),
             None => (None, None),
@@ -587,7 +589,7 @@ impl Janner {
     }
 
     pub fn scroll_to_selection(&self) {
-        if !self.cursor.view.is_grid() {
+        if !self.cursor.is_grid() {
             self.list_scroll.scroll_to_item(self.cursor.selected);
         }
     }
@@ -656,7 +658,7 @@ impl Janner {
         cx.notify();
     }
 
-    fn save_settings(&self, window: &mut Window, cx: &mut App) {
+    pub(crate) fn save_settings(&self, window: &mut Window, cx: &mut App) {
         if let Some(path) = &self.settings_path
             && let Err(e) = self.settings.save(path)
         {
@@ -1493,7 +1495,12 @@ impl Janner {
             }
         }
         let view = self.cursor.view;
-        let (week, month, grid) = (view == View::Week, view == View::Month, view.is_grid());
+        let (week, month, grid) = (
+            view == View::Week,
+            view == View::Month,
+            self.cursor.is_grid(),
+        );
+        let board = self.cursor.is_board();
         let sidebar = self.pane == Pane::Sidebar;
         let details = self.pane == Pane::Details;
         match key {
@@ -1554,6 +1561,15 @@ impl Janner {
             Key::Up | Key::Char('k') => self.cursor.move_by(-1),
             Key::Home | Key::Char('g') => self.cursor.select_end(false),
             Key::End | Key::Char('G') => self.cursor.select_end(true),
+            Key::Left | Key::Char('h') if board && self.pane == Pane::List => {
+                self.cursor.move_column(-1)
+            }
+            Key::Right | Key::Char('l') if board && self.pane == Pane::List => {
+                self.cursor.move_column(1)
+            }
+            Key::Char('H') if board && !sidebar => self.move_card_along(false, window, cx),
+            Key::Char('L') if board && !sidebar => self.move_card_along(true, window, cx),
+            Key::Char('v') => self.toggle_board(window, cx),
             Key::Left | Key::Char('h') if grid && self.pane == Pane::List => {
                 self.cursor.move_day(-1)
             }

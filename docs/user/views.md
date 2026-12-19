@@ -194,6 +194,31 @@ sidebar, or from a project's heading in Projects; see
 [Tasks and projects](tasks.md#projects). `a` adds a task in the selected
 project.
 
+## Boards
+
+`v` shows a project's list (or the Inbox's) as a board: three columns,
+**To do**, **Doing** and **Done**, its cards the project's tasks. Its
+sections run across as bands, each with its heading, so a column shows
+where every part of the project stands. Janner remembers which projects
+are boards; `v` again goes back to the list. In the desktop app, the
+**Board** button in the list's header does the same.
+
+- `h` `l` (or `←` `→`) go to the column before or after, in the same band;
+  `j` `k` move down and up a column.
+- `H` `L` move the selected card a column left or right. Its status
+  follows: Doing is in progress, Done is done (a repeating task makes its
+  next one, as with `x`), To do reopens it.
+- `J` `K` move the card up and down its column, and past a band's end
+  into the next.
+- In the desktop app, drag a card: onto another card, it takes that
+  card's place and column; onto a band's empty room, it goes to the top
+  there. `u` undoes the whole move.
+- `e`, `n`, `w`, `x` and the rest work on the selected card as on a task.
+
+A card is a top-level task; its subtasks count on it (`1/3`). Done holds
+what was done in the last week; `.` shows every closed task, dropped
+ones too.
+
 ## Dailies
 
 Things you rate once a day, 1 to 5, a set of your own: gym, mood,

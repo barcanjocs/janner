@@ -10,6 +10,7 @@
 
 mod app;
 mod away;
+mod board;
 mod calendar;
 mod dailies;
 mod drag;

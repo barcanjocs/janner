@@ -157,7 +157,7 @@ fn pane_block(title: Line<'_>, focused: bool) -> Block<'_> {
 
 /// The selected row's style: filled in the focused pane, bold in the
 /// other, so both selections show.
-fn selected_style(focused: bool) -> Style {
+pub(super) fn selected_style(focused: bool) -> Style {
     match focused {
         true => theme::SELECTED,
         false => theme::VALUE,
@@ -187,6 +187,7 @@ impl App {
         match self.cursor.view {
             View::Week => self.draw_week(frame, inner),
             View::Month => self.draw_month(frame, inner),
+            _ if self.cursor.is_board() => self.draw_board(frame, inner),
             _ => self.draw_list(frame, inner),
         }
         match details {
@@ -993,7 +994,7 @@ impl App {
     }
 
     /// A task's mark; `[●] ` in the accent while it's worked on.
-    fn mark_span(&self, task: &Task, style: Style) -> Span<'static> {
+    pub(super) fn mark_span(&self, task: &Task, style: Style) -> Span<'static> {
         match self
             .planner
             .running()
@@ -1837,6 +1838,9 @@ impl App {
                     }
                     (None, None, Pane::Details) => {
                         "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"
+                    }
+                    (None, None, Pane::List) if self.cursor.is_board() => {
+                        "h l column · H L move it along · J K up/down · a add · e edit · v list · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.view == View::Dailies => {
                         "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"

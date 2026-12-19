@@ -713,7 +713,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("40 commands"),
+        t.screen_at(80, 24).contains("41 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2541,4 +2541,57 @@ fn sections_split_a_project_and_j_k_put_tasks_in_order() {
     );
     t.keys("u");
     assert!(t.rows().contains(&"▸ guide  2 open".to_string()));
+}
+
+#[test]
+fn v_shows_a_project_as_a_board_and_h_l_move_cards_along() {
+    let mut t = TestApp::new();
+    t.add("a p:janner")
+        .add("b p:janner")
+        .add("intro p:janner/docs");
+    let janner = t.app.planner.projects()[0].id;
+    t.app.show_view(View::Project(Some(janner)));
+    t.keys("v");
+    assert!(t.app.cursor.is_board());
+    let screen = t.screen_at(120, 16);
+    assert!(screen.contains("To do  3"), "{screen}");
+    assert!(screen.contains("Doing  0"), "{screen}");
+    assert!(screen.contains("[ ] intro"), "{screen}");
+    // L moves a card along: its status follows; the selection with it.
+    t.keys("g").keys("L");
+    let a = t
+        .app
+        .planner
+        .tasks()
+        .iter()
+        .find(|t| t.title == "a")
+        .unwrap();
+    assert_eq!(a.status, Status::Doing);
+    assert_eq!(t.app.cursor.week_day, 1);
+    t.keys("L");
+    assert_eq!(
+        t.app
+            .planner
+            .tasks()
+            .iter()
+            .find(|t| t.title == "a")
+            .unwrap()
+            .status,
+        Status::Done
+    );
+    assert!(t.screen_at(120, 16).contains("Done  1"));
+    // h back to To do, in the same band.
+    t.keys("h");
+    assert_eq!(t.app.cursor.week_day, 1);
+    // v again: the list; and it's remembered for the project.
+    t.keys("v");
+    assert!(!t.app.cursor.is_board());
+    t.keys("v");
+    t.app.show_view(View::Overview);
+    t.app.show_view(View::Project(Some(janner)));
+    assert!(t.app.cursor.is_board());
+    // Elsewhere there's no board.
+    t.app.show_view(View::Today);
+    t.keys("v");
+    assert!(!t.app.cursor.is_board());
 }

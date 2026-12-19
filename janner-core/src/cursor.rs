@@ -2,6 +2,8 @@
 //! days), and the selection in it, kept on the same task across changes
 //! and views. The TUI and the GUI move through Janner the same way.
 
+use std::collections::BTreeSet;
+
 use chrono::{Days, NaiveDate};
 
 use crate::planner::Planner;
@@ -26,6 +28,10 @@ pub struct Cursor {
     pub week_offset: i64,
     /// Months from this one that the month shows.
     pub month_offset: i64,
+    /// The projects (`None`: the Inbox) whose list shows as a board
+    /// (`v`): To do, Doing and Done side by side, the sections bands
+    /// across them. The front end keeps it, in its settings.
+    pub boards: BTreeSet<Option<i64>>,
     /// Days from today that the Dailies show: today or before.
     pub daily_offset: i64,
     /// The task last selected when the view changed, selected again in
@@ -46,6 +52,7 @@ impl Cursor {
             selected: 0,
             week_offset: 0,
             month_offset: 0,
+            boards: BTreeSet::new(),
             daily_offset: 0,
             view_task: None,
         };
@@ -64,8 +71,96 @@ impl Cursor {
         match self.view {
             View::Week => views.build_columns(self.week_offset),
             View::Month => views.build_month(self.month_offset).1,
+            View::Project(project) if self.boards.contains(&project) => views.build_board(project),
             _ => Vec::new(),
         }
+    }
+
+    /// Whether a project's tasks show as a board.
+    pub fn is_board(&self) -> bool {
+        matches!(self.view, View::Project(project) if self.boards.contains(&project))
+    }
+
+    /// The current project's list as a board, or back to a list (`v`);
+    /// what's selected stays so.
+    pub fn toggle_board(&mut self, planner: &Planner) -> bool {
+        let View::Project(project) = self.view else {
+            return false;
+        };
+        let was = self.selected_row();
+        if !self.boards.remove(&project) {
+            self.boards.insert(project);
+        }
+        self.week_day = 0;
+        self.selected = 0;
+        self.rows = self.views(planner).build_rows(self.view);
+        self.columns = self.build_grid(planner);
+        match was {
+            Some(row) => self.select(row, false),
+            None => self.move_by(0),
+        }
+        true
+    }
+
+    /// Whether the view is columns (the calendars, a board) rather than a
+    /// list.
+    pub fn is_grid(&self) -> bool {
+        self.view.is_grid() || self.is_board()
+    }
+
+    /// On a board, the column before or after, in the same band (the
+    /// same section), as far down it as it goes there.
+    pub fn move_column(&mut self, delta: isize) {
+        let last = self.columns.len().saturating_sub(1);
+        let to = self.week_day.saturating_add_signed(delta).min(last);
+        if to == self.week_day {
+            return;
+        }
+        let band = |column: &[Row], at: usize| {
+            column[..(at + 1).min(column.len())]
+                .iter()
+                .rev()
+                .find_map(|row| match row {
+                    Row::Heading(Heading::Section(id)) => Some(*id),
+                    _ => None,
+                })
+        };
+        let from = &self.columns[self.week_day];
+        let here = band(from, self.selected);
+        let offset = match here {
+            Some(id) => {
+                self.selected
+                    - from
+                        .iter()
+                        .position(|r| *r == Row::Heading(Heading::Section(id)))
+                        .unwrap_or(0)
+            }
+            None => self.selected,
+        };
+        let column = &self.columns[to];
+        let (start, end) = match here {
+            Some(id) => {
+                let start = column
+                    .iter()
+                    .position(|r| *r == Row::Heading(Heading::Section(id)))
+                    .unwrap_or(0);
+                let end = column[start + 1..]
+                    .iter()
+                    .position(|r| matches!(r, Row::Heading(Heading::Section(_))))
+                    .map_or(column.len(), |i| start + 1 + i);
+                (start, end)
+            }
+            None => (
+                0,
+                column
+                    .iter()
+                    .position(|r| matches!(r, Row::Heading(_)))
+                    .unwrap_or(column.len()),
+            ),
+        };
+        self.week_day = to;
+        self.selected = (start + offset).min(end.saturating_sub(1)).max(start);
+        self.move_by(0);
     }
 
     /// Where `view` is in the sidebar.
@@ -102,14 +197,12 @@ impl Cursor {
     /// Selects `row` when the view has it (in a calendar, on whichever
     /// day); otherwise see `rebuild`.
     pub fn select(&mut self, row: Row, keep_index: bool) {
-        let found = match self.view {
-            View::Week | View::Month => {
-                self.columns.iter().enumerate().find_map(|(day, column)| {
-                    let index = column.iter().position(|r| *r == row)?;
-                    Some((day, index))
-                })
-            }
-            _ => self
+        let found = match self.is_grid() {
+            true => self.columns.iter().enumerate().find_map(|(day, column)| {
+                let index = column.iter().position(|r| *r == row)?;
+                Some((day, index))
+            }),
+            false => self
                 .rows
                 .iter()
                 .position(|r| *r == row)
@@ -165,6 +258,7 @@ impl Cursor {
                 self.week_day = (today - start).num_days() as usize;
             }
             View::Dailies => self.daily_offset = 0,
+            View::Project(project) if self.boards.contains(&project) => self.week_day = 0,
             _ => {}
         }
         self.view = view;
@@ -246,9 +340,9 @@ impl Cursor {
     /// The rows the selection moves through: the list's, or the
     /// calendar's selected day.
     pub fn current_rows(&self) -> &[Row] {
-        match self.view {
-            View::Week | View::Month => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
-            _ => &self.rows,
+        match self.is_grid() {
+            true => self.columns.get(self.week_day).map_or(&[], Vec::as_slice),
+            false => &self.rows,
         }
     }
 
@@ -256,9 +350,9 @@ impl Cursor {
     /// day).
     pub fn current_view_has(&self, id: i64) -> bool {
         let row = Row::Task(id);
-        match self.view {
-            View::Week | View::Month => self.columns.iter().any(|column| column.contains(&row)),
-            _ => self.rows.contains(&row),
+        match self.is_grid() {
+            true => self.columns.iter().any(|column| column.contains(&row)),
+            false => self.rows.contains(&row),
         }
     }
 
@@ -272,7 +366,7 @@ impl Cursor {
     /// calendars a day's heading is the day, and stays pickable.
     pub fn move_by(&mut self, delta: isize) {
         let last = self.row_count().saturating_sub(1);
-        if self.view.is_grid() {
+        if self.is_grid() {
             self.selected = self.selected.saturating_add_signed(delta).min(last);
             return;
         }
@@ -314,7 +408,7 @@ impl Cursor {
         self.move_by(0);
         // move_by(0) goes down first: from the end, go up instead.
         if last
-            && !self.view.is_grid()
+            && !self.is_grid()
             && !matches!(
                 self.selected_row(),
                 Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_)))

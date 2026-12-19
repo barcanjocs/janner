@@ -7,6 +7,7 @@
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
@@ -81,6 +82,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// The desktop app's away question: after how many minutes, 0 off.
     pub away_minutes: u32,
+    /// The projects shown as boards (`v`), by id; 0 is the Inbox.
+    pub boards: BTreeSet<i64>,
 }
 
 impl Default for Settings {
@@ -94,6 +97,7 @@ impl Default for Settings {
             theme: THEME_DEFAULT.to_string(),
             appearance: Appearance::System,
             away_minutes: AWAY_DEFAULT,
+            boards: BTreeSet::new(),
         }
     }
 }
@@ -149,6 +153,13 @@ impl Settings {
                         settings.day_start = hour;
                     }
                 }
+                "boards" => {
+                    settings.boards = value
+                        .split(',')
+                        .filter_map(|id| id.trim().parse::<i64>().ok())
+                        .filter(|&id| id >= 0)
+                        .collect();
+                }
                 "away_minutes" => {
                     if let Ok(minutes) = value.parse::<u32>()
                         && minutes <= AWAY_MOST
@@ -189,7 +200,9 @@ impl Settings {
              appearance={}\n\
              # minutes away from the computer, with a task running, before\n\
              # the desktop app asks what that time was; 0 never asks\n\
-             away_minutes={}\n",
+             away_minutes={}\n\
+             # the projects shown as boards (v), by id; 0 is the Inbox\n\
+             boards={}\n",
             self.sidebar_percent,
             self.details_percent,
             self.day_start,
@@ -198,6 +211,11 @@ impl Settings {
             self.theme,
             self.appearance.as_str(),
             self.away_minutes,
+            self.boards
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
         )
     }
 
@@ -232,6 +250,20 @@ impl Settings {
         *mine -= over - give;
     }
 
+    /// The projects shown as boards, as a cursor keeps them (`None`, the
+    /// Inbox).
+    pub fn board_views(&self) -> BTreeSet<Option<i64>> {
+        self.boards
+            .iter()
+            .map(|&id| (id > 0).then_some(id))
+            .collect()
+    }
+
+    /// Takes the cursor's boards back, to save.
+    pub fn set_boards(&mut self, boards: &BTreeSet<Option<i64>>) {
+        self.boards = boards.iter().map(|id| id.unwrap_or(0)).collect();
+    }
+
     /// Reads the settings file; a missing file means defaults.
     pub fn load(path: &Path) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
@@ -263,6 +295,7 @@ mod tests {
             day_end: 17,
             hints: false,
             away_minutes: 0,
+            boards: [0, 3, 7].into(),
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);

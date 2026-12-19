@@ -6,7 +6,7 @@
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
 
-use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 
 use crate::planner::Planner;
 use crate::task::{Status, Task};
@@ -73,6 +73,30 @@ impl View {
     /// A calendar of days, in `columns` rather than `rows`.
     pub fn is_grid(self) -> bool {
         matches!(self, View::Week | View::Month)
+    }
+}
+
+/// How long a board's Done keeps what was done, in days.
+pub const BOARD_DONE_DAYS: i64 = 7;
+
+/// A board's columns, by name.
+pub const BOARD_COLUMNS: [&str; 3] = ["To do", "Doing", "Done"];
+
+/// Which of a board's columns a task with `status` is in.
+pub fn board_column(status: Status) -> usize {
+    match status {
+        Status::Todo => 0,
+        Status::Doing => 1,
+        Status::Done | Status::Dropped => 2,
+    }
+}
+
+/// The status a task gets in column `column` of a board.
+pub fn board_status(column: usize) -> Status {
+    match column {
+        0 => Status::Todo,
+        1 => Status::Doing,
+        _ => Status::Done,
     }
 }
 
@@ -546,6 +570,56 @@ impl<'a> Views<'a> {
             View::Project(group) => self.push_project(&mut rows, group, &top),
         }
         rows
+    }
+
+    /// Project `project`'s board (`None`: the Inbox's): To do, Doing and
+    /// Done, each its tasks in no section first, then each section's
+    /// heading and its tasks (folded, the heading alone), so the bands
+    /// line up across. Done holds what was done in the last week; with
+    /// closed tasks shown, all of them, and the dropped. Top-level tasks
+    /// only: a card counts its subtasks.
+    pub fn build_board(&self, project: Option<i64>) -> Vec<Vec<Row>> {
+        let week_ago = Utc::now() - chrono::TimeDelta::days(BOARD_DONE_DAYS);
+        let mut tasks = self
+            .planner
+            .tasks()
+            .iter()
+            .filter(|t| t.parent_id.is_none() && t.project_id == project)
+            .filter(|t| match t.status {
+                Status::Todo | Status::Doing => true,
+                Status::Done => self.show_closed || t.done_at.is_some_and(|at| at >= week_ago),
+                Status::Dropped => self.show_closed,
+            })
+            .collect::<Vec<_>>();
+        tasks.sort_by_key(|t| (t.position, t.id));
+        let sections = project
+            .map(|p| self.planner.sections_of(p).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let known = |t: &Task| sections.iter().any(|s| Some(s.id) == t.section_id);
+        (0..3)
+            .map(|column| {
+                let here = |t: &&&Task| board_column(t.status) == column;
+                let mut rows = tasks
+                    .iter()
+                    .filter(here)
+                    .filter(|t| !known(t))
+                    .map(|t| Row::Task(t.id))
+                    .collect::<Vec<_>>();
+                for section in &sections {
+                    rows.push(Row::Heading(Heading::Section(section.id)));
+                    if !section.folded {
+                        rows.extend(
+                            tasks
+                                .iter()
+                                .filter(here)
+                                .filter(|t| t.section_id == Some(section.id))
+                                .map(|t| Row::Task(t.id)),
+                        );
+                    }
+                }
+                rows
+            })
+            .collect()
     }
 
     /// The seven columns of the week `offset` weeks from this one, Monday

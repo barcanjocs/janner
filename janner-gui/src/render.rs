@@ -586,6 +586,9 @@ impl Janner {
                                 })),
                         )
                     })
+                    .when(matches!(view, View::Project(_)), |bar| {
+                        bar.child(self.board_button(cx))
+                    })
                     .child(
                         Button::new("add")
                             .ghost()
@@ -604,6 +607,7 @@ impl Janner {
                     ),
             );
         let body = match view {
+            _ if self.cursor.is_board() => self.render_board(cx),
             View::Week => self.render_week(cx),
             View::Month => self.render_month(cx),
             _ => {
@@ -1231,6 +1235,9 @@ impl Janner {
                     }
                     Pane::Details => {
                         "j k pick · e edit · n note · x done · w work · Esc list · ? help"
+                    }
+                    Pane::List if self.cursor.is_board() => {
+                        "h l column · H L move it along · J K up/down · drag cards · v list · ? help"
                     }
                     Pane::List if self.cursor.view == View::Dailies => {
                         "1–5 rate · h l day · t today · a add · e rename · J K move · d remove · ? help"
