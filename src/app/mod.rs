@@ -165,6 +165,9 @@ enum Purpose {
     /// A new daily (in the Dailies).
     AddDaily,
     RenameDaily(i64),
+    /// A new section, in a project.
+    AddSection(i64),
+    RenameSection(i64),
 }
 
 impl Purpose {
@@ -182,6 +185,8 @@ impl Purpose {
             Purpose::Rename(_) => "Edit the project".to_string(),
             Purpose::AddDaily => "Add a daily".to_string(),
             Purpose::RenameDaily(_) => "Rename the daily".to_string(),
+            Purpose::AddSection(_) => "Add a section".to_string(),
+            Purpose::RenameSection(_) => "Rename the section".to_string(),
         }
     }
 
@@ -197,6 +202,7 @@ impl Purpose {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
             Purpose::Capture => "what came up; sort it later",
             Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
+            Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -454,6 +460,12 @@ impl App {
             KeyCode::Char(']') if week => self.move_week(1),
             KeyCode::Char('[') if month => self.move_month(-1),
             KeyCode::Char(']') if month => self.move_month(1),
+            KeyCode::Enter if !sidebar && self.cursor.selected_section().is_some() => {
+                self.toggle_folded();
+            }
+            KeyCode::Char('J') if !sidebar => self.move_selected(false),
+            KeyCode::Char('K') if !sidebar => self.move_selected(true),
+            KeyCode::Char('S') => self.open_add_section(),
             KeyCode::Char('a') => self.open_add(),
             KeyCode::Char('e') => self.open_edit(),
             KeyCode::Char('d') => self.delete(),
@@ -545,6 +557,51 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// `J` `K`: the selected task (or section) down or up.
+    fn move_selected(&mut self, up: bool) {
+        if let Some(id) = self.cursor.selected_section() {
+            let result = self.planner.move_section(id, up);
+            self.act(result);
+            return self.cursor.select(Row::Heading(Heading::Section(id)), true);
+        }
+        let Some(id) = self.selected_task().map(|t| t.id) else {
+            return;
+        };
+        if self.cursor.view.by_day() || self.cursor.view == View::Overview {
+            return self.error("Tasks are put in order in their project's list.");
+        }
+        let result = self.planner.move_task(id, up);
+        self.act(result);
+        self.select(Row::Task(id), true);
+    }
+
+    /// Enter on a section's heading: its tasks hidden, or shown.
+    fn toggle_folded(&mut self) {
+        if let Some(id) = self.cursor.selected_section() {
+            let result = self.planner.toggle_folded(id);
+            self.act(result);
+            self.cursor.select(Row::Heading(Heading::Section(id)), true);
+        }
+    }
+
+    /// `S`: a new section, in the project shown or selected.
+    fn open_add_section(&mut self) {
+        let project = match self.cursor.view {
+            View::Project(Some(id)) => Some(id),
+            _ => self
+                .selected_project()
+                .or_else(|| self.selected_task().and_then(|t| t.project_id))
+                .or_else(|| {
+                    let id = self.cursor.selected_section()?;
+                    Some(self.planner.section(Some(id))?.project_id)
+                }),
+        };
+        match project {
+            Some(project) => self.open(Purpose::AddSection(project), String::new(), 0),
+            None => self.error("Sections are in a project: pick one first."),
+        }
     }
 
     fn move_in_sidebar(&mut self, delta: isize) {
@@ -645,6 +702,11 @@ impl App {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(self.planner.today())),
             // Planning tomorrow: what's added is for then.
             (_, View::Tomorrow) => Some(Heading::Day(self.planner.today() + chrono::Days::new(1))),
+            // In a project, the section the selection is in.
+            (Pane::List | Pane::Details, View::Project(id)) => match self.current_heading() {
+                Some(section @ Heading::Section(_)) => Some(section),
+                _ => Some(Heading::Project(id)),
+            },
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
             (Pane::List | Pane::Details, _) => self.current_heading(),
@@ -669,6 +731,16 @@ impl App {
     }
 
     fn open_edit(&mut self) {
+        if self.focus != Pane::Sidebar
+            && let Some(section) = self
+                .cursor
+                .selected_section()
+                .and_then(|id| self.planner.section(Some(id)))
+        {
+            let (id, text) = (section.id, section.name.clone());
+            let end = text.chars().count();
+            return self.open(Purpose::RenameSection(id), text, end);
+        }
         if let Some(id) = self.selected_project() {
             let Some(project) = self.planner.project(Some(id)) else {
                 return;
@@ -685,14 +757,8 @@ impl App {
             };
             // A subtask's project is its task's; quick add doesn't take
             // one for it.
-            let project = match task.parent_id {
-                Some(_) => None,
-                None => self
-                    .planner
-                    .project(task.project_id)
-                    .map(|p| p.name.as_str()),
-            };
-            let text = quick_add::format(task, project, &self.planner.future_slots(id));
+            let place = self.planner.place_name(task);
+            let text = quick_add::format(task, place.as_deref(), &self.planner.future_slots(id));
             let cursor = text.chars().count();
             self.open(Purpose::Edit(id), text, cursor);
         }
@@ -874,8 +940,14 @@ impl App {
             Purpose::Rename(id) => self.planner.rename_project(id, &text),
             Purpose::AddDaily => self.planner.add_daily(&text),
             Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
+            Purpose::AddSection(project) => self.planner.add_section(project, &text),
+            Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
         };
         let added_daily = matches!(input.purpose, Purpose::AddDaily);
+        let added_section = match input.purpose {
+            Purpose::AddSection(project) => Some(project),
+            _ => None,
+        };
         let done = match result {
             Ok(done) => done,
             Err(e) => return self.error(e.to_string()),
@@ -886,6 +958,13 @@ impl App {
         // A new daily is the last.
         if added_daily {
             self.select_end(true);
+        }
+        // A new section is its project's last: its heading selected.
+        if let Some(project) = added_section
+            && let Some(section) = self.planner.sections_of(project).last()
+        {
+            let row = Row::Heading(Heading::Section(section.id));
+            self.cursor.select(row, true);
         }
         let Some(id) = task else { return };
         self.select(Row::Task(id), true);
@@ -1008,6 +1087,12 @@ impl App {
     }
 
     fn delete(&mut self) {
+        if self.focus != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_section()
+        {
+            let result = self.planner.delete_section(id);
+            return self.act(result);
+        }
         if let Some(id) = self.selected_project() {
             let result = self.planner.delete_project(id);
             return self.act(result);

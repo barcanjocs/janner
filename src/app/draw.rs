@@ -634,6 +634,24 @@ impl App {
             Pane::List | Pane::Details => self.selected_task(),
             Pane::Sidebar => None,
         };
+        if self.focus != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_section()
+        {
+            let lines = self
+                .planner
+                .section_details(id)
+                .into_iter()
+                .enumerate()
+                .map(|(i, said)| {
+                    let style = match i {
+                        0 => theme::TITLE,
+                        _ => tone_style(said.tone),
+                    };
+                    Line::from(Span::styled(said.text, style))
+                })
+                .collect::<Vec<_>>();
+            return frame.render_widget(Paragraph::new(lines), inner);
+        }
         if self.cursor.view == View::Dailies
             && self.focus != Pane::Sidebar
             && let Some(id) = self.cursor.selected_daily()
@@ -1058,6 +1076,21 @@ impl App {
                     spans.push(Span::styled("  archived", theme::DETAIL));
                 }
                 Line::from(spans)
+            }
+            // `▾ docs  3 open`, or `▸` folded.
+            Heading::Section(id) => {
+                let Some(section) = self.planner.section(Some(id)) else {
+                    return Line::default();
+                };
+                let mark = if section.folded { "▸ " } else { "▾ " };
+                Line::from(vec![
+                    Span::styled(mark, theme::DETAIL),
+                    Span::styled(section.name.as_str(), theme::HEADING),
+                    Span::styled(
+                        format!("  {} open", self.planner.section_open(id)),
+                        theme::DETAIL,
+                    ),
+                ])
             }
             Heading::Doing => Line::from(Span::styled("In progress", theme::HEADING)),
             Heading::Overdue => Line::from(Span::styled("Overdue", theme::OVERDUE)),
@@ -1762,7 +1795,10 @@ impl App {
                         Purpose::Rename(_) => {
                             "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
                         }
-                        Purpose::AddDaily | Purpose::RenameDaily(_) => "Enter saves · Esc cancels",
+                        Purpose::AddDaily
+                        | Purpose::RenameDaily(_)
+                        | Purpose::AddSection(_)
+                        | Purpose::RenameSection(_) => "Enter saves · Esc cancels",
                         Purpose::Note(_) => {
                             "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
                         }
@@ -1809,6 +1845,9 @@ impl App {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
                     }
                     (None, None, Pane::List) => match self.selected_row() {
+                        Some(Row::Heading(Heading::Section(_))) => {
+                            "Enter fold · a add in it · e rename · J K move · S new section · d delete · ? help"
+                        }
                         Some(Row::Task(_)) => {
                             "w work · o book · a add · e edit · n note · x done · d delete · ? help"
                         }

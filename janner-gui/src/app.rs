@@ -145,6 +145,9 @@ pub enum Purpose {
     /// A new daily (in the Dailies).
     AddDaily,
     RenameDaily(i64),
+    /// A new section, in a project.
+    AddSection(i64),
+    RenameSection(i64),
 }
 
 impl Purpose {
@@ -161,6 +164,8 @@ impl Purpose {
             Purpose::Rename(_) => "Edit the project".to_string(),
             Purpose::AddDaily => "Add a daily".to_string(),
             Purpose::RenameDaily(_) => "Rename the daily".to_string(),
+            Purpose::AddSection(_) => "Add a section".to_string(),
+            Purpose::RenameSection(_) => "Rename the section".to_string(),
         }
     }
 
@@ -174,6 +179,7 @@ impl Purpose {
             Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
             Purpose::Capture => "what came up; sort it later",
             Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
+            Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -206,7 +212,10 @@ impl Purpose {
                 "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
             }
             Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
-            Purpose::AddDaily | Purpose::RenameDaily(_) => "Enter saves · Esc cancels",
+            Purpose::AddDaily
+            | Purpose::RenameDaily(_)
+            | Purpose::AddSection(_)
+            | Purpose::RenameSection(_) => "Enter saves · Esc cancels",
         }
     }
 }
@@ -793,6 +802,8 @@ impl Janner {
             Purpose::Rename(id) => self.planner.rename_project(id, &text),
             Purpose::AddDaily => self.planner.add_daily(&text),
             Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
+            Purpose::AddSection(project) => self.planner.add_section(project, &text),
+            Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
         };
         match result {
             Ok(done) if purpose == Purpose::AddDaily => {
@@ -800,6 +811,17 @@ impl Janner {
                 self.done(done, window, cx);
                 // The new one is the last.
                 self.cursor.select_end(true);
+            }
+            // A new section is its project's last: its heading selected.
+            Ok(done) if matches!(purpose, Purpose::AddSection(_)) => {
+                self.close_line(window, cx);
+                self.done(done, window, cx);
+                if let Purpose::AddSection(project) = purpose
+                    && let Some(section) = self.planner.sections_of(project).last()
+                {
+                    let row = Row::Heading(Heading::Section(section.id));
+                    self.cursor.select(row, true);
+                }
             }
             Ok(done) => {
                 self.close_line(window, cx);
@@ -883,6 +905,13 @@ impl Janner {
         let heading = match (self.pane, self.cursor.view) {
             (Pane::Sidebar, View::Today) => Some(Heading::Day(today)),
             (_, View::Tomorrow) => Some(Heading::Day(today + chrono::Days::new(1))),
+            // In a project, the section the selection is in.
+            (Pane::List | Pane::Details, View::Project(id)) => {
+                match self.cursor.current_heading() {
+                    Some(section @ Heading::Section(_)) => Some(section),
+                    _ => Some(Heading::Project(id)),
+                }
+            }
             (_, View::Project(id)) => Some(Heading::Project(id)),
             (Pane::Sidebar, _) => None,
             (_, View::Week | View::Month) => {
@@ -925,6 +954,11 @@ impl Janner {
     }
 
     pub fn open_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_section()
+        {
+            return self.open_rename_section(id, window, cx);
+        }
         if let Some(id) = self.selected_project() {
             let Some(project) = self.planner.project(Some(id)) else {
                 return;
@@ -940,14 +974,8 @@ impl Janner {
             return;
         };
         let id = task.id;
-        let project = match task.parent_id {
-            Some(_) => None,
-            None => self
-                .planner
-                .project(task.project_id)
-                .map(|p| p.name.as_str()),
-        };
-        let text = quick_add::format(task, project, &self.planner.future_slots(id));
+        let place = self.planner.place_name(task);
+        let text = quick_add::format(task, place.as_deref(), &self.planner.future_slots(id));
         let cursor = text.chars().count();
         self.open(Purpose::Edit(id), text, cursor, window, cx);
     }
@@ -1536,6 +1564,14 @@ impl Janner {
             Key::Char(']') if week => self.cursor.move_week(&self.planner, 1),
             Key::Char('[') if month => self.cursor.move_month(&self.planner, -1),
             Key::Char(']') if month => self.cursor.move_month(&self.planner, 1),
+            Key::Enter if !sidebar && self.cursor.selected_section().is_some() => {
+                if let Some(id) = self.cursor.selected_section() {
+                    self.toggle_folded(id, window, cx);
+                }
+            }
+            Key::Char('J') if !sidebar => self.move_selected(false, window, cx),
+            Key::Char('K') if !sidebar => self.move_selected(true, window, cx),
+            Key::Char('S') => self.open_add_section(window, cx),
             Key::Char('a') => self.open_add(window, cx),
             Key::Char('e') => self.open_edit(window, cx),
             Key::Char('d') => self.delete(window, cx),
@@ -1762,6 +1798,12 @@ impl Janner {
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_section()
+        {
+            let result = self.planner.delete_section(id);
+            return self.act(result, window, cx);
+        }
         if let Some(id) = self.selected_project() {
             let result = self.planner.delete_project(id);
             return self.act(result, window, cx);

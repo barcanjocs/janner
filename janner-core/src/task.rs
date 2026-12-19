@@ -63,6 +63,13 @@ pub struct Task {
     pub id: i64,
     pub title: String,
     pub project_id: Option<i64>,
+    /// The part of its project it's in, if any (a top-level task's; a
+    /// subtask is where its task is).
+    pub section_id: Option<i64>,
+    /// Where it goes among its siblings (its section's tasks, its task's
+    /// subtasks): the lowest first. Set by hand (`J` `K`); a new task
+    /// goes last.
+    pub position: i64,
     /// Set on subtasks, which have no subtasks of their own.
     pub parent_id: Option<i64>,
     pub status: Status,
@@ -138,12 +145,28 @@ pub struct Note {
     pub text: String,
 }
 
+/// A part of a project, a heading over its tasks (`p:janner/docs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub id: i64,
+    pub project_id: i64,
+    pub name: String,
+    /// Where it goes in its project: the lowest first.
+    pub position: i64,
+    /// Shown as its heading alone, its tasks hidden.
+    pub folded: bool,
+    pub created_at: DateTime<Utc>,
+}
+
 /// What quick add sets on a task: the fields a line of text can carry.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Draft {
     pub title: String,
     /// A project's name, created if there's none by that name.
     pub project: Option<String>,
+    /// A section of that project, made if it has none by that name
+    /// (`p:janner/docs`).
+    pub section: Option<String>,
     pub due: Option<NaiveDate>,
     pub due_time: Option<NaiveTime>,
     /// Its bookings from today on (`on:`): they replace the ones it had

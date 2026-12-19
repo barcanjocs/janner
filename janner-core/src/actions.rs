@@ -10,6 +10,7 @@ use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use crate::booking::{self, clock};
 use crate::days::fmt_day;
 use crate::db::{Change, DbError};
+use crate::describe::plural;
 use crate::details::Field;
 use crate::planner::Planner;
 use crate::quick_add;
@@ -433,6 +434,147 @@ impl Planner {
         Ok(Done::new(change, summary, Some(id)))
     }
 
+    /// A new section, last in project `project`.
+    pub fn add_section(&mut self, project: i64, name: &str) -> Result<Done, DbError> {
+        let Some(owner) = self.project(Some(project)).cloned() else {
+            return invalid(format!("There's no project #{project}."));
+        };
+        let (_, change) = self.db.add_section(project, name)?;
+        Ok(Done::new(
+            change,
+            format!("Added the section {} to {}.", name.trim(), owner.name),
+            None,
+        ))
+    }
+
+    pub fn rename_section(&mut self, id: i64, name: &str) -> Result<Done, DbError> {
+        let change = self.db.rename_section(id, name)?;
+        Ok(Done::new(
+            change,
+            format!("Renamed to {}.", name.trim()),
+            None,
+        ))
+    }
+
+    /// Deletes section `id`; its tasks stay in its project.
+    pub fn delete_section(&mut self, id: i64) -> Result<Done, DbError> {
+        let Some(section) = self.section(Some(id)).cloned() else {
+            return invalid(format!("There's no section #{id}."));
+        };
+        let held = self
+            .tasks()
+            .iter()
+            .filter(|t| t.section_id == Some(id))
+            .count();
+        let project = self
+            .project(Some(section.project_id))
+            .map_or(String::new(), |p| p.name.clone());
+        let change = self.db.delete_section(id)?;
+        let summary = match held {
+            0 => format!("Deleted the section {}.", section.name),
+            n => format!(
+                "Deleted the section {}; its {} stay in {project}.",
+                section.name,
+                plural(n, "task")
+            ),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    pub fn move_section(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let name = self
+            .section(Some(id))
+            .map_or(String::new(), |s| s.name.clone());
+        let change = self.db.move_section(id, up)?;
+        let way = if up { "up" } else { "down" };
+        Ok(Done::new(change, format!("Moved {name} {way}."), None))
+    }
+
+    /// Folds section `id` (its heading alone shows), or unfolds it.
+    pub fn toggle_folded(&mut self, id: i64) -> Result<Done, DbError> {
+        let Some(section) = self.section(Some(id)).cloned() else {
+            return invalid(format!("There's no section #{id}."));
+        };
+        let change = self.db.set_folded(id, !section.folded)?;
+        let summary = match section.folded {
+            true => format!("Unfolded {}.", section.name),
+            false => format!("Folded {}.", section.name),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    /// Task `id` one up among its siblings, or down: past the first or
+    /// last of its section, into the one before or after (none, the
+    /// project's own, comes first). A subtask stays under its task.
+    pub fn move_task(&mut self, id: i64, up: bool) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        let order = |tasks: Vec<&Task>| {
+            let mut tasks = tasks;
+            tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
+            tasks.into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        let siblings = |section: Option<i64>| {
+            order(
+                self.tasks()
+                    .iter()
+                    .filter(|t| match task.parent_id {
+                        Some(parent) => t.parent_id == Some(parent),
+                        None => {
+                            t.parent_id.is_none()
+                                && t.project_id == task.project_id
+                                && t.section_id == section
+                        }
+                    })
+                    .collect(),
+            )
+        };
+        let mut ids = siblings(task.section_id);
+        let at = ids.iter().position(|&i| i == id).unwrap_or(0);
+        let next = match up {
+            true => at.checked_sub(1),
+            false => Some(at + 1).filter(|&i| i < ids.len()),
+        };
+        if let Some(next) = next {
+            ids.swap(at, next);
+            let change = self.db.reorder_tasks(&ids, task.section_id)?;
+            let way = if up { "up" } else { "down" };
+            return Ok(Done::new(
+                change,
+                format!("Moved {} {way}.", task.title),
+                Some(id),
+            ));
+        }
+        // Past the end of its section: into the next one along.
+        let Some(project) = task.project_id.filter(|_| task.parent_id.is_none()) else {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        };
+        let groups = std::iter::once(None)
+            .chain(self.sections_of(project).map(|s| Some(s.id)))
+            .collect::<Vec<_>>();
+        let here = groups
+            .iter()
+            .position(|&g| g == task.section_id)
+            .unwrap_or(0);
+        let there = match up {
+            true => here.checked_sub(1),
+            false => Some(here + 1).filter(|&i| i < groups.len()),
+        };
+        let Some(target) = there.map(|i| groups[i]) else {
+            return Ok(Done::new(Change::default(), String::new(), Some(id)));
+        };
+        let mut ids = siblings(target);
+        match up {
+            true => ids.push(id),
+            false => ids.insert(0, id),
+        }
+        let change = self.db.reorder_tasks(&ids, target)?;
+        let summary = match self.section(target) {
+            Some(section) => format!("Moved {} to {}.", task.title, section.name),
+            None => format!("Moved {} out of its section.", task.title),
+        };
+        Ok(Done::new(change, summary, Some(id)))
+    }
+
     /// Deletes task `id` and its subtasks.
     pub fn delete_task(&mut self, id: i64) -> Result<Done, DbError> {
         let task = self.task_or_err(id)?;
@@ -650,6 +792,117 @@ mod tests {
         let removed = tmp.act(|p| p.remove_daily(id));
         assert_eq!(removed.summary, "Removed Gym from the dailies.");
         assert_eq!(tmp.planner.dailies().count(), 0);
+    }
+
+    /// Project `name`'s list as its rows' names: tasks as they are,
+    /// sections as `## name`.
+    fn listed(planner: &Planner, project: &str) -> Vec<String> {
+        use crate::views::{Heading, Row, View, Views};
+        let id = planner
+            .projects()
+            .iter()
+            .find(|p| p.name == project)
+            .unwrap()
+            .id;
+        Views::new(planner, false)
+            .build_rows(View::Project(Some(id)))
+            .into_iter()
+            .map(|row| match row {
+                Row::Task(id) => planner.task(id).unwrap().title.clone(),
+                Row::Heading(Heading::Section(id)) => {
+                    format!("## {}", planner.section(Some(id)).unwrap().name)
+                }
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sections_split_a_project_and_tasks_keep_the_order_given() {
+        let mut tmp = Tmp::new();
+        let add = |tmp: &mut Tmp, line: &str| tmp.act(|p| p.add(line, None)).task.unwrap();
+        let a = add(&mut tmp, "a p:janner");
+        let b = add(&mut tmp, "b p:janner");
+        let intro = add(&mut tmp, "intro p:janner/docs");
+        add(&mut tmp, "faq p:janner/Docs");
+        let cut = add(&mut tmp, "cut it p:janner/release");
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["a", "b", "## docs", "intro", "faq", "## release", "cut it"]
+        );
+        assert_eq!(
+            tmp.planner
+                .place_name(tmp.planner.task(intro).unwrap())
+                .as_deref(),
+            Some("janner/docs")
+        );
+
+        // Within a section, then past its ends into the next.
+        tmp.act(|p| p.move_task(b, true));
+        assert_eq!(listed(&tmp.planner, "janner")[..2], ["b", "a"]);
+        tmp.act(|p| p.move_task(a, false));
+        assert_eq!(
+            listed(&tmp.planner, "janner")[..4],
+            ["b", "## docs", "a", "intro"]
+        );
+        let moved = tmp.act(|p| p.move_task(cut, true));
+        assert_eq!(moved.summary, "Moved cut it to docs.");
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["b", "## docs", "a", "intro", "faq", "cut it", "## release"]
+        );
+        // Undone: back where it was.
+        tmp.planner.undo().unwrap();
+        assert_eq!(listed(&tmp.planner, "janner").last().unwrap(), "cut it");
+
+        // Folded: its heading alone.
+        let docs = tmp.planner.task(intro).unwrap().section_id.unwrap();
+        tmp.act(|p| p.toggle_folded(docs));
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["b", "## docs", "## release", "cut it"]
+        );
+        tmp.act(|p| p.toggle_folded(docs));
+
+        // Sections move; deleting one keeps its tasks, first in the project.
+        tmp.act(|p| p.move_section(docs, false));
+        assert_eq!(listed(&tmp.planner, "janner")[1], "## release");
+        let deleted = tmp.act(|p| p.delete_section(docs));
+        assert_eq!(
+            deleted.summary,
+            "Deleted the section docs; its 3 tasks stay in janner."
+        );
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["b", "a", "intro", "faq", "## release", "cut it"]
+        );
+        tmp.planner.undo().unwrap();
+        assert_eq!(listed(&tmp.planner, "janner")[3], "## docs");
+
+        // Editing the line moves a task between sections, last there.
+        tmp.act(|p| p.edit(intro, "intro p:janner/release"));
+        assert_eq!(
+            listed(&tmp.planner, "janner"),
+            ["b", "## release", "cut it", "intro", "## docs", "a", "faq"]
+        );
+        // A subtask goes with its task, and can't name a section.
+        assert!(tmp.planner.add("step p:janner/docs", Some(cut)).is_err());
+        let step = tmp.act(|p| p.add("step", Some(cut))).task.unwrap();
+        assert_eq!(tmp.planner.task(step).unwrap().section_id, None);
+        // Only a project has sections.
+        assert!(tmp.planner.add("x p:/docs", None).is_err());
+    }
+
+    #[test]
+    fn deleting_a_project_takes_its_sections_and_undo_brings_them_back() {
+        let mut tmp = Tmp::new();
+        let id = tmp.act(|p| p.add("intro p:book/one", None)).task.unwrap();
+        let project = tmp.planner.task(id).unwrap().project_id.unwrap();
+        tmp.act(|p| p.delete_project(project));
+        let task = tmp.planner.task(id).unwrap();
+        assert_eq!((task.project_id, task.section_id), (None, None));
+        tmp.planner.undo().unwrap();
+        assert_eq!(listed(&tmp.planner, "book"), ["## one", "intro"]);
     }
 
     #[test]

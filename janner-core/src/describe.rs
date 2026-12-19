@@ -133,10 +133,20 @@ impl Planner {
     pub fn add_line_for(&self, heading: Option<Heading>) -> String {
         match heading {
             Some(Heading::Project(id)) => match self.project(id) {
-                Some(project) if project.name.contains(' ') => format!(" p:\"{}\"", project.name),
-                Some(project) => format!(" p:{}", project.name),
+                Some(project) => format!(" {}", p_word(&project.name)),
                 None => String::new(),
             },
+            Some(Heading::Section(id)) => {
+                match self
+                    .section(Some(id))
+                    .and_then(|s| Some((s, self.project(Some(s.project_id))?)))
+                {
+                    Some((section, project)) => {
+                        format!(" {}", p_word(&format!("{}/{}", project.name, section.name)))
+                    }
+                    None => String::new(),
+                }
+            }
             Some(Heading::Day(day)) => match (day - self.today()).num_days() {
                 0 => " on:today".to_string(),
                 1 => " on:tomorrow".to_string(),
@@ -449,6 +459,62 @@ impl<'a> Views<'a> {
                 ),
                 Tone::Detail,
             ));
+        }
+        said
+    }
+}
+
+/// `p:janner`, or `p:"side project"` when it has a space.
+fn p_word(place: &str) -> String {
+    match place.contains(' ') {
+        true => format!("p:\"{place}\""),
+        false => format!("p:{place}"),
+    }
+}
+
+impl Planner {
+    /// Section `id` in the details: its name, its project, how many tasks
+    /// it holds and the time estimated for them.
+    pub fn section_details(&self, id: i64) -> Vec<Said> {
+        let Some(section) = self.section(Some(id)) else {
+            return Vec::new();
+        };
+        let project = self
+            .project(Some(section.project_id))
+            .map_or(String::new(), |p| p.name.clone());
+        let open = self
+            .tasks()
+            .iter()
+            .filter(|t| t.section_id == Some(id) && t.parent_id.is_none())
+            .filter(|t| !t.status.is_closed())
+            .collect::<Vec<_>>();
+        let mut said = vec![
+            Said::new(section.name.clone(), Tone::Plain),
+            Said::new(format!("a section of {project}"), Tone::Detail),
+            Said::new(
+                match open.len() {
+                    0 => "nothing open".to_string(),
+                    n => format!("{} open", plural(n, "task")),
+                },
+                Tone::Detail,
+            ),
+        ];
+        let estimated = open
+            .iter()
+            .filter_map(|t| t.estimate_minutes)
+            .collect::<Vec<_>>();
+        if !estimated.is_empty() {
+            said.push(Said::new(
+                format!(
+                    "{} estimated, for {} of them",
+                    quick_add::format_estimate(estimated.iter().sum()),
+                    estimated.len()
+                ),
+                Tone::Detail,
+            ));
+        }
+        if section.folded {
+            said.push(Said::new("folded: Enter shows its tasks", Tone::Detail));
         }
         said
     }

@@ -187,6 +187,14 @@ impl Cursor {
         self.daily_offset = (self.daily_offset + delta).min(0);
     }
 
+    /// The section whose heading is selected.
+    pub fn selected_section(&self) -> Option<i64> {
+        match self.selected_row()? {
+            Row::Heading(Heading::Section(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     /// The daily selected, in the Dailies.
     pub fn selected_daily(&self) -> Option<i64> {
         match self.selected_row()? {
@@ -268,9 +276,12 @@ impl Cursor {
             self.selected = self.selected.saturating_add_signed(delta).min(last);
             return;
         }
-        // What can be selected: a task, or a daily.
+        // What can be selected: a task, a daily, a section's heading.
         let is_task = |cursor: &Self, i: usize| {
-            matches!(cursor.rows.get(i), Some(Row::Task(_) | Row::Daily(_)))
+            matches!(
+                cursor.rows.get(i),
+                Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_)))
+            )
         };
         let mut at = self.selected.min(last);
         for _ in 0..delta.unsigned_abs() {
@@ -304,7 +315,10 @@ impl Cursor {
         // move_by(0) goes down first: from the end, go up instead.
         if last
             && !self.view.is_grid()
-            && !matches!(self.selected_row(), Some(Row::Task(_) | Row::Daily(_)))
+            && !matches!(
+                self.selected_row(),
+                Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_)))
+            )
         {
             self.move_by(back);
         }

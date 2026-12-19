@@ -564,6 +564,10 @@ impl Janner {
                 let mut elements = Vec::new();
                 for (index, row) in rows.iter().enumerate() {
                     elements.push(match row {
+                        Row::Heading(Heading::Section(id)) => {
+                            under = Some(Heading::Section(*id));
+                            self.section_row(index, *id, cx)
+                        }
                         Row::Heading(heading) => {
                             under = Some(*heading);
                             self.heading_row(*heading, cx)
@@ -675,6 +679,11 @@ impl Janner {
             .p_4();
         if self.pane != Pane::Sidebar && self.cursor.shows_day() {
             return panel.child(content.child(self.render_day(cx)));
+        }
+        if self.pane != Pane::Sidebar
+            && let Some(id) = self.cursor.selected_section()
+        {
+            return panel.child(content.child(self.section_details(id, cx)));
         }
         if self.cursor.view == View::Dailies
             && self.pane != Pane::Sidebar
@@ -1182,6 +1191,9 @@ impl Janner {
                         "a add · e rename · z archive · d delete · u undo · / commands · ? help"
                     }
                     Pane::List => match self.cursor.selected_row() {
+                        Some(Row::Heading(Heading::Section(_))) => {
+                            "Enter fold · a add in it · e rename · J K move · S new section · d delete · ? help"
+                        }
                         Some(Row::Task(_)) => {
                             "w work · o book · a add · e edit · n note · x done · d delete · ? help"
                         }

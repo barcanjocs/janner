@@ -80,6 +80,14 @@ impl TestApp {
         self.keys("a").ctrl_u().keys(line).key(KeyCode::Enter)
     }
 
+    /// `a`, keeping what it fills in, then `text`.
+    fn add_here(&mut self, text: &str) -> &mut Self {
+        self.keys("a")
+            .key(KeyCode::Home)
+            .keys(text)
+            .key(KeyCode::Enter)
+    }
+
     fn ctrl_u(&mut self) -> &mut Self {
         self.app
             .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
@@ -705,7 +713,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("37 commands"),
+        t.screen_at(80, 24).contains("40 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2465,4 +2473,72 @@ fn dailies_are_added_and_rated_one_to_five_a_day() {
     // From the sidebar, 1–5 still pick views.
     t.key(KeyCode::Backspace).keys("1");
     assert_eq!(t.app.cursor.view, View::Overview);
+}
+
+#[test]
+fn sections_split_a_project_and_j_k_put_tasks_in_order() {
+    let mut t = TestApp::new();
+    t.add("a p:janner")
+        .add("b p:janner")
+        .add("intro p:janner/docs");
+    let janner = t.app.planner.projects()[0].id;
+    t.app.show_view(View::Project(Some(janner)));
+    assert_eq!(
+        t.rows(),
+        ["  [ ] a", "  [ ] b", "▾ docs  1 open", "  [ ] intro"]
+    );
+
+    // S adds a section, its heading selected; a under it adds there.
+    t.keys("S").keys("release").key(KeyCode::Enter);
+    assert_eq!(t.rows().last().unwrap(), "▾ release  0 open");
+    assert_eq!(t.app.cursor.selected, 4);
+    t.add_here("cut it");
+    assert_eq!(t.rows().last().unwrap(), "  [ ] cut it");
+
+    // K past the top of release goes into docs, last.
+    t.select("cut it").keys("K");
+    assert_eq!(
+        t.rows(),
+        [
+            "  [ ] a",
+            "  [ ] b",
+            "▾ docs  2 open",
+            "  [ ] intro",
+            "  [ ] cut it",
+            "▾ release  0 open"
+        ]
+    );
+    // K again swaps it with intro; the selection follows it.
+    t.keys("K");
+    assert_eq!(t.rows()[3], "  [ ] cut it");
+    assert!(line_text(&t.app.list_line(t.app.cursor.selected)).contains("cut it"));
+
+    // Enter folds a section; e renames it; J moves it down.
+    t.select("docs").key(KeyCode::Enter);
+    assert_eq!(t.rows()[2..], ["▸ docs  2 open", "▾ release  0 open"]);
+    assert!(
+        t.screen_at(120, 20)
+            .contains("folded: Enter shows its tasks")
+    );
+    t.key(KeyCode::Char('e'))
+        .ctrl_u()
+        .keys("guide")
+        .key(KeyCode::Enter);
+    t.keys("J");
+    assert_eq!(t.rows()[2..], ["▾ release  0 open", "▸ guide  2 open"]);
+
+    // d deletes it; its tasks stay, after the project's own.
+    t.select("guide").keys("d");
+    assert_eq!(
+        t.rows(),
+        [
+            "  [ ] a",
+            "  [ ] b",
+            "  [ ] cut it",
+            "  [ ] intro",
+            "▾ release  0 open"
+        ]
+    );
+    t.keys("u");
+    assert!(t.rows().contains(&"▸ guide  2 open".to_string()));
 }

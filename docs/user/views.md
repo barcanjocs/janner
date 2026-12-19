@@ -260,8 +260,10 @@ saving it empty deletes it. `u` undoes either.
 
 ## Order and closed tasks
 
-Within a group: tasks being done, then to do, then closed; the soonest
-first. Done and dropped tasks, and archived projects, are hidden; `.`
+In a project's list, and in Projects, tasks are in the order you put
+them in (`J` `K`; see [Putting tasks in order](tasks.md#putting-tasks-in-order)),
+under their sections' headings. In the other views, within a group:
+tasks being done, then to do, then closed; the soonest first. Done and dropped tasks, and archived projects, are hidden; `.`
 shows them in every view.
 
 ## The palette and help

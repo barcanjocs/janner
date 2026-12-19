@@ -90,7 +90,7 @@ impl Planner {
     pub fn field_text(&self, task: &Task, field: Field) -> String {
         match field {
             Field::Title => Some(task.title.clone()),
-            Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
+            Field::Project => self.place_name(task),
             Field::Booked => Some(quick_add::format_slots(&self.future_slots(task.id))),
             Field::Due => task.due.map(|d| match task.due_time {
                 Some(time) => format!("{d} {}", time.format("%H:%M")),
@@ -116,6 +116,10 @@ impl Planner {
                 Some(_) => None,
                 None => self.project(task.project_id).map(|p| p.name.clone()),
             },
+            section: match task.parent_id {
+                Some(_) => None,
+                None => self.section(task.section_id).map(|s| s.name.clone()),
+            },
             due: task.due,
             due_time: task.due_time,
             bookings: self.future_slots(id),
@@ -128,7 +132,12 @@ impl Planner {
         let invalid = DbError::Invalid;
         match field {
             Field::Title => draft.title = text.to_string(),
-            Field::Project => draft.project = value.map(str::to_string),
+            Field::Project => {
+                (draft.project, draft.section) = match value {
+                    Some(value) => quick_add::split_place(value),
+                    None => (None, None),
+                }
+            }
             Field::Booked => {
                 let slots = quick_add::parse_slots(text, today).map_err(invalid)?;
                 return self.db.set_bookings(id, &slots, today);

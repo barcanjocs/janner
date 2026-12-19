@@ -15,6 +15,7 @@ mod dailies;
 mod menubar;
 mod overlays;
 mod render;
+mod sections;
 mod status;
 mod style;
 mod themes;

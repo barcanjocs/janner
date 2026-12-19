@@ -28,7 +28,7 @@ write release notes p:jiary due:fri on:mon est:1h every:week @writing
 
 | Prefix | Sets | Examples |
 |--------|------|----------|
-| `p:` | the project, made if there's none by that name | `p:jiary`, `p:"side project"` |
+| `p:` | the project, made if there's none by that name; after a `/`, its section, made the same way | `p:jiary`, `p:"side project"`, `p:janner/docs` |
 | `on:` | a booking: a day, maybe a time, maybe a length | `on:mon`, `on:mon 14:00`, `on:mon 14:00 45m`, `on:14:00` (today) |
 | `due:` | the due date, maybe with a time | `due:fri`, `due:fri 17:00`, `due:2026-12-01` |
 | `est:` | the estimate | `est:30m`, `est:1h`, `est:1h30` |
@@ -159,6 +159,36 @@ how many open tasks it has.
 - **Delete** one with `d` on its heading. Its tasks are kept, without a
   project. A project with time tracked on its tasks can't be deleted,
   only archived, so the time keeps its project.
+
+## Sections
+
+A big project splits into sections: named parts, like `v0.1.4`, `Docs`
+or `Backlog`, each a heading over its tasks in the project's list (and
+in Projects). Tasks in no section come first.
+
+- **Add a task to one** with `p:janner/docs`; the section is made if the
+  project has none by that name. `a` with a task or heading in a section
+  selected starts the line with it.
+- **Add an empty one** with `S`, in a project's list or on one of its
+  tasks.
+- `j` `k` stop on a section's heading as on a task. There, `Enter`
+  **folds** it (its heading alone shows, `▸`) and unfolds it, `e`
+  **renames** it, `J` `K` **move** it down and up, and `d` **deletes** it:
+  its tasks stay in the project, in no section. `u` undoes any of them.
+- Moving a task between sections: change the `/section` in its line
+  (`e`, or its project field in the details), or `J` `K` past the end of
+  its section.
+
+## Putting tasks in order
+
+In a project's list, tasks stay in the order you put them in. `J` and `K`
+move the selected task down and up: a subtask among its task's, a task
+within its section, and past the last or first of a section into the
+next or previous one. A new task goes last. Done and dropped tasks sink
+to the end.
+
+The day views (Today, Tomorrow, Week, Month) and the Overview keep their
+own order, by time and urgency.
 
 Only the due date makes a task overdue; a booking that passes doesn't
 (see *Bookings*).

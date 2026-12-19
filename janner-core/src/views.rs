@@ -162,6 +162,8 @@ pub enum Row {
 pub enum Heading {
     /// A project, or (`None`) the tasks without one.
     Project(Option<i64>),
+    /// A part of a project, over its tasks (a project's list, Projects).
+    Section(i64),
     /// Tasks being done that have no day (Today).
     Doing,
     /// Open tasks whose due date has passed (Today).
@@ -202,6 +204,9 @@ impl Planner {
             Heading::Missed => "Missed".to_string(),
             Heading::NeedsBooking => "Needs booking".to_string(),
             Heading::LeftFromToday => "Left from today".to_string(),
+            Heading::Section(id) => self
+                .section(Some(id))
+                .map_or(String::new(), |s| s.name.clone()),
             Heading::Day(day) => crate::days::day_heading(day, self.today()),
         }
     }
@@ -292,15 +297,49 @@ impl<'a> Views<'a> {
     }
 
     /// `task`, then its shown subtasks.
+    /// A task's row and its subtasks', in their order.
     fn push_task(&self, rows: &mut Vec<Row>, task: &Task) {
         rows.push(Row::Task(task.id));
-        rows.extend(
-            self.planner
-                .tasks()
-                .iter()
-                .filter(|t| t.parent_id == Some(task.id) && self.shown(t))
-                .map(|t| Row::Task(t.id)),
-        );
+        let mut subtasks = self
+            .planner
+            .tasks()
+            .iter()
+            .filter(|t| t.parent_id == Some(task.id) && self.shown(t))
+            .collect::<Vec<_>>();
+        subtasks.sort_by_key(|t| (t.position, t.id));
+        rows.extend(subtasks.into_iter().map(|t| Row::Task(t.id)));
+    }
+
+    /// A project's tasks (`None`: the Inbox's), in the order they were
+    /// put in by hand, closed ones last: those in no section first, then
+    /// each section's under its heading (its heading alone, folded).
+    fn push_project(&self, rows: &mut Vec<Row>, project: Option<i64>, top: &[&'a Task]) {
+        let mut tasks = top
+            .iter()
+            .copied()
+            .filter(|t| t.project_id == project)
+            .collect::<Vec<_>>();
+        tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
+        let in_section =
+            |section: Option<i64>| tasks.iter().filter(move |t| t.section_id == section);
+        let sections = project.map(|p| self.planner.sections_of(p).collect::<Vec<_>>());
+        // A task whose section is gone shows with those in none.
+        let known = |t: &&&Task| {
+            sections
+                .as_ref()
+                .is_some_and(|all| all.iter().any(|s| Some(s.id) == t.section_id))
+        };
+        for task in tasks.iter().filter(|t| !known(t)) {
+            self.push_task(rows, task);
+        }
+        for section in sections.iter().flatten() {
+            rows.push(Row::Heading(Heading::Section(section.id)));
+            if !section.folded {
+                for task in in_section(Some(section.id)) {
+                    self.push_task(rows, task);
+                }
+            }
+        }
     }
 
     /// A heading and its tasks.
@@ -494,24 +533,17 @@ impl<'a> Views<'a> {
                         .map(|p| Some(p.id)),
                 );
                 for group in groups {
-                    let tasks = top
-                        .iter()
-                        .copied()
-                        .filter(|t| t.project_id == group)
-                        .collect::<Vec<_>>();
                     // The tasks without a project only head the list when
                     // there are some.
-                    if group.is_some() || !tasks.is_empty() {
-                        self.push_group(&mut rows, Heading::Project(group), tasks);
+                    if group.is_none() && !top.iter().any(|t| t.project_id.is_none()) {
+                        continue;
                     }
+                    rows.push(Row::Heading(Heading::Project(group)));
+                    self.push_project(&mut rows, group, &top);
                 }
             }
             // The list's title names the project: no heading.
-            View::Project(group) => {
-                for task in top.iter().filter(|t| t.project_id == group) {
-                    self.push_task(&mut rows, task);
-                }
-            }
+            View::Project(group) => self.push_project(&mut rows, group, &top),
         }
         rows
     }
@@ -560,6 +592,8 @@ mod tests {
             id: 1,
             title: "t".to_string(),
             project_id: None,
+            section_id: None,
+            position: 1,
             parent_id: None,
             status,
             due: due.map(date),

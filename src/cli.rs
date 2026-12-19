@@ -17,7 +17,7 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 
 use janner_core::db::Db;
 use janner_core::quick_add;
-use janner_core::task::{Booking, Note, Project, Status, Task};
+use janner_core::task::{Booking, Note, Project, Section, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
 pub const COMMANDS: [&str; 9] = [
@@ -121,6 +121,7 @@ DOING WHAT THE USER ASKS
 /// What a run read from the db, for a command to look things up in.
 struct Data {
     projects: Vec<Project>,
+    sections: Vec<Section>,
     tasks: Vec<Task>,
     bookings: Vec<Booking>,
     notes: Vec<Note>,
@@ -131,6 +132,7 @@ impl Data {
         let load = || {
             Ok::<_, janner_core::db::DbError>(Data {
                 projects: db.projects()?,
+                sections: db.sections()?,
                 tasks: db.tasks()?,
                 bookings: db.bookings()?,
                 notes: db.notes()?,
@@ -155,9 +157,15 @@ impl Data {
     /// `task` as one line: id, status, and the line quick add would take.
     /// A subtask's project is its task's, so it isn't repeated.
     fn line(&self, task: &Task, today: NaiveDate) -> String {
+        // `janner/docs` when it's in a section.
         let project = match task.parent_id {
             Some(_) => None,
-            None => self.project(task.project_id),
+            None => self.project(task.project_id).map(|name| {
+                match self.sections.iter().find(|s| Some(s.id) == task.section_id) {
+                    Some(section) => format!("{name}/{}", section.name),
+                    None => name.to_string(),
+                }
+            }),
         };
         let slots = self
             .bookings
@@ -171,7 +179,7 @@ impl Data {
             Status::Done => "[x]",
             Status::Dropped => "[-]",
         };
-        let text = quick_add::format(task, project, &slots);
+        let text = quick_add::format(task, project.as_deref(), &slots);
         format!("{}  {mark} {text}", task.id)
     }
 }

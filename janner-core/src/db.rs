@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{BOOKING_DEFAULT, Booking, Draft, Note, Project, Slot, Status, Task};
+use crate::task::{BOOKING_DEFAULT, Booking, Draft, Note, Project, Section, Slot, Status, Task};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -115,10 +115,28 @@ const MIGRATIONS: &[&str] = &[
         rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
         PRIMARY KEY (daily_id, day)
     );",
+    // 3: sections, the parts of a project; and where each task goes among
+    // its siblings, set by hand. Existing tasks keep the order they were
+    // made in.
+    "CREATE TABLE sections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        folded INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX sections_project ON sections(project_id);
+    ALTER TABLE tasks ADD COLUMN section_id INTEGER
+        REFERENCES sections(id) ON DELETE SET NULL;
+    ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+    UPDATE tasks SET position = id;
+    CREATE INDEX tasks_section ON tasks(section_id);",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
-                            estimate_minutes, repeat, created_at, done_at, series_id, activity";
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity, \
+                            section_id, position";
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
 const PROJECT_COLUMNS: &str = "id, name, notes, created_at, archived_at, activity";
@@ -182,6 +200,8 @@ pub struct Change {
     created_sessions: Vec<i64>,
     created_notes: Vec<i64>,
     created_bookings: Vec<i64>,
+    sections_before: Vec<Section>,
+    created_sections: Vec<i64>,
     dailies_before: Vec<Daily>,
     ratings_before: Vec<Rating>,
     created_dailies: Vec<i64>,
@@ -272,6 +292,18 @@ impl Change {
                 .filter(|r| !ratings.contains(&(r.daily_id, r.day))),
         );
         self.created_dailies.extend(later.created_dailies);
+        let sections = self
+            .sections_before
+            .iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>();
+        self.sections_before.extend(
+            later
+                .sections_before
+                .into_iter()
+                .filter(|s| !sections.contains(&s.id)),
+        );
+        self.created_sections.extend(later.created_sections);
     }
 }
 
@@ -332,6 +364,8 @@ impl Db {
             id: 0,
             title: String::new(),
             project_id: None,
+            section_id: None,
+            position: next_position(&tx)?,
             parent_id: parent.as_ref().map(|p| p.id),
             status: Status::Todo,
             due: None,
@@ -738,6 +772,8 @@ impl Db {
             ));
         }
         change.projects_before.push(deleted);
+        // Its sections go with it (and its tasks out of them).
+        change.sections_before = sections::of_project(&tx, id)?;
         let mut stmt = tx.prepare(&format!(
             "SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ?1 ORDER BY id"
         ))?;
@@ -958,6 +994,8 @@ impl Db {
         for project in &change.projects_before {
             upsert_project(&tx, project)?;
         }
+        // Before the tasks, which point at them.
+        sections::restore(&tx, change)?;
         // Parents before their subtasks, which point at them; not the ones
         // the change made (a task made then started).
         let mut tasks = change
@@ -994,6 +1032,8 @@ impl Db {
             upsert_booking(&tx, booking)?;
         }
         dailies::undo(&tx, change)?;
+        // After the tasks that pointed at them are put back.
+        sections::remove_created(&tx, change)?;
         for id in &change.created_projects {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         }
@@ -1049,6 +1089,21 @@ fn apply_draft(
             .map(|name| project_for(conn, name, change))
             .transpose()?,
     };
+    let placed = (task.project_id, task.section_id);
+    task.section_id = match (parent, task.project_id, draft.section.as_deref()) {
+        (Some(_), _, Some(_)) => return invalid("A subtask is always in its task's section."),
+        (Some(_), _, None) | (None, _, None) => None,
+        (None, None, Some(_)) => {
+            return invalid("Only a project has sections: p:project/section.");
+        }
+        (None, Some(project), Some(name)) => {
+            Some(sections::section_for(conn, project, name, change)?)
+        }
+    };
+    // Somewhere new: last there.
+    if task.id != 0 && (task.project_id, task.section_id) != placed {
+        task.position = next_position(conn)?;
+    }
     task.title = title.to_string();
     if draft.due_time.is_some() && draft.due.is_none() {
         return invalid("A due time needs a day: due:fri 17:00.");
@@ -1175,8 +1230,9 @@ fn project_named(conn: &Connection, name: &str) -> Result<Option<Project>, DbErr
 fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
         "INSERT INTO tasks (title, project_id, parent_id, status, due, due_time,
-                            estimate_minutes, repeat, created_at, done_at, series_id, activity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity,
+                            section_id, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             task.title,
             task.project_id,
@@ -1190,6 +1246,8 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
             task.done_at.map(stamp),
             task.series_id,
             task.activity,
+            task.section_id,
+            task.position,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1201,15 +1259,17 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
 fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO tasks (id, title, project_id, parent_id, status, due, due_time,
-                            estimate_minutes, repeat, created_at, done_at, series_id, activity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                            estimate_minutes, repeat, created_at, done_at, series_id, activity,
+                            section_id, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
             parent_id = excluded.parent_id,
             status = excluded.status, due = excluded.due, due_time = excluded.due_time,
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
             created_at = excluded.created_at, done_at = excluded.done_at,
-            series_id = excluded.series_id, activity = excluded.activity",
+            series_id = excluded.series_id, activity = excluded.activity,
+            section_id = excluded.section_id, position = excluded.position",
         params![
             task.id,
             task.title,
@@ -1224,6 +1284,8 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             task.done_at.map(stamp),
             task.series_id,
             task.activity,
+            task.section_id,
+            task.position,
         ],
     )?;
     Ok(())
@@ -1434,6 +1496,8 @@ fn read_task(row: &Row) -> rusqlite::Result<Task> {
         done_at: optional(row, 10, parse_stamp)?,
         series_id: row.get(11)?,
         activity: row.get(12)?,
+        section_id: row.get(13)?,
+        position: row.get(14)?,
     })
 }
 
@@ -1474,6 +1538,15 @@ fn unreadable(idx: usize, text: &str) -> rusqlite::Error {
 }
 
 /// Now, to the second: what a stored timestamp keeps.
+/// A position after every task's: last among any siblings.
+fn next_position(conn: &Connection) -> Result<i64, DbError> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 fn now() -> DateTime<Utc> {
     DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap_or_default()
 }
@@ -1490,6 +1563,7 @@ fn parse_stamp(text: &str) -> Option<DateTime<Utc>> {
 }
 
 mod dailies;
+mod sections;
 
 #[cfg(test)]
 mod tests;

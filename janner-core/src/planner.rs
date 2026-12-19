@@ -11,12 +11,14 @@ use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, Utc};
 use crate::dailies::Daily;
 use crate::db::{Change, Db, DbError};
 use crate::session::Session;
-use crate::task::{Booking, Note, Project, Slot, Task};
+use crate::task::{Booking, Note, Project, Section, Slot, Task};
 
 pub struct Planner {
     /// Where changes are made; `record` each one after.
     pub db: Db,
     projects: Vec<Project>,
+    /// By project and position.
+    sections: Vec<Section>,
     tasks: Vec<Task>,
     sessions: Vec<Session>,
     notes: Vec<Note>,
@@ -40,6 +42,7 @@ impl Planner {
         let mut planner = Self {
             db,
             projects: Vec::new(),
+            sections: Vec::new(),
             tasks: Vec::new(),
             sessions: Vec::new(),
             notes: Vec::new(),
@@ -59,6 +62,7 @@ impl Planner {
         self.today = Local::now().date_naive();
         self.db_version = self.db.data_version()?;
         self.projects = self.db.projects()?;
+        self.sections = self.db.sections()?;
         self.tasks = self.db.tasks()?;
         self.sessions = self.db.sessions()?;
         self.notes = self.db.notes()?;
@@ -128,6 +132,41 @@ impl Planner {
     /// All projects, archived ones too, by name.
     pub fn projects(&self) -> &[Project] {
         &self.projects
+    }
+
+    pub fn section(&self, id: Option<i64>) -> Option<&Section> {
+        let id = id?;
+        self.sections.iter().find(|s| s.id == id)
+    }
+
+    /// Project `project`'s sections, in order.
+    pub fn sections_of(&self, project: i64) -> impl Iterator<Item = &Section> {
+        self.sections
+            .iter()
+            .filter(move |s| s.project_id == project)
+    }
+
+    /// Section `id`'s open top-level tasks.
+    pub fn section_open(&self, id: i64) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| t.section_id == Some(id) && t.parent_id.is_none())
+            .filter(|t| !t.status.is_closed())
+            .count()
+    }
+
+    /// Where a top-level task is, as `p:` takes it: `janner/docs`, or
+    /// `janner`; `None` in the Inbox, and for a subtask (it's where its
+    /// task is).
+    pub fn place_name(&self, task: &Task) -> Option<String> {
+        if task.parent_id.is_some() {
+            return None;
+        }
+        let project = self.project(task.project_id)?;
+        Some(match self.section(task.section_id) {
+            Some(section) => format!("{}/{}", project.name, section.name),
+            None => project.name.clone(),
+        })
     }
 
     /// All tasks, by id.

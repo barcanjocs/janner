@@ -56,7 +56,7 @@ pub fn parse(input: &str, today: NaiveDate) -> Result<Draft, String> {
             return Err(format!("{prefix}: needs a value."));
         }
         match prefix {
-            "p" => draft.project = Some(value.trim().to_string()),
+            "p" => (draft.project, draft.section) = split_place(value),
             "due" => {
                 draft.due = Some(parse_date(value, today)?);
                 if let Some(time) = words.get(next).and_then(time_word) {
@@ -190,6 +190,18 @@ pub fn parse_length(value: &str) -> Result<i64, String> {
                 format_estimate(up)
             ))
         }
+    }
+}
+
+/// `janner/docs` as its project and section; `janner` as a project
+/// alone. A section is made where it's named, like a project.
+pub fn split_place(value: &str) -> (Option<String>, Option<String>) {
+    match value.trim().split_once('/') {
+        Some((project, section)) => (
+            Some(project.trim().to_string()),
+            Some(section.trim().to_string()).filter(|s| !s.is_empty()),
+        ),
+        None => (Some(value.trim().to_string()), None),
     }
 }
 
@@ -417,6 +429,17 @@ mod tests {
     }
 
     #[test]
+    fn a_slash_names_the_section() {
+        let draft = ok("write the intro p:janner/docs");
+        assert_eq!(draft.project.as_deref(), Some("janner"));
+        assert_eq!(draft.section.as_deref(), Some("docs"));
+        let draft = ok("plan p:\"side project/first steps\"");
+        assert_eq!(draft.project.as_deref(), Some("side project"));
+        assert_eq!(draft.section.as_deref(), Some("first steps"));
+        assert_eq!(ok("a p:janner").section, None);
+    }
+
+    #[test]
     fn prefixes_set_fields_and_the_rest_is_the_title() {
         let draft = ok("write release notes p:jiary due:fri on:mon est:1h every:week @writing");
         assert_eq!(
@@ -424,6 +447,7 @@ mod tests {
             Draft {
                 title: "write release notes".to_string(),
                 project: Some("jiary".to_string()),
+                section: None,
                 due: Some(date("2026-11-27")),
                 due_time: None,
                 bookings: vec![Slot {
@@ -520,6 +544,8 @@ mod tests {
             id: 1,
             title: "be on:call for p:x @home".to_string(),
             project_id: Some(1),
+            section_id: None,
+            position: 1,
             parent_id: None,
             status: Status::Todo,
             due: Some(date("2026-12-01")),
