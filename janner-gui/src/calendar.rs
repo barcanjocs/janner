@@ -321,6 +321,20 @@ impl Janner {
                         cell.bg(bg).text_color(ink)
                     })
                     .when_some(starting, |cell, w| cell.child(w.name.clone()))
+                    // What was worked, not a place to book: a press here
+                    // stops at it, and on a task's work, picks the task.
+                    .on_mouse_down(MouseButton::Left, {
+                        let task = span.and_then(|w| w.task);
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(task) = task {
+                                this.go_to_task(task, window, cx);
+                            }
+                        })
+                    })
+                    .when(span.is_some_and(|w| w.task.is_some()), |cell| {
+                        cell.cursor_pointer()
+                    })
             });
             let id = ElementId::named_usize(format!("{day}-{for_use:?}"), row as usize);
             let mut line = div()

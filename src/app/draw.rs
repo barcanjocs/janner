@@ -1525,7 +1525,16 @@ impl App {
             lines.remove(0);
             rows.remove(0);
         }
-        self.hits.borrow_mut().timelines.push((area, day, rows));
+        // Only the booked lane takes the mouse: the worked one shows what
+        // was, not where to book.
+        let booked = match worked {
+            true => Rect {
+                width: (area.width.saturating_sub(3) / 2 + 3).min(area.width),
+                ..area
+            },
+            false => area,
+        };
+        self.hits.borrow_mut().timelines.push((booked, day, rows));
         frame.render_widget(Paragraph::new(lines), area);
     }
 

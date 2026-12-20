@@ -2117,10 +2117,12 @@ fn the_timeline_is_centred_under_the_tasks() {
     let hits = t.app.hits.borrow();
     let (area, ..) = &hits.timelines[0];
     let list = hits.list;
+    // Centred, 72 wide in two lanes; only the booked one (the left)
+    // takes the mouse: the worked one isn't for booking.
     let left = area.x - list.x;
-    let right = list.right() - area.right();
+    let right = list.right() - (area.x + 72);
     assert!(left.abs_diff(right) <= 1, "{left} {right}");
-    assert_eq!(area.width, 72);
+    assert_eq!(area.width, (72 - 3) / 2 + 3);
 }
 
 #[test]

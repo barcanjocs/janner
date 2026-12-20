@@ -94,6 +94,8 @@ pub struct Worked {
     pub kind: WorkKind,
     /// Its task's title, or the detour.
     pub name: String,
+    /// Its task, unless it's a detour.
+    pub task: Option<i64>,
 }
 
 fn minutes_of(time: chrono::NaiveTime) -> i64 {
@@ -372,6 +374,7 @@ impl<'a> Views<'a> {
                     to,
                     kind,
                     name: planner.session_name(s),
+                    task: s.task_id,
                 }
             })
             .collect()
