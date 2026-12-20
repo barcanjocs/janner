@@ -35,7 +35,8 @@ break, or both:
   it there and starts a break; when the break's up, it ends that too. `r`
   gets back to the task, `w` starts on another.
 - `soft`: nothing stops. Past its stretch, the bar at the top turns
-  green and says `break earned`; take one with `b`, and the bar counts
+  green (blue in a theme whose accent is green already) and says `break
+  earned`; take one with `b`, and the bar counts
   it down, turning yellow (`break's over`) once it's up.
 
 `50/10` sets 50 minutes of work and 10 of break, keeping the mode;

@@ -229,11 +229,11 @@ impl Janner {
     fn strip_colors(&self, cx: &mut Context<Self>) -> (Hsla, Hsla) {
         use janner_core::pomodoro::Phase;
         let theme = cx.theme();
-        // A break earned turns the bar green, one over yellow: time to
-        // change what you're doing.
+        // A break earned turns the bar another colour (`earned`), one over
+        // yellow: time to change what you're doing.
         match self.pomodoro_phase() {
             Some(Phase::Earned { .. }) if self.rating_open().is_none() => {
-                return (theme.success, theme.success_foreground);
+                return crate::style::earned(cx);
             }
             Some(Phase::Rested { .. }) if self.rating_open().is_none() => {
                 return (theme.warning, theme.warning_foreground);

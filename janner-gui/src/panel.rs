@@ -350,7 +350,7 @@ impl Render for Panel {
                     .text_sm()
                     .font_semibold()
                     .text_color(match phase {
-                        Phase::Earned { .. } => theme.success,
+                        Phase::Earned { .. } => crate::style::earned(cx).0,
                         Phase::Rested { .. } => theme.warning,
                         _ => muted,
                     })

@@ -25,3 +25,18 @@ pub fn booked(cx: &App) -> Hsla {
 pub fn unplanned(cx: &App) -> Hsla {
     cx.theme().warning.opacity(0.7)
 }
+
+/// A pomodoro's break earned: the theme's success colour and the text on
+/// it; its info colour where success is the accent's (Arcanjo's green
+/// both), as the working bar is the accent already.
+pub fn earned(cx: &App) -> (Hsla, Hsla) {
+    let theme = cx.theme();
+    let (a, b) = (theme.success, theme.primary);
+    let same = (a.h - b.h).abs().min(1. - (a.h - b.h).abs()) < 0.05
+        && (a.s - b.s).abs() < 0.15
+        && (a.l - b.l).abs() < 0.15;
+    match same {
+        true => (theme.info, theme.info_foreground),
+        false => (theme.success, theme.success_foreground),
+    }
+}

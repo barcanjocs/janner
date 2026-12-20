@@ -304,7 +304,8 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   db keeps times) leaves out work from before. Hard steps
   (`pomodoro_step`) run on each front end's tick, from when they were
   due, so a closed Janner catches up; they're recorded, so `u` undoes
-  them. Soft only shows: the GUI's strip turns `success` once earned,
+  them. Soft only shows: the GUI's strip turns `success` once earned (`info` where
+  success is the accent's, as in Arcanjo: `style::earned`),
   `warning` once the break's over; the menu bar marks `✓`/`!`.
 
 ### Bookings
