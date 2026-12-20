@@ -9,6 +9,7 @@ use crate::days::fmt_day;
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::session::Detour;
+use crate::task::NO_LENGTH;
 use crate::task::{Booking, Slot, Status, Task};
 use crate::views::{Heading, Row, View, Views, overdue};
 
@@ -43,11 +44,23 @@ impl Said {
     }
 }
 
-/// A slot as `14:00–14:45`, or its length when it has no time.
+/// A slot as `14:00–14:45`, `14:00` with no length, or its length when
+/// it has no time (nothing, with neither).
 pub fn fmt_slot(slot: Slot) -> String {
-    match slot.span() {
-        Some((start, end)) => format!("{}–{}", start.format("%H:%M"), end.format("%H:%M")),
-        None => quick_add::format_estimate(slot.minutes),
+    match (slot.span(), slot.minutes) {
+        (Some((start, _)), NO_LENGTH) => start.format("%H:%M").to_string(),
+        (Some((start, end)), _) => format!("{}–{}", start.format("%H:%M"), end.format("%H:%M")),
+        (None, NO_LENGTH) => String::new(),
+        (None, minutes) => quick_add::format_estimate(minutes),
+    }
+}
+
+/// A booking as `tomorrow 14:00–15:00`, `mon 45m`, or the day alone.
+pub fn fmt_booked(slot: Slot, today: NaiveDate) -> String {
+    let day = crate::days::fmt_day(slot.day, today);
+    match fmt_slot(slot) {
+        when if when.is_empty() => day,
+        when => format!("{day} {when}"),
     }
 }
 
@@ -110,13 +123,20 @@ impl Planner {
     pub fn booking_outcome(&self, id: i64, booking: &Booking) -> Said {
         let worked = self.worked_on(id, booking.day).num_minutes();
         let length = quick_add::format_estimate(booking.minutes);
+        // With no length, any work on the day meets it.
+        let of = match booking.minutes {
+            NO_LENGTH => String::new(),
+            _ => format!(" of {length}"),
+        };
         match booking.day.cmp(&self.today()) {
             std::cmp::Ordering::Greater => Said::new("booked", Tone::Detail),
             std::cmp::Ordering::Equal => Said::new(
-                format!("{} of {length} so far", quick_add::format_estimate(worked)),
+                format!("{}{of} so far", quick_add::format_estimate(worked)),
                 Tone::Notice,
             ),
-            std::cmp::Ordering::Less if worked >= booking.minutes => Said::new("met", Tone::Detail),
+            std::cmp::Ordering::Less if worked > 0 && worked >= booking.minutes => {
+                Said::new("met", Tone::Detail)
+            }
             std::cmp::Ordering::Less if worked > 0 => Said::new(
                 format!("short: {} of {length}", quick_add::format_estimate(worked)),
                 Tone::Warn,
@@ -188,6 +208,7 @@ impl<'a> Views<'a> {
                     .bookings_of(task.id)
                     .filter(|b| b.day == day)
                     .map(|b| fmt_slot(b.slot()))
+                    .filter(|slot| !slot.is_empty())
                     .collect::<Vec<_>>();
                 if !slots.is_empty() {
                     said.push(Said::new(slots.join(", "), Tone::Notice));
@@ -211,11 +232,7 @@ impl<'a> Views<'a> {
             _ => {
                 let mut next = planner.bookings_of(task.id).filter(|b| b.day >= today);
                 if let Some(first) = next.next() {
-                    let mut text = format!(
-                        "on {} {}",
-                        fmt_day(first.day, today),
-                        fmt_slot(first.slot())
-                    );
+                    let mut text = format!("on {}", fmt_booked(first.slot(), today));
                     let more = next.count();
                     if more > 0 {
                         text.push_str(&format!(" +{more}"));

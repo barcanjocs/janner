@@ -274,7 +274,7 @@ struct Completion {
 
 /// The booking picker: which task, and the slot as it stands.
 /// A booking grabbed on a timeline: where it is as it's dragged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moving {
     pub booking: i64,
     pub day: NaiveDate,
@@ -285,6 +285,9 @@ pub struct Moving {
     /// that point; or, `resize`, its end follows the mouse.
     grab: i64,
     resize: bool,
+    /// Where it was pressed, down the window: it moves once the pointer
+    /// has, a few points (a shaky click doesn't).
+    pressed_y: f32,
     /// Whether it's left where it was (else a click: its task's picked).
     moved: bool,
 }
@@ -546,6 +549,19 @@ impl Janner {
             backed_up: chrono::Local::now().date_naive(),
         };
         janner.ask_about_left_running();
+        // Driven, for screenshots: the panel can't be clicked open from a
+        // script (the menu bar isn't the window's), so it asks for it.
+        #[cfg(feature = "driver")]
+        if std::env::var_os("JANNER_OPEN_PANEL").is_some() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let click = crate::menubar::Click { x: 900., y: 30. };
+                let _ = this.update_in(cx, |this, window, cx| this.toggle_panel(click, window, cx));
+            })
+            .detach();
+        }
         janner.apply_theme(window, cx);
         janner.refresh_menu_bar();
         janner
@@ -1745,9 +1761,11 @@ impl Janner {
         minutes: i64,
         row: i64,
         resize: bool,
+        pressed_y: f32,
         cx: &mut Context<Self>,
     ) {
         self.moving = Some(Moving {
+            pressed_y,
             booking,
             day,
             start,
@@ -1761,11 +1779,13 @@ impl Janner {
 
     /// The grabbed booking dragged over the row starting at `row`, on its
     /// day: there, or ending there.
-    pub fn drag_booking(&mut self, day: NaiveDate, row: i64, cx: &mut Context<Self>) {
+    pub fn drag_booking(&mut self, day: NaiveDate, row: i64, y: f32, cx: &mut Context<Self>) {
+        /// How far the pointer goes before a grab's a drag.
+        const SLACK: f32 = 5.;
         let Some(moving) = &mut self.moving else {
             return;
         };
-        if moving.day != day {
+        if moving.day != day || (!moving.moved && (y - moving.pressed_y).abs() < SLACK) {
             return;
         }
         let (start, minutes) = match moving.resize {

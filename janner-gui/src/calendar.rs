@@ -230,8 +230,9 @@ impl Janner {
                     .task(b.task_id)
                     .map_or("", |t| t.title.as_str());
                 Some(match moving.filter(|m| m.booking == b.id) {
-                    Some(m) => (m.start, m.start + m.minutes, b.id, title),
-                    None => (from, from + b.minutes, b.id, title),
+                    Some(m) => (m.start, m.start + m.minutes.max(1), b.id, title),
+                    // One with no length shows on its start's row.
+                    None => (from, from + b.minutes.max(1), b.id, title),
                 })
             })
             .collect::<Vec<_>>();
@@ -363,10 +364,17 @@ impl Janner {
                     let resize = grip.is_some();
                     line.on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| match grabbed {
-                            Some((from, to, booking)) => {
-                                this.grab_booking(booking, day, from, to - from, row, resize, cx)
-                            }
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| match grabbed {
+                            Some((from, to, booking)) => this.grab_booking(
+                                booking,
+                                day,
+                                from,
+                                to - from,
+                                row,
+                                resize,
+                                f32::from(event.position.y),
+                                cx,
+                            ),
                             None => this.drag_slot(day, row, row, cx),
                         }),
                     )
@@ -375,7 +383,7 @@ impl Janner {
                             return;
                         }
                         if this.moving.is_some() {
-                            this.drag_booking(day, row, cx);
+                            this.drag_booking(day, row, f32::from(event.position.y), cx);
                         } else if this.drag.is_some() {
                             this.drag_slot(day, row, row, cx);
                         }

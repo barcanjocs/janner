@@ -17,7 +17,7 @@ pub struct Click {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{MenuBar, hide_main_window, remember_main_window, show_main_window};
+pub use mac::{MenuBar, fit_height, hide_main_window, remember_main_window, show_main_window};
 
 #[cfg(not(target_os = "macos"))]
 pub struct MenuBar;
@@ -36,6 +36,11 @@ pub fn remember_main_window(_window: &gpui_kit::Window) {}
 pub fn hide_main_window() {}
 #[cfg(not(target_os = "macos"))]
 pub fn show_main_window() {}
+#[cfg(not(target_os = "macos"))]
+pub fn fit_height(window: &mut gpui_kit::Window, height: f32) {
+    let width = window.bounds().size.width;
+    window.resize(gpui_kit::size(width, gpui_kit::px(height)));
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -182,6 +187,31 @@ mod mac {
         // long as the window is.
         let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
         MAIN.with(|main| *main.borrow_mut() = view.window());
+    }
+
+    /// `window` (the panel) made `height` points tall, its top where it
+    /// is: AppKit keeps a window's bottom edge when it's resized, which
+    /// would push the panel up into the menu bar.
+    pub fn fit_height(window: &gpui_kit::Window, height: f32) {
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+            return;
+        };
+        // SAFETY: as in `remember_main_window`.
+        let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+        let Some(ns_window) = view.window() else {
+            return;
+        };
+        let mut frame = ns_window.frame();
+        let height = f64::from(height);
+        if (frame.size.height - height).abs() < 1. {
+            return;
+        }
+        frame.origin.y += frame.size.height - height;
+        frame.size.height = height;
+        ns_window.setFrame_display(frame, true);
     }
 
     /// The main window out of sight, Janner running on.

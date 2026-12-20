@@ -58,7 +58,7 @@ fn on(day: &str) -> Slot {
     Slot {
         day: date(day),
         start: None,
-        minutes: crate::task::BOOKING_DEFAULT,
+        minutes: crate::task::NO_LENGTH,
     }
 }
 
@@ -923,4 +923,45 @@ fn a_daily_is_rated_once_a_day_one_to_five() {
     tmp.db.rate_daily(gym, day, None).unwrap();
     assert_eq!(rating(&tmp, day), None);
     assert!(tmp.db.rate_daily(gym, day, None).unwrap().is_empty());
+}
+
+#[test]
+fn bookings_can_have_no_length_and_keep_their_ids_through_step_7() {
+    // A planner from before step 7: a booking made, the last one deleted.
+    let dir = std::env::temp_dir().join(format!(
+        "janner-db-test-{}-{}",
+        std::process::id(),
+        TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("janner.db");
+    {
+        let conn = Connection::open(&path).unwrap();
+        for step in &MIGRATIONS[..6] {
+            conn.execute_batch(step).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks (title, status, created_at) VALUES ('t', 'todo', '2026-12-01T00:00:00Z');
+             INSERT INTO bookings (task_id, day, minutes) VALUES (1, '2026-12-20', 30);
+             INSERT INTO bookings (task_id, day, minutes) VALUES (1, '2026-12-21', 30);
+             DELETE FROM bookings WHERE id = 2;",
+        )
+        .unwrap();
+    }
+    let mut db = Db::open_at(&path).unwrap();
+    assert_eq!(user_version(&db), MIGRATIONS.len() as i64);
+    // What was there stays.
+    let kept = db.bookings().unwrap();
+    assert_eq!((kept.len(), kept[0].id, kept[0].minutes), (1, 1, 30));
+    // A day booked with no length; its id after the deleted one's.
+    let slot = Slot {
+        day: today(),
+        start: None,
+        minutes: NO_LENGTH,
+    };
+    let change = db.add_booking(1, slot).unwrap();
+    assert_eq!(change.created_bookings, [3]);
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
 }

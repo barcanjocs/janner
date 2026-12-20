@@ -285,10 +285,7 @@ fn finishing_a_repeating_task_says_when_the_next_is() {
         .map(|b| b.day)
         .collect::<Vec<_>>();
     assert_eq!(days, [tomorrow]);
-    assert_eq!(
-        t.rows()[1],
-        "  [ ] water plants  on tomorrow 30m · every day"
-    );
+    assert_eq!(t.rows()[1], "  [ ] water plants  on tomorrow · every day");
 }
 
 #[test]
@@ -390,7 +387,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
         t.rows(),
         [
             &format!("Today  {}", t.app.planner.today().format("%a %-d %b")),
-            "  [ ] water plants  30m",
+            "  [ ] water plants",
         ]
     );
     // What needs attention is one line above it, pointing to the
@@ -412,9 +409,9 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [~] someday",
             "Inbox  3 open",
             "  [~] someday",
-            "  [ ] water plants  on today 30m",
+            "  [ ] water plants  on today",
             &format!(
-                "  [ ] later  on {} 30m",
+                "  [ ] later  on {}",
                 janner_core::days::fmt_day(
                     t.app.planner.today() + chrono::Days::new(9),
                     t.app.planner.today()
@@ -449,7 +446,7 @@ fn adding_under_a_day_schedules_it_there() {
     t.keys("a");
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");
     t.keys("call mum").key(KeyCode::Enter);
-    assert_eq!(t.rows()[1], "  [ ] call mum  30m");
+    assert_eq!(t.rows()[1], "  [ ] call mum");
     assert_eq!(t.app.cursor.selected, 1);
 }
 
@@ -596,10 +593,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     // the tasks with no project yet.
     t.keys("2");
     assert_eq!(t.app.cursor.view, View::INBOX);
-    assert_eq!(
-        t.rows(),
-        ["  [ ] water plants  on today 30m", "  [ ] someday"]
-    );
+    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
     t.keys("3");
     assert_eq!(t.app.cursor.view, View::Today);
 }
@@ -1569,7 +1563,7 @@ fn a_booking_with_no_work_that_day_is_missed() {
 fn a_task_due_with_too_little_booked_needs_booking() {
     let mut t = TestApp::on_today();
     t.add("report due:fri est:3h on:tomorrow 14:00 1h p:work")
-        .add("covered due:fri est:30m on:tomorrow p:work");
+        .add("covered due:fri est:30m on:tomorrow 30m p:work");
     // The Overview has what needs a decision.
     t.keys("1");
     let rows = t.rows();
@@ -1589,8 +1583,8 @@ fn a_task_due_with_too_little_booked_needs_booking() {
 fn a_due_time_makes_it_overdue_once_it_passes() {
     let mut t = TestApp::on_today();
     // Booked and in a project, so they're nowhere else in the Overview.
-    t.add("past due:today 00:00 p:work est:30m on:today")
-        .add("later due:today 23:59 p:work est:30m on:today");
+    t.add("past due:today 00:00 p:work est:30m on:today 30m")
+        .add("later due:today 23:59 p:work est:30m on:today 30m");
     // Passed: overdue, in the Overview; the other not.
     t.keys("1");
     let rows = t.rows();
@@ -1614,7 +1608,7 @@ fn the_days_booked_time_shows_under_its_tasks() {
     let mut t = TestApp::on_today();
     t.add("review on:today 9:00 1h")
         .add("write on:today 14:00 2h")
-        .add("tidy on:today");
+        .add("tidy on:today 30m");
     let screen = t.screen_at(140, 30);
     assert!(screen.contains("Booked  3h30"), "{screen}");
     // A row a half hour, top to bottom: the hours on theirs, filled
@@ -1965,13 +1959,13 @@ fn tomorrow_plans_the_next_day() {
     );
     // Tomorrow's, timed first; then what today left; then what needs
     // booking.
-    assert_eq!(rows[1], "  [ ] standup  09:00–09:30");
-    assert_eq!(rows[2], "  [ ] carried  30m");
+    assert_eq!(rows[1], "  [ ] standup  09:00");
+    assert_eq!(rows[2], "  [ ] carried");
     let left = rows
         .iter()
         .position(|r| r.starts_with("Left from today"))
         .unwrap();
-    assert_eq!(rows[left + 1], "  [ ] unfinished  on today 30m");
+    assert_eq!(rows[left + 1], "  [ ] unfinished  on today");
     assert!(
         !rows[left..].iter().any(|r| r.contains("carried")),
         "{rows:?}"

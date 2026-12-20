@@ -5,7 +5,7 @@
 use chrono::{Local, NaiveDate, NaiveTime, Timelike};
 
 use crate::planner::Planner;
-use crate::task::{BOOKING_DEFAULT, BOOKING_STEP, Slot};
+use crate::task::{BOOKING_STEP, SLOT_DEFAULT, Slot};
 use crate::views::Views;
 
 /// The longest a slot starts out (the estimate may want more).
@@ -66,10 +66,10 @@ impl Planner {
     /// in steps, at most two hours; else the default.
     pub fn slot_length(&self, id: i64) -> i64 {
         let Some(task) = self.task(id) else {
-            return BOOKING_DEFAULT;
+            return SLOT_DEFAULT;
         };
         let Some(estimate) = task.estimate_minutes else {
-            return BOOKING_DEFAULT;
+            return SLOT_DEFAULT;
         };
         let booked: i64 = self
             .bookings_of(id)
@@ -79,7 +79,7 @@ impl Planner {
         let spent = self.spent(id, chrono::Utc::now()).num_minutes();
         let left = estimate - spent - booked;
         match left <= 0 {
-            true => BOOKING_DEFAULT,
+            true => SLOT_DEFAULT,
             false => round_up(left, BOOKING_STEP).min(LONGEST_START),
         }
     }

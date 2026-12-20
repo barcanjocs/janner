@@ -92,8 +92,11 @@ one is.
 ## Bookings
 
 A task is done when it's done, but it may take several sittings. A
-booking sets time aside for one: a day, maybe a start time, and a length
-(30 minutes unless it says, in 15-minute steps). A task can have as many
+booking sets time aside for one: a day, maybe a start time, and maybe a
+length, in 15-minute steps (`on:fri`, `on:fri 14:00`, `on:fri 14:00 1h`).
+Without one it's booked for the day, or from that time, with no length:
+it doesn't count toward the time booked, and any work on it that day
+meets it. A task can have as many
 as it needs, and shows on each day it's booked, and on its due day.
 
 - `on:` in quick add books it, as many times as you like:
@@ -117,8 +120,8 @@ as it needs, and shows on each day it's booked, and on its due day.
 - In the desktop app, drag a booking on a timeline to move it; drag its
   last row to make it longer or shorter (the pointer shows which). A
   click on it picks its task. `u` undoes a move.
-- `t` books the selected task for today, `/schedule-tomorrow` for tomorrow (no time, the
-  default length); the same key again takes that day's booking off.
+- `t` books the selected task for today, `/schedule-tomorrow` for tomorrow (no time, no
+  length); the same key again takes that day's booking off.
 - In the details, the *on* field lists its bookings from today on,
   comma-separated (`mon 14:00 45m, wed`), to change or clear; the
   *Bookings* section lists them all with how each went.

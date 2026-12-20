@@ -26,6 +26,8 @@ pub struct Panel {
     janner: WeakEntity<Janner>,
     /// Janner's main window, where its actions run.
     main: AnyWindowHandle,
+    /// Its keys: Esc closes it.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -46,9 +48,12 @@ impl Panel {
                 }
             }),
         ];
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
         Self {
             janner: janner.downgrade(),
             main,
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -358,8 +363,37 @@ impl Render for Panel {
             );
         }
         let rule = || div().h(px(1.)).w_full().bg(theme.border);
+        // As tall as what it shows (not the window: the window's fitted to
+        // it, after each layout, so nothing's cut off).
+        let fit = canvas(
+            |bounds, window, cx| {
+                let height = f32::from(bounds.size.height);
+                let handle = window.window_handle();
+                if (f32::from(window.bounds().size.height) - height).abs() >= 1. {
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, _| {
+                            crate::menubar::fit_height(window, height)
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
-            .size_full()
+            .id("panel-root")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
+                if event.keystroke.key == "escape" {
+                    window.remove_window();
+                }
+            }))
+            .relative()
+            .w_full()
+            .child(fit)
             .v_flex()
             .gap_3()
             .p_4()

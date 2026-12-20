@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use janner_core::days::{day_heading, fmt_day};
-use janner_core::describe::{fmt_slot, plural};
+use janner_core::describe::plural;
 use janner_core::details::{Field, Item, fields};
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
@@ -1095,7 +1095,7 @@ impl Janner {
                         .planner
                         .bookings_of(id)
                         .filter(|b| b.day >= today)
-                        .map(|b| format!("{} {}", fmt_day(b.day, today), fmt_slot(b.slot())))
+                        .map(|b| janner_core::describe::fmt_booked(b.slot(), today))
                         .collect::<Vec<_>>();
                     (!slots.is_empty()).then(|| slots.join(", "))
                 }
@@ -1221,11 +1221,11 @@ impl Janner {
                         .h_flex()
                         .gap_2()
                         .text_sm()
-                        .child(div().text_color(theme.muted_foreground).child(format!(
-                            "{} {}",
-                            fmt_day(booking.day, today),
-                            fmt_slot(booking.slot())
-                        )))
+                        .child(
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child(janner_core::describe::fmt_booked(booking.slot(), today)),
+                        )
                         .child(
                             div()
                                 .text_color(style::tone(outcome.tone, cx))
@@ -1522,12 +1522,21 @@ impl Render for Janner {
                     this.set_width(which, percent.round() as i32, window, cx);
                 }),
             )
+            // A press starts afresh: no drag on a timeline left over from
+            // one whose release went elsewhere.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.drag = None;
+                this.moving = None;
+            }))
+            // A timeline's rows finish its drags (calendar.rs); released
+            // anywhere else, one's let go, not left to finish on the next
+            // click.
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, _, _, cx| {
                     this.dragging = None;
-                    if this.drag.is_some() || this.moving.is_some() {
-                        this.finish_drag(crate::calendar::STEP, window, cx);
+                    if this.drag.take().is_some() | this.moving.take().is_some() {
+                        cx.notify();
                     }
                 }),
             )

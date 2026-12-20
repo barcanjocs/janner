@@ -14,9 +14,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{
-    Area, BOOKING_DEFAULT, Booking, Draft, Note, Project, Section, Slot, Status, Task,
-};
+use crate::task::{Area, Booking, Draft, NO_LENGTH, Note, Project, Section, Slot, Status, Task};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -164,6 +162,27 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO daily_ratings_new SELECT daily_id, day, rating FROM daily_ratings;
     DROP TABLE daily_ratings;
     ALTER TABLE daily_ratings_new RENAME TO daily_ratings;",
+    // 7: a booking can have no length (0): booked for a day, or from a
+    // time, with no length given (once 30 minutes). The table made again
+    // for its check, the id counter kept so ids aren't reused.
+    "CREATE TABLE bookings_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        start TEXT,
+        minutes INTEGER NOT NULL
+            CHECK (minutes = 0 OR (minutes >= 15 AND minutes % 15 = 0)),
+        dismissed INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO bookings_new (id, task_id, day, start, minutes, dismissed)
+        SELECT id, task_id, day, start, minutes, dismissed FROM bookings;
+    DELETE FROM sqlite_sequence WHERE name = 'bookings_new';
+    INSERT INTO sqlite_sequence (name, seq)
+        SELECT 'bookings_new', seq FROM sqlite_sequence WHERE name = 'bookings';
+    DROP TABLE bookings;
+    ALTER TABLE bookings_new RENAME TO bookings;
+    CREATE INDEX bookings_task ON bookings(task_id);
+    CREATE INDEX bookings_day ON bookings(day);",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
@@ -536,7 +555,7 @@ impl Db {
                 slots.push(Slot {
                     day: moved(anchor),
                     start: None,
-                    minutes: BOOKING_DEFAULT,
+                    minutes: NO_LENGTH,
                 });
             }
             for slot in slots {
@@ -658,7 +677,7 @@ impl Db {
                 let slot = Slot {
                     day,
                     start: None,
-                    minutes: BOOKING_DEFAULT,
+                    minutes: NO_LENGTH,
                 };
                 change.created_bookings.push(insert_booking(&tx, id, slot)?);
             }
@@ -1287,7 +1306,7 @@ fn book_from_today(
         slots.push(Slot {
             day: rule.first_from(today),
             start: None,
-            minutes: BOOKING_DEFAULT,
+            minutes: NO_LENGTH,
         });
     }
     let current = bookings_of(conn, task.id)?

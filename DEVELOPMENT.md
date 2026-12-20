@@ -310,6 +310,13 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 
 ### Bookings
 
+- No default length (2026-12-20, migration step 7): a booking with no
+  length given has `minutes = 0` (`task::NO_LENGTH`; it was 30). It
+  adds nothing to time booked, shows on its start's row on a timeline
+  (or only in the day's list, untimed), and is met by any work that day.
+  The picker (`o`) still offers `SLOT_DEFAULT`, 30 minutes, when the
+  task doesn't say how long it needs.
+
 - On the GUI's timelines (2026-12-20): drag a booking to move it, its
   last row to resize (`Janner::moving`, core's `move_booking`, undoable;
   a click without a move picks its task); now is a red line at the

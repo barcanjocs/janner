@@ -104,15 +104,20 @@ pub struct Booking {
     pub task_id: i64,
     pub day: NaiveDate,
     pub start: Option<NaiveTime>,
-    /// A multiple of `BOOKING_STEP`, at least `BOOKING_STEP`.
+    /// A multiple of `BOOKING_STEP`, at least `BOOKING_STEP`; or
+    /// `NO_LENGTH`.
     pub minutes: i64,
     /// Missed, and let go of rather than booked again.
     pub dismissed: bool,
 }
 
-/// A booking's length unless it says, and the step lengths go in (which
-/// is also the shortest).
-pub const BOOKING_DEFAULT: i64 = 30;
+/// A booking's length unless it says: none, a day (or a time) booked
+/// without one (asked for 2026-12-20; it was 30 minutes).
+pub const NO_LENGTH: i64 = 0;
+/// A slot the picker (`o`) offers when the task says nothing of how long
+/// it needs.
+pub const SLOT_DEFAULT: i64 = 30;
+/// The step lengths go in (which is also the shortest).
 pub const BOOKING_STEP: i64 = 15;
 
 /// A booking as quick add writes it, before it's stored.

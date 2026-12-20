@@ -27,7 +27,7 @@ use super::palette::draw_palette;
 use super::text::{plural, truncate, wrap_text};
 use super::{App, Input, Message, Overlay, Pane, Purpose};
 use janner_core::days::{day_heading, fmt_day};
-use janner_core::describe::{self, Tone, WorkKind, fmt_slot};
+use janner_core::describe::{self, Tone, WorkKind};
 use janner_core::details::{self, Field, Item};
 use janner_core::settings::Settings;
 use janner_core::views::{Heading, Row, View, month_grid, overdue, week_start};
@@ -804,13 +804,7 @@ impl App {
                         .planner
                         .bookings_of(task.id)
                         .filter(|b| b.day >= self.planner.today())
-                        .map(|b| {
-                            format!(
-                                "{} {}",
-                                fmt_day(b.day, self.planner.today()),
-                                fmt_slot(b.slot())
-                            )
-                        })
+                        .map(|b| describe::fmt_booked(b.slot(), self.planner.today()))
                         .collect::<Vec<_>>();
                     (!slots.is_empty()).then(|| slots.join(", "))
                 }
@@ -904,11 +898,7 @@ impl App {
             for booking in bookings.iter().rev() {
                 let outcome = self.planner.booking_outcome(task.id, booking);
                 let (how, style) = (outcome.text, tone_style(outcome.tone));
-                let when = format!(
-                    "{} {}",
-                    fmt_day(booking.day, self.planner.today()),
-                    fmt_slot(booking.slot())
-                );
+                let when = describe::fmt_booked(booking.slot(), self.planner.today());
                 lines.push((
                     Line::from(vec![
                         Span::styled(format!("{when}  "), theme::DETAIL),
@@ -1628,7 +1618,8 @@ impl App {
                     .planner
                     .task(b.task_id)
                     .map_or("", |t| t.title.as_str());
-                Some((minutes(from), minutes(from) + b.minutes, title))
+                // One with no length shows on its start's row.
+                Some((minutes(from), minutes(from) + b.minutes.max(1), title))
             })
             .collect::<Vec<_>>();
         let now = Local::now();

@@ -7,7 +7,7 @@
 //!   45m`, `on:14:00` for today; as many as wanted), `est:` estimate,
 //!   `every:` repeat rule (see repeat.rs), and `@` the activity
 //!   (`@writing`, `@"deep work"`).
-//! - A booking is `BOOKING_DEFAULT` long unless it says, in steps of
+//! - A booking is `NO_LENGTH` long unless it says, in steps of
 //!   `BOOKING_STEP`.
 //! - Dates: `today`, `tomorrow`, a weekday (the next one, never today),
 //!   `YYYY-MM-DD`. Estimates: `30m`, `1h`, `1h30`.
@@ -24,7 +24,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use crate::repeat::{Repeat, parse_weekday};
 use chrono::NaiveTime;
 
-use crate::task::{BOOKING_DEFAULT, BOOKING_STEP, Draft, Slot, Task};
+use crate::task::{BOOKING_STEP, Draft, NO_LENGTH, Slot, Task};
 
 const PREFIXES: [&str; 5] = ["p", "due", "on", "est", "every"];
 
@@ -88,12 +88,12 @@ fn slot(value: &str, words: &[Word], next: &mut usize, today: NaiveDate) -> Resu
         Some(time) => Slot {
             day: today,
             start: Some(time),
-            minutes: BOOKING_DEFAULT,
+            minutes: NO_LENGTH,
         },
         None => Slot {
             day: parse_date(value, today)?,
             start: None,
-            minutes: BOOKING_DEFAULT,
+            minutes: NO_LENGTH,
         },
     };
     if slot.start.is_none()
@@ -142,13 +142,13 @@ pub fn format_slots(slots: &[Slot]) -> String {
 }
 
 /// `2026-11-23 14:00 45m`: a booking's day, its time when it has one, and
-/// its length when it isn't the default.
+/// its length when it has one.
 fn format_slot(slot: Slot) -> String {
     let mut text = slot.day.to_string();
     if let Some(start) = slot.start {
         text.push_str(&format!(" {}", start.format("%H:%M")));
     }
-    if slot.minutes != BOOKING_DEFAULT {
+    if slot.minutes != NO_LENGTH {
         text.push_str(&format!(" {}", format_estimate(slot.minutes)));
     }
     text
@@ -473,7 +473,7 @@ mod tests {
                 bookings: vec![Slot {
                     day: date("2026-11-23"),
                     start: None,
-                    minutes: BOOKING_DEFAULT,
+                    minutes: NO_LENGTH,
                 }],
                 estimate_minutes: Some(60),
                 repeat: Repeat::parse("week"),
@@ -586,7 +586,7 @@ mod tests {
             Slot {
                 day: date("2026-12-01"),
                 start: None,
-                minutes: BOOKING_DEFAULT,
+                minutes: NO_LENGTH,
             },
         ];
         let line = format(&task, Some("side project"), &slots);
@@ -618,10 +618,11 @@ mod tests {
                     start: at("14:00"),
                     minutes: 45
                 },
+                // No length given: none.
                 Slot {
                     day: date("2026-11-25"),
                     start: None,
-                    minutes: 30
+                    minutes: NO_LENGTH
                 },
                 Slot {
                     day: today(),
@@ -642,7 +643,10 @@ mod tests {
         // The details' field: comma-separated.
         assert_eq!(
             parse_slots("mon 14:00 45m, wed", today()).unwrap(),
-            draft_slots(&[("2026-11-23", Some("14:00"), 45), ("2026-11-25", None, 30)])
+            draft_slots(&[
+                ("2026-11-23", Some("14:00"), 45),
+                ("2026-11-25", None, NO_LENGTH)
+            ])
         );
         assert!(parse_slots("", today()).unwrap().is_empty());
         assert!(parse_slots("mon soon", today()).is_err());
