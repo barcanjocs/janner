@@ -21,20 +21,43 @@ use crate::style;
 
 /// A timeline's rows: half an hour each.
 pub const STEP: i64 = 30;
-/// A row's height, and how many are in sight at once: half a day.
+/// A row's height, and how many are in sight at once where the
+/// timeline doesn't fill its pane: half a day.
 const ROW: f32 = 20.;
 const ROWS_SHOWN: f32 = 24.;
+/// The least a filling timeline keeps, however long the tasks above it.
+const FILL_LEAST: f32 = 8. * ROW;
 
 /// A timeline's scrolling, and what it last opened on: a day (or the
 /// week from it, with its length), so it opens where `timeline_opens`
-/// says once, then stays where it's scrolled.
+/// says once, then stays where it's scrolled. One that `fills` takes
+/// the height its pane leaves it (the list's); else `ROWS_SHOWN` rows.
 #[derive(Default)]
 pub struct TimelineScroll {
     pub handle: ScrollHandle,
     opened: Cell<Option<(NaiveDate, usize)>>,
+    fills: bool,
 }
 
 impl TimelineScroll {
+    /// One that takes the height left to it.
+    pub fn filling() -> Self {
+        Self {
+            fills: true,
+            ..Self::default()
+        }
+    }
+
+    /// The box the rows scroll in: as tall as `ROWS_SHOWN` rows, or as
+    /// what's left, when it fills.
+    fn frame(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+        let frame = div().id(id).overflow_y_scroll().track_scroll(&self.handle);
+        match self.fills {
+            true => frame.flex_1().min_h(px(FILL_LEAST)),
+            false => frame.h(px(ROW * ROWS_SHOWN)).flex_none(),
+        }
+    }
+
     /// Scrolled to `opens` (minutes) the first time it shows `key`.
     fn open(&self, key: (NaiveDate, usize), opens: i64) {
         if self.opened.get() != Some(key) {
@@ -45,7 +68,10 @@ impl TimelineScroll {
 
     /// Scrolled as little as shows `from..to` (minutes), all of it.
     fn reveal(&self, from: i64, to: i64) {
-        let height = ROW * ROWS_SHOWN;
+        let height = match f32::from(self.handle.bounds().size.height) {
+            0. => ROW * ROWS_SHOWN,
+            height => height,
+        };
         let top = -f32::from(self.handle.offset().y);
         let (from, to) = (f32::from(y_of(from)), f32::from(y_of(to + STEP - 1)));
         let top = match (from < top, to > top + height) {
@@ -139,17 +165,16 @@ impl Janner {
         );
         column = column
             .child(
-                div()
-                    .id(ElementId::Name(
+                scroll
+                    .frame(ElementId::Name(
                         format!("timeline-{day}-{for_use:?}").into(),
                     ))
-                    .h(px(ROW * ROWS_SHOWN))
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll.handle)
                     .child(self.timeline_rows(day, worked, slot, for_use, cx)),
             )
             .children(self.untimed(day, cx));
-        column.into_any_element()
+        column
+            .when(scroll.fills, |column| column.flex_1().min_h_0())
+            .into_any_element()
     }
 
     /// A day's rows, midnight to midnight: the hour on its rows, booked
@@ -485,18 +510,23 @@ impl Janner {
             )));
             untimed = untimed.child(div().flex_1().min_w_0().children(self.untimed(date, cx)));
         }
+        // The days' tasks as tall as they are, up to half the pane (then
+        // scrolling); the timelines the rest.
         div()
             .v_flex()
+            .flex_1()
+            .min_h_0()
             .gap_1()
-            .child(week)
+            .pb_2()
             .child(
                 div()
-                    .id("week-timelines")
-                    .h(px(ROW * ROWS_SHOWN))
+                    .id("week-days")
+                    .flex_none()
+                    .max_h(relative(0.5))
                     .overflow_y_scroll()
-                    .track_scroll(&scroll.handle)
-                    .child(timelines),
+                    .child(week),
             )
+            .child(scroll.frame("week-timelines").child(timelines))
             .child(untimed)
             .into_any_element()
     }

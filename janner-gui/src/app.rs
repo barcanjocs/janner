@@ -492,7 +492,7 @@ impl Janner {
             families,
             list_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
-            list_timeline: Default::default(),
+            list_timeline: crate::calendar::TimelineScroll::filling(),
             details_timeline: Default::default(),
             booker_timeline: Default::default(),
             _subscriptions: Vec::new(),

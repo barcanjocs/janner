@@ -715,6 +715,10 @@ impl Janner {
                             .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx))),
                     ),
             );
+        // Today's or Tomorrow's timeline, under its tasks; filling what
+        // they leave, as the week's does.
+        let mut timeline = None;
+        let week = view == View::Week && !self.cursor.is_board();
         let body = match view {
             _ if self.cursor.is_board() => self.render_board(cx),
             View::Week => self.render_week(cx),
@@ -768,10 +772,14 @@ impl Janner {
                 }
                 // Today and Tomorrow: the day's timeline after its tasks.
                 if let (View::Today | View::Tomorrow, Some(day)) = (view, self.list_day()) {
-                    elements.push(
+                    timeline = Some(
                         div()
+                            .v_flex()
+                            .flex_1()
+                            .min_h_0()
                             .px_4()
                             .pt_4()
+                            .pb_2()
                             .child(self.timeline(
                                 day,
                                 view == View::Today,
@@ -779,8 +787,7 @@ impl Janner {
                                 crate::calendar::Use::Day,
                                 &self.list_timeline,
                                 cx,
-                            ))
-                            .into_any_element(),
+                            )),
                     );
                 }
                 div().v_flex().children(elements).into_any_element()
@@ -796,11 +803,9 @@ impl Janner {
             .children(self.list_top(cx))
             .child(
                 div()
-                    .id("list")
+                    .v_flex()
                     .flex_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.list_scroll)
-                    .pb_4()
+                    .min_h_0()
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -808,7 +813,32 @@ impl Janner {
                             cx.notify();
                         }),
                     )
-                    .child(body),
+                    .map(|area| match (week, timeline) {
+                        // The week lays out its own height.
+                        (true, _) => area.child(body),
+                        // The tasks as tall as they are, up to most of
+                        // the pane (then scrolling); the timeline the rest.
+                        (_, Some(timeline)) => area
+                            .child(
+                                div()
+                                    .id("list")
+                                    .flex_none()
+                                    .max_h(relative(0.6))
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.list_scroll)
+                                    .child(body),
+                            )
+                            .child(timeline),
+                        (_, None) => area.child(
+                            div()
+                                .id("list")
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.list_scroll)
+                                .pb_4()
+                                .child(body),
+                        ),
+                    }),
             )
     }
 
