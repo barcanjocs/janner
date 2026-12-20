@@ -13,7 +13,7 @@ use ratatui::text::Line;
 use std::time::{Duration, Instant};
 
 use super::*;
-use chrono::{Local, Utc};
+use chrono::{Datelike, Local, Utc};
 use janner_core::db::Db;
 use janner_core::details::{self, Item};
 use janner_core::views::week_start;
@@ -1605,15 +1605,17 @@ fn a_due_time_makes_it_overdue_once_it_passes() {
 
 #[test]
 fn the_days_booked_time_shows_under_its_tasks() {
-    let mut t = TestApp::on_today();
-    t.add("review on:today 9:00 1h")
-        .add("write on:today 14:00 2h")
-        .add("tidy on:today 30m");
-    let screen = t.screen_at(140, 30);
+    // Tomorrow's: Today's opens an hour before now, whenever the test
+    // runs; Tomorrow's in the morning.
+    let mut t = TestApp::new();
+    t.add("review on:tomorrow 9:00 1h")
+        .add("write on:tomorrow 14:00 2h")
+        .add("tidy on:tomorrow 30m")
+        .keys("4");
+    let screen = t.screen_at(140, 40);
     assert!(screen.contains("Booked  3h30"), "{screen}");
     // A row a half hour, top to bottom: the hours on theirs, filled
     // where booked, the task's name where a booking starts.
-    // Today's timeline marks the row it is now with ▶; either way.
     let on_row = |hour: &str, name: &str| {
         [" ", "▶"]
             .iter()
@@ -1624,8 +1626,13 @@ fn the_days_booked_time_shows_under_its_tasks() {
     assert!(screen.contains("+30m untimed"), "{screen}");
     // Timed ones first, in order.
     assert_eq!(t.rows()[1], "  [ ] review  09:00–10:00");
-    // The week: each day's timeline under its tasks, its total by it.
+    // The week: each day's timeline under its tasks, its total by it
+    // (the next week's, when tomorrow's a Monday).
     t.keys("5");
+    let tomorrow = t.app.planner.today() + chrono::Days::new(1);
+    if tomorrow.weekday() == chrono::Weekday::Mon {
+        t.keys("]");
+    }
     let week = t.screen_at(240, 30);
     assert!(week.contains("3h30"), "{week}");
     assert!(week.contains('█'), "{week}");
@@ -2081,9 +2088,13 @@ fn today_shows_how_the_day_is_going() {
             screen.contains("worked 1h of 1h booked · 15m unplanned"),
             "{screen}"
         );
-        // The worked lane beside the booked one, unplanned work shaded.
-        assert!(screen.contains("Worked  1h"), "{screen}");
-        assert!(screen.contains('▓'), "{screen}");
+        // The worked lane beside the booked one, unplanned work shaded:
+        // drawn from 08:00 (on screen it opens an hour before now).
+        let today = t.app.planner.today();
+        let (lines, _) = t.app.timeline(today, 80, 60, true, 8 * 60);
+        let text = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
+        assert!(text.contains("Worked  1h"), "{text}");
+        assert!(text.contains('▓'), "{text}");
     }
 }
 
