@@ -27,6 +27,18 @@ const ROW: f32 = 20.;
 const ROWS_SHOWN: f32 = 24.;
 /// The least a filling timeline keeps, however long the tasks above it.
 const FILL_LEAST: f32 = 8. * ROW;
+/// The hours' column, at the rows' left.
+const LABEL_WIDTH: f32 = 26.;
+
+/// The line between Booked and Worked, down the heading and every row.
+fn lane_divider(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h_full()
+        .mx_2()
+        .bg(cx.theme().muted_foreground.opacity(0.5))
+}
 
 /// A timeline's scrolling, and what it last opened on: a day (or the
 /// week from it, with its length), so it opens where `timeline_opens`
@@ -132,28 +144,41 @@ impl Janner {
             .filter(|w| matches!(w.kind, WorkKind::Planned | WorkKind::Unplanned))
             .map(|w| w.to - w.from)
             .sum();
+        // As wide as the rows' parts, so each lane's name heads it; the
+        // booked one's from the hours' column.
         column = column.child(
             div()
                 .h_flex()
-                .pb_1()
+                .gap_1()
                 .text_sm()
+                .child(div().w(px(LABEL_WIDTH)).flex_none())
                 .child(
-                    div()
-                        .flex_1()
-                        .h_flex()
-                        .gap_2()
-                        .child(div().font_semibold().child("Booked"))
-                        .child(div().text_color(theme.muted_foreground).child(match total {
-                            0 => "nothing yet".to_string(),
-                            n => quick_add::format_estimate(n),
-                        })),
+                    // Its name and total from the hours' column, taking no
+                    // room, so the lane's width matches the rows'.
+                    div().flex_1().px_1().relative().h(px(24.)).child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(-LABEL_WIDTH - 4.))
+                            .h_flex()
+                            .gap_2()
+                            .whitespace_nowrap()
+                            .child(div().font_semibold().child("Booked"))
+                            .child(div().text_color(theme.muted_foreground).child(match total {
+                                0 => "nothing yet".to_string(),
+                                n => quick_add::format_estimate(n),
+                            })),
+                    ),
                 )
                 .when(worked, |head| {
-                    head.child(
+                    head.child(lane_divider(cx)).child(
                         div()
                             .flex_1()
                             .h_flex()
                             .gap_2()
+                            .h(px(24.))
+                            .items_start()
+                            .px_1()
                             .child(div().font_semibold().child("Worked"))
                             .child(
                                 div()
@@ -275,7 +300,7 @@ impl Janner {
                 .gap_1()
                 .child(
                     div()
-                        .w(px(26.))
+                        .w(px(LABEL_WIDTH))
                         .flex_none()
                         .text_color(match here {
                             true => theme.primary,
@@ -287,6 +312,7 @@ impl Janner {
                         }),
                 )
                 .child(booked_cell)
+                .when(worked, |line| line.child(lane_divider(cx)))
                 .children(worked_cell);
             line = match for_use {
                 Use::Day => line
