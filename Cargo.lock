@@ -4145,7 +4145,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "janner"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "crossterm",
@@ -4155,7 +4155,7 @@ dependencies = [
 
 [[package]]
 name = "janner-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -4165,7 +4165,7 @@ dependencies = [
 
 [[package]]
 name = "janner-gui"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-channel",
  "chrono",
