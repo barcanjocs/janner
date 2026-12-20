@@ -338,7 +338,7 @@ impl Janner {
             .w(width)
             .h_full()
             .flex_none()
-            .child(self.pane_mark(Pane::Sidebar, cx))
+            .relative()
             .child(
                 // Its own width, else it keeps GPUI Kit's 255px whatever
                 // the pane's.
@@ -362,6 +362,16 @@ impl Janner {
                             .child(rows),
                     )
                     .footer(div().px_2().pb_2().child(new_area)),
+            )
+            // Laid over the sidebar's top, not above it, so the sidebar
+            // and its border run the pane's full height, as the details'.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(width)
+                    .child(self.pane_mark(Pane::Sidebar, cx)),
             )
     }
 
