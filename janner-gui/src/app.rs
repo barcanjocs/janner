@@ -58,6 +58,8 @@ pub enum Run {
     Theme,
     /// Light, dark, or as the system is, round.
     Appearance,
+    /// Quit: ⌘Q here, not the TUI's `q`, which the window leaves alone.
+    Quit,
 }
 
 pub struct PaletteEntry {
@@ -98,6 +100,7 @@ pub fn palette_entries(query: &str) -> Vec<PaletteEntry> {
             name: c.name,
             description: c.description,
             run: match c.key {
+                _ if c.name == "quit" => Run::Quit,
                 Some(key) => Run::Key(key),
                 None => Run::Named(c.name),
             },
@@ -1398,6 +1401,7 @@ impl Janner {
             Run::Named(name) => self.run_named(name, window, cx),
             Run::Theme => self.open_themes(window, cx),
             Run::Appearance => self.cycle_appearance(window, cx),
+            Run::Quit => cx.quit(),
         }
     }
 
@@ -1664,7 +1668,6 @@ impl Janner {
         let sidebar = self.pane == Pane::Sidebar;
         let details = self.pane == Pane::Details;
         match key {
-            Key::Char('q') | Key::CtrlC => cx.quit(),
             Key::CtrlD => self.scroll_details(1.),
             Key::CtrlU => self.scroll_details(-1.),
             Key::Char('?') => self.overlay = Some(Overlay::Help),

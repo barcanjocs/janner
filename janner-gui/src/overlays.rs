@@ -134,7 +134,11 @@ impl Janner {
                                                 .w(px(120.))
                                                 .flex_none()
                                                 .text_color(theme.primary)
-                                                .child(key.to_string()),
+                                                // The window quits on ⌘Q alone.
+                                                .child(match *key {
+                                                    "q  Ctrl+C" => "⌘Q".to_string(),
+                                                    key => key.to_string(),
+                                                }),
                                         )
                                         .child(
                                             div()
@@ -209,7 +213,8 @@ impl Janner {
                         // The key it stands for; the window's own have none.
                         .when_some(
                             match run {
-                                Run::Key(key) => Some(key),
+                                Run::Key(key) => Some(key.to_string()),
+                                Run::Quit => Some("⌘Q".to_string()),
                                 _ => None,
                             },
                             |row, key| {
@@ -220,7 +225,7 @@ impl Janner {
                                         .border_1()
                                         .border_color(theme.border)
                                         .text_xs()
-                                        .child(key.to_string()),
+                                        .child(key),
                                 )
                             },
                         )
