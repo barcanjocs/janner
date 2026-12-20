@@ -294,6 +294,17 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 
 ### Bookings
 
+- On the GUI's timelines (2026-12-20): drag a booking to move it, its
+  last row to resize (`Janner::moving`, core's `move_booking`, undoable;
+  a click without a move picks its task); now is a red line at the
+  minute; the night (`booking::is_night`, before 07:00 and from 22:00)
+  is tinted, its hours dimmer in the TUI too.
+- A timer left running (2026-12-20): while work runs, the GUI and the
+  TUI note the last input at most a minute apart in `last_active`;
+  the GUI, opening with that work still running `away_minutes` past it,
+  puts up the away question for the stretch since (away.rs's
+  `ask_about_left_running`), so `s` ends it at the last use.
+
 Decided with the maintainer 2026-11-22. A task has one due date, the
 latest it must be done by, and any number of bookings: time set aside
 to work on it, as a task may take several sittings before it's done.
@@ -497,6 +508,13 @@ addable without disturbing what's there:
   them, and a reused id would hand one task's time to another.
 - Quick add grows by new prefixes (`#tag`) without changing the existing
   ones.
+- Backups (2026-12-20, `janner-core/src/backup.rs`): `Db::open_at`
+  copies the db (`VACUUM INTO`, by way of a `.partial` name) into
+  `backups/` before running migration steps on an existing db
+  (`janner-before-vN-DATE.db`, kept), and once a day
+  (`janner-DATE.db`, the last 14 kept); the GUI also on its first tick
+  past midnight. A failed copy never stops the open. `backups/` and
+  `last_active` stay on the machine (files.rs).
 
 ### Repos
 

@@ -91,6 +91,12 @@ k Work   b A break   m A meeting   s Stopped at 12:03
 work ends some other way. With the window hidden, it's at the top of the
 menu bar's panel, and a `?` shows before the clock.
 
+Janner closed can't watch, so while a task runs it notes when you last
+used the computer (in `last_active`, see [Your data](data.md)). Opened
+again with the work still running long after that, a timer left going
+overnight, say, it asks the same question about the time since: `s`
+ends the work when you were last there.
+
 `away_minutes` in `settings.conf` sets how long counts as away; `0`
 turns the question off.
 

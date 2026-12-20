@@ -63,6 +63,8 @@ pub struct App {
     /// tests, which keep theirs in memory.
     settings: Settings,
     settings_path: Option<std::path::PathBuf>,
+    /// When a use with work running was last noted (`last_active`).
+    noted_active: Option<std::time::Instant>,
     /// The divider being dragged with the mouse.
     dragging: Option<Divider>,
     /// A slot being dragged out on a timeline with the mouse: its day and
@@ -249,6 +251,7 @@ impl App {
             hits: RefCell::default(),
             settings: Settings::default(),
             settings_path: None,
+            noted_active: None,
             dragging: None,
             booking_drag: None,
             last_click: None,
@@ -355,6 +358,26 @@ impl App {
     }
 
     /// Handles one key; returns true when the app should quit.
+    /// Someone's here: with work running, noted (at most a minute
+    /// apart), so the desktop app can ask about a timer left going after
+    /// (files.rs's `last_active`).
+    pub fn note_active(&mut self) {
+        let working = self
+            .planner
+            .running()
+            .is_some_and(|s| s.task_id.is_some() && s.detour.is_none());
+        let due = self
+            .noted_active
+            .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(60));
+        if working
+            && due
+            && let Some(dir) = self.settings_path.as_ref().and_then(|p| p.parent())
+        {
+            self.noted_active = Some(std::time::Instant::now());
+            let _ = janner_core::files::note_active(dir, chrono::Utc::now());
+        }
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
         if key.kind != KeyEventKind::Press {
             return false;

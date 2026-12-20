@@ -13,7 +13,7 @@ use std::time::Instant;
 use chrono::{Datelike, Local, Timelike, Utc};
 
 use crate::theme;
-use janner_core::booking::DAY_MINUTES;
+use janner_core::booking::{DAY_MINUTES, is_night};
 use janner_core::dailies;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
@@ -1630,8 +1630,14 @@ impl App {
                 _ => "  ".to_string(),
             };
             let here = now.is_some_and(|n| (row..next).contains(&n));
+            // The night's hours dimmer, so the day stands out.
+            let label_style = match (here, is_night(row)) {
+                (true, _) => theme::TITLE,
+                (_, true) => theme::BORDER,
+                _ => theme::DETAIL,
+            };
             let mut spans_out = vec![
-                Span::styled(label, if here { theme::TITLE } else { theme::DETAIL }),
+                Span::styled(label, label_style),
                 Span::styled(if here { "▶" } else { " " }, theme::TITLE),
             ];
             let taken = spans.iter().find(|&&(a, b, _)| a < next && b > row);

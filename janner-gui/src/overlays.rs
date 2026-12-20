@@ -68,6 +68,7 @@ impl Janner {
                     .w(px(width))
                     .max_h(relative(0.9))
                     .overflow_y_scroll()
+                    .track_scroll(&self.panel_scroll)
                     .p_4()
                     .rounded_lg()
                     .border_1()

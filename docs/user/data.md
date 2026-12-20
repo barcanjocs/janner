@@ -15,6 +15,13 @@ In it:
   projects show as boards (`boards`, by id), and the area in focus
   (`focus_area`). Plain `key=value` lines; delete it to go back to the
   defaults.
+- `backups/`: copies of `janner.db`, made the first time Janner opens
+  it each day (the last 14 days kept), and one before a newer Janner
+  changes how it's stored (kept until you delete it). To go back to one,
+  quit Janner and copy it over `janner.db`.
+- `last_active`: when you last used the computer with a task running,
+  so a timer left going can be asked about (see
+  [Time away](time.md#time-away-desktop-app-macos)).
 - `janner.lock`: held while Janner runs, so only one runs at a time.
   [Commands](cli.md) such as `janner add` don't need it: they work
   while Janner is open.

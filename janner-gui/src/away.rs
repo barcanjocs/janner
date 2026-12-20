@@ -6,18 +6,25 @@
 //!
 //! The question waits, in the window and atop the menu bar item's menu,
 //! until it's answered or the work it's about has ended.
+//!
+//! Janner closed, it can't watch: so while work runs it notes the last
+//! use of the computer (`last_active`, files.rs), and on opening, with
+//! the work still running long after that, asks the same about the time
+//! since (a timer left going overnight).
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
-use janner_core::quick_add;
 use janner_core::session::{Detour, Session};
+use janner_core::{files, quick_add};
 
 use crate::app::Janner;
 
 /// Input within this long means someone's at the computer.
 const PRESENT: TimeDelta = TimeDelta::seconds(5);
+/// How often the last use is noted, while work runs.
+const NOTE_EVERY: TimeDelta = TimeDelta::minutes(1);
 
 /// A stretch away from a running task, to ask about.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,12 +149,19 @@ impl Janner {
             self.away = None;
         }
         let threshold = TimeDelta::minutes(i64::from(self.settings.away_minutes));
-        let seen = self.away_watch.look(
-            Utc::now(),
-            idle(),
-            working.as_ref().map(|s| s.started_at),
-            threshold,
-        );
+        let (now, idle) = (Utc::now(), idle());
+        // Someone's here, with work running: noted, for after a close.
+        if working.is_some()
+            && idle.is_none_or(|idle| idle < PRESENT)
+            && self.noted_active.is_none_or(|at| now - at >= NOTE_EVERY)
+            && let Some(dir) = self.data_dir()
+        {
+            self.noted_active = Some(now);
+            let _ = files::note_active(&dir, now);
+        }
+        let seen =
+            self.away_watch
+                .look(now, idle, working.as_ref().map(|s| s.started_at), threshold);
         if let (Some((since, back)), Some(session)) = (seen, working) {
             match &mut self.away {
                 Some(away) => away.back = back,
@@ -159,6 +173,31 @@ impl Janner {
                     })
                 }
             }
+        }
+    }
+
+    /// On opening: work still running from before Janner closed, and
+    /// the computer last used (with it running) long enough ago to ask
+    /// about the time since.
+    pub fn ask_about_left_running(&mut self) {
+        let threshold = TimeDelta::minutes(i64::from(self.settings.away_minutes));
+        let Some(session) = self.planner.running().filter(|s| working(s)) else {
+            return;
+        };
+        let Some(since) = self
+            .data_dir()
+            .and_then(|dir| files::last_active(&dir))
+            .filter(|&at| at > session.started_at)
+        else {
+            return;
+        };
+        let back = Utc::now();
+        if threshold > TimeDelta::zero() && back - since >= threshold {
+            self.away = Some(Away {
+                session: session.id,
+                since,
+                back,
+            });
         }
     }
 

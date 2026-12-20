@@ -1344,7 +1344,9 @@ impl Janner {
         let theme = cx.theme().clone();
         let text = match (&self.line, &self.overlay) {
             (Some(line), _) => line.purpose.hint(),
-            (None, Some(Overlay::Help)) => "Any key closes the help.",
+            (None, Some(Overlay::Help)) => {
+                "j k or ↓ ↑ scroll · Space a page · any other key closes"
+            }
             (None, Some(Overlay::Slot { .. })) => {
                 "↑↓ pick · type to find a task or name a new one · Enter puts it there · Esc"
             }
@@ -1493,7 +1495,7 @@ impl Render for Janner {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     this.dragging = None;
-                    if this.drag.is_some() {
+                    if this.drag.is_some() || this.moving.is_some() {
                         this.finish_drag(crate::calendar::STEP, window, cx);
                     }
                 }),

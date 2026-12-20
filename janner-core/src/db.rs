@@ -184,6 +184,8 @@ const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub struct Db {
     conn: Connection,
+    /// Where it is, for its backups (backup.rs).
+    path: std::path::PathBuf,
 }
 
 #[derive(Debug)]
@@ -358,8 +360,25 @@ impl Db {
         // default (not WAL), so the db is one plain file while Janner is
         // closed, for jsync.
         conn.pragma_update(None, "foreign_keys", true)?;
+        // A copy first when this Janner is about to change the tables
+        // (not a new planner's); then the day's. Neither stops it opening.
+        let today = chrono::Local::now().date_naive();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if (1..MIGRATIONS.len() as i64).contains(&version) {
+            let _ = crate::backup::before_change(&conn, path, version, today);
+        }
         migrate(&mut conn)?;
-        Ok(Self { conn })
+        let _ = crate::backup::daily(&conn, path, today);
+        Ok(Self {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// `today`'s backup, unless there is one (for a Janner left open
+    /// past midnight). Whether it made one.
+    pub fn backup_daily(&self, today: NaiveDate) -> Result<bool, DbError> {
+        crate::backup::daily(&self.conn, &self.path, today)
     }
 
     /// SQLite's count of commits by other connections (`janner add` while
@@ -599,6 +618,25 @@ impl Db {
         let mut change = Change::default();
         task(&tx, id)?;
         change.created_bookings.push(insert_booking(&tx, id, slot)?);
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Booking `id` moved to `slot` (or made longer or shorter): dragged
+    /// on a timeline.
+    pub fn move_booking(&mut self, id: i64, slot: Slot) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut booking = tx.query_row(
+            &format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"),
+            [id],
+            read_booking,
+        )?;
+        change.bookings_before.push(booking.clone());
+        (booking.day, booking.start, booking.minutes) = (slot.day, slot.start, slot.minutes);
+        // Moved is booked anew: no longer a missed one let go.
+        booking.dismissed = false;
+        upsert_booking(&tx, &booking)?;
         tx.commit()?;
         Ok(change)
     }

@@ -265,6 +265,22 @@ struct Completion {
 }
 
 /// The booking picker: which task, and the slot as it stands.
+/// A booking grabbed on a timeline: where it is as it's dragged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moving {
+    pub booking: i64,
+    pub day: NaiveDate,
+    /// Minutes from midnight, and how long.
+    pub start: i64,
+    pub minutes: i64,
+    /// Where in it it was grabbed (minutes from its start), to move it by
+    /// that point; or, `resize`, its end follows the mouse.
+    grab: i64,
+    resize: bool,
+    /// Whether it's left where it was (else a click: its task's picked).
+    moved: bool,
+}
+
 pub struct Booker {
     pub task: i64,
     pub day: NaiveDate,
@@ -377,6 +393,10 @@ pub struct Janner {
     pub cursor: Cursor,
     pub settings: Settings,
     settings_path: Option<PathBuf>,
+    /// When the last use with work running was noted (away.rs).
+    pub noted_active: Option<chrono::DateTime<chrono::Utc>>,
+    /// The day the planner was last backed up (opening backs it up).
+    backed_up: NaiveDate,
     pub pane: Pane,
     /// The details' selected item, an index into the task's items.
     pub detail_item: usize,
@@ -389,6 +409,8 @@ pub struct Janner {
     /// A slot being dragged out on a timeline: its day and first and last
     /// rows' start and end (minutes from midnight).
     pub drag: Option<(NaiveDate, i64, i64)>,
+    /// A booking being moved, or made longer or shorter, on a timeline.
+    pub moving: Option<Moving>,
     /// A pane border being dragged.
     pub dragging: Option<Divider>,
     pub focus: FocusHandle,
@@ -396,6 +418,8 @@ pub struct Janner {
     pub families: Vec<Family>,
     pub list_scroll: ScrollHandle,
     pub details_scroll: ScrollHandle,
+    /// An overlay's panel's, as the help's keys scroll it.
+    pub panel_scroll: ScrollHandle,
     /// The timelines' scrolling: Today's, Tomorrow's or the week's; the
     /// day the details show (Month); the booking picker's.
     pub list_timeline: crate::calendar::TimelineScroll,
@@ -487,11 +511,13 @@ impl Janner {
             rating: None,
             focus_view: false,
             drag: None,
+            moving: None,
             dragging: None,
             focus,
             families,
             list_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
+            panel_scroll: ScrollHandle::new(),
             list_timeline: crate::calendar::TimelineScroll::filling(),
             details_timeline: Default::default(),
             booker_timeline: Default::default(),
@@ -504,7 +530,10 @@ impl Janner {
             away: None,
             folded_areas: Default::default(),
             away_watch: Watch::default(),
+            noted_active: None,
+            backed_up: chrono::Local::now().date_naive(),
         };
+        janner.ask_about_left_running();
         janner.apply_theme(window, cx);
         janner.refresh_menu_bar();
         janner
@@ -528,8 +557,22 @@ impl Janner {
             self.focus_view = false;
         }
         self.watch_away();
+        // Open past midnight: the new day's backup (backup.rs; opening
+        // made the first).
+        let today = chrono::Local::now().date_naive();
+        if self.backed_up != today {
+            self.backed_up = today;
+            if let Err(e) = self.planner.backup_daily() {
+                eprintln!("janner: {e}");
+            }
+        }
         self.refresh_menu_bar();
         cx.notify();
+    }
+
+    /// Janner's data dir: where the settings are.
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        Some(self.settings_path.as_ref()?.parent()?.to_path_buf())
     }
 
     pub fn views(&self) -> Views<'_> {
@@ -1636,7 +1679,80 @@ impl Janner {
         Some((day, start.min(to), start.max(to)))
     }
 
+    /// A booking grabbed at the row starting at `row`: to move it, or
+    /// (`resize`, its last row) make it longer or shorter.
+    #[allow(clippy::too_many_arguments)]
+    pub fn grab_booking(
+        &mut self,
+        booking: i64,
+        day: NaiveDate,
+        start: i64,
+        minutes: i64,
+        row: i64,
+        resize: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.moving = Some(Moving {
+            booking,
+            day,
+            start,
+            minutes,
+            grab: row - start,
+            resize,
+            moved: false,
+        });
+        cx.notify();
+    }
+
+    /// The grabbed booking dragged over the row starting at `row`, on its
+    /// day: there, or ending there.
+    pub fn drag_booking(&mut self, day: NaiveDate, row: i64, cx: &mut Context<Self>) {
+        let Some(moving) = &mut self.moving else {
+            return;
+        };
+        if moving.day != day {
+            return;
+        }
+        let (start, minutes) = match moving.resize {
+            true => (
+                moving.start,
+                (row + crate::calendar::STEP - moving.start)
+                    .clamp(BOOKING_STEP, DAY_MINUTES - moving.start),
+            ),
+            false => (
+                (row - moving.grab).clamp(0, DAY_MINUTES - moving.minutes),
+                moving.minutes,
+            ),
+        };
+        if (start, minutes) != (moving.start, moving.minutes) {
+            (moving.start, moving.minutes, moving.moved) = (start, minutes, true);
+            cx.notify();
+        }
+    }
+
     pub fn finish_drag(&mut self, step: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(moving) = self.moving.take() {
+            let task = self
+                .planner
+                .bookings()
+                .iter()
+                .find(|b| b.id == moving.booking)
+                .map(|b| b.task_id);
+            match (moving.moved, task) {
+                (true, _) => {
+                    let done = self.planner.move_booking(
+                        moving.booking,
+                        moving.day,
+                        moving.start,
+                        moving.minutes,
+                    );
+                    self.act(done, window, cx);
+                }
+                (false, Some(task)) => self.go_to_task(task, window, cx),
+                (false, None) => {}
+            }
+            return cx.notify();
+        }
         let Some((day, from, to)) = self.dragged() else {
             return;
         };
@@ -1678,7 +1794,10 @@ impl Janner {
         match key {
             Key::CtrlD => self.scroll_details(1.),
             Key::CtrlU => self.scroll_details(-1.),
-            Key::Char('?') => self.overlay = Some(Overlay::Help),
+            Key::Char('?') => {
+                self.panel_scroll.set_offset(point(px(0.), px(0.)));
+                self.overlay = Some(Overlay::Help)
+            }
             Key::Char('/') => self.open_palette(window, cx),
             Key::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
             Key::Tab => {
@@ -1825,8 +1944,22 @@ impl Janner {
             return true;
         }
         match &self.overlay {
+            // j k (or the arrows, Space) scroll it; any other key closes.
             Some(Overlay::Help) => {
-                self.overlay = None;
+                let by = match keystroke.key.as_str() {
+                    "j" | "down" => 60.,
+                    "k" | "up" => -60.,
+                    "space" | "pagedown" => 400.,
+                    "pageup" => -400.,
+                    _ => {
+                        self.overlay = None;
+                        return true;
+                    }
+                };
+                let handle = &self.panel_scroll;
+                let offset = handle.offset();
+                let y = (-f32::from(offset.y) + by).clamp(0., f32::from(handle.max_offset().y));
+                handle.set_offset(point(offset.x, px(-y)));
                 cx.notify();
                 return true;
             }

@@ -252,6 +252,12 @@ impl Planner {
         self.today
     }
 
+    /// Today's backup of the planner, unless there is one (backup.rs):
+    /// for a Janner kept open past midnight. Whether it made one.
+    pub fn backup_daily(&self) -> Result<bool, DbError> {
+        self.db.backup_daily(chrono::Local::now().date_naive())
+    }
+
     pub fn task(&self, id: i64) -> Option<&Task> {
         self.tasks.iter().find(|t| t.id == id)
     }
@@ -570,5 +576,34 @@ mod tests {
         assert_eq!(views.first_free(tomorrow, 150), None);
         // An earlier booking opens it earlier, on its row.
         assert_eq!(views.timeline_opens(&[tomorrow], 30), 6 * 60);
+    }
+
+    #[test]
+    fn a_booking_moves_and_undo_puts_it_back() {
+        let mut tmp = Tmp::new();
+        let id = tmp.add("swim");
+        let tomorrow = tmp.planner.today().succ_opt().unwrap();
+        let done = tmp.planner.book(id, tomorrow, 9 * 60, 60).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let booking = tmp.planner.bookings()[0].id;
+        let slot = |tmp: &Tmp| {
+            let b = &tmp.planner.bookings()[0];
+            (
+                b.id,
+                b.slot()
+                    .span()
+                    .map(|(from, _)| from.format("%H:%M").to_string()),
+                b.minutes,
+            )
+        };
+        let done = tmp
+            .planner
+            .move_booking(booking, tomorrow, 22 * 60 + 30, 90)
+            .unwrap();
+        assert_eq!(done.summary, "Moved swim to tomorrow 22:30–24:00.");
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(slot(&tmp), (booking, Some("22:30".to_string()), 90));
+        tmp.planner.undo().unwrap();
+        assert_eq!(slot(&tmp), (booking, Some("09:00".to_string()), 60));
     }
 }

@@ -399,6 +399,32 @@ impl Planner {
         Ok(Done::new(change, summary, Some(id)))
     }
 
+    /// Booking `id` moved to `day` from `start` for `minutes`: dragged on
+    /// a timeline, or made longer or shorter there.
+    pub fn move_booking(
+        &mut self,
+        id: i64,
+        day: NaiveDate,
+        start: i64,
+        minutes: i64,
+    ) -> Result<Done, DbError> {
+        let Some(booking) = self.bookings().iter().find(|b| b.id == id).cloned() else {
+            return Err(DbError::Invalid("That booking is gone.".to_string()));
+        };
+        let task = self.task_or_err(booking.task_id)?;
+        let change = self
+            .db
+            .move_booking(id, booking::slot(day, start, minutes))?;
+        let summary = format!(
+            "Moved {} to {} {}–{}.",
+            task.title,
+            fmt_day(day, self.today()),
+            clock(start),
+            clock(start + minutes)
+        );
+        Ok(Done::new(change, summary, Some(booking.task_id)))
+    }
+
     /// A task from `line`, booked on `day` from `start` for `minutes`.
     pub fn add_in_slot(
         &mut self,

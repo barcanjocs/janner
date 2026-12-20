@@ -5,6 +5,7 @@
 //! any other front end build on it; nothing here draws or reads keys.
 
 pub mod actions;
+pub mod backup;
 pub mod booking;
 pub mod choices;
 pub mod commands;

@@ -14,6 +14,15 @@ pub const DAY_MINUTES: i64 = 24 * 60;
 /// Where a day's free time starts, a day not today: the morning, not
 /// midnight. And where its timeline opens, unless booked earlier.
 pub const DAY_OPENS: i64 = 8 * 60;
+/// The night, shaded on timelines so the day stands out: before 07:00
+/// and from 22:00.
+pub const NIGHT_ENDS: i64 = 7 * 60;
+pub const NIGHT_STARTS: i64 = 22 * 60;
+
+/// Whether the half hour from `minutes` is night (`NIGHT_ENDS`).
+pub fn is_night(minutes: i64) -> bool {
+    !(NIGHT_ENDS..NIGHT_STARTS).contains(&minutes)
+}
 
 /// `minutes` (0 or more) rounded up to a multiple of `step`.
 pub fn round_up(minutes: i64, step: i64) -> i64 {

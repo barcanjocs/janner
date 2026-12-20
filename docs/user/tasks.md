@@ -114,6 +114,9 @@ as it needs, and shows on each day it's booked, and on its due day.
   Week) marks out a slot and asks what goes in it: an open task (the
   selected one first; type to find another) or a new one, typed as quick
   add takes it (`call mum p:home`), made in that slot.
+- In the desktop app, drag a booking on a timeline to move it; drag its
+  last row to make it longer or shorter (the pointer shows which). A
+  click on it picks its task. `u` undoes a move.
 - `t` books the selected task for today, `/schedule-tomorrow` for tomorrow (no time, the
   default length); the same key again takes that day's booking off.
 - In the details, the *on* field lists its bookings from today on,

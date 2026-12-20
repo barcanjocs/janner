@@ -210,7 +210,9 @@ fn run(terminal: &mut DefaultTerminal, app: &mut app::App) -> io::Result<()> {
         execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
 
         if event::poll(std::time::Duration::from_millis(100))? {
-            match event::read()? {
+            let event = event::read()?;
+            app.note_active();
+            match event {
                 Event::Key(key) if app.handle_key(key) => return Ok(()),
                 Event::Mouse(mouse) => app.handle_mouse(mouse, std::time::Instant::now()),
                 Event::Paste(text) => app.paste(&text),

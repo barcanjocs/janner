@@ -62,7 +62,7 @@ the other task keys need the list.
 | `.` | Show or hide done and dropped tasks and archived projects |
 | `<` / `>` | Move the focused pane's border left / right (remembered) |
 | `/` | Command palette |
-| `?` | All keys |
+| `?` | All keys (`j` `k` or `Space` scroll them in the desktop app) |
 | `q` or `Ctrl+C` | Quit (in the desktop app, `⌘Q` alone) |
 
 See [Views](views.md).

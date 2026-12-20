@@ -10,7 +10,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use janner_core::booking::DAY_MINUTES;
+use janner_core::booking::{DAY_MINUTES, is_night};
 use janner_core::describe::WorkKind;
 use janner_core::quick_add;
 use janner_core::task::Status;
@@ -216,13 +216,32 @@ impl Janner {
     ) -> Div {
         let theme = cx.theme().clone();
         let views = self.views();
-        let timed = views.timed(day);
+        // The day's timed bookings, the one being moved (if on this day)
+        // where it's been dragged to.
+        let moving = self.moving.filter(|m| m.day == day);
+        let timed = views
+            .day_bookings(day)
+            .into_iter()
+            .filter_map(|b| {
+                let (from, _) = b.slot().span()?;
+                let from = i64::from(from.hour() * 60 + from.minute());
+                let title = self
+                    .planner
+                    .task(b.task_id)
+                    .map_or("", |t| t.title.as_str());
+                Some(match moving.filter(|m| m.booking == b.id) {
+                    Some(m) => (m.start, m.start + m.minutes, b.id, title),
+                    None => (from, from + b.minutes, b.id, title),
+                })
+            })
+            .collect::<Vec<_>>();
         let worked_spans = match worked {
             true => views.worked(day),
             false => Vec::new(),
         };
         let now = Local::now();
         let now = (day == now.date_naive()).then(|| i64::from(now.hour() * 60 + now.minute()));
+        let night = theme.muted.opacity(0.35);
         let dragged = self
             .dragged()
             .filter(|(on, ..)| *on == day)
@@ -240,6 +259,10 @@ impl Janner {
             };
             let taken = timed.iter().find(|&&(a, b, ..)| a < next && b > row);
             let starts = taken.filter(|&&(a, ..)| (row..next).contains(&a));
+            let dark = is_night(row);
+            // A booking's last row, of one longer than a row: dragging
+            // there makes it longer or shorter; elsewhere, moves it.
+            let grip = taken.filter(|&&(a, b, ..)| next >= b && b - a > STEP);
             let drag = dragged.is_some_and(|(from, to)| from < next && to > row);
             let in_slot = slot.is_some_and(|(from, to)| from < next && to > row);
             let booked_cell = div()
@@ -250,9 +273,14 @@ impl Janner {
                 .whitespace_nowrap()
                 .border_t_1()
                 .border_color(theme.border.opacity(0.5))
+                .when(dark, |cell| cell.bg(night))
                 .when_some(taken, |cell, _| {
                     cell.bg(style::booked(cx))
                         .text_color(theme.primary_foreground)
+                })
+                .when(taken.is_some() && for_use == Use::Day, |cell| match grip {
+                    Some(_) => cell.cursor_row_resize(),
+                    None => cell.cursor_grab(),
                 })
                 .when(drag, |cell| cell.bg(style::unplanned(cx)))
                 // Red only where the slot itself meets a booking: a row is
@@ -278,6 +306,7 @@ impl Janner {
                     .whitespace_nowrap()
                     .border_t_1()
                     .border_color(theme.border.opacity(0.5))
+                    .when(dark, |cell| cell.bg(night))
                     .when_some(span, |cell, w| {
                         // Each block's text in the colour made to sit on it.
                         let (bg, ink) = match w.kind {
@@ -295,40 +324,67 @@ impl Janner {
             let id = ElementId::named_usize(format!("{day}-{for_use:?}"), row as usize);
             let mut line = div()
                 .id(id)
+                .relative()
                 .h_flex()
-                .h(px(20.))
+                .h(px(ROW))
                 .gap_1()
                 .child(
                     div()
                         .w(px(LABEL_WIDTH))
                         .flex_none()
-                        .text_color(match here {
-                            true => theme.primary,
-                            false => theme.muted_foreground,
+                        .text_color(match (here, dark) {
+                            (true, _) => theme.primary,
+                            (_, true) => theme.muted_foreground.opacity(0.6),
+                            _ => theme.muted_foreground,
                         })
-                        .child(match here {
-                            true => format!("{label}▶"),
-                            false => label,
-                        }),
+                        .child(label),
                 )
                 .child(booked_cell)
                 .when(worked, |line| line.child(lane_divider(cx)))
-                .children(worked_cell);
+                .children(worked_cell)
+                // Now: a line across the lanes, at the minute.
+                .when_some(now.filter(|_| here), |line, now| {
+                    line.child(
+                        div()
+                            .absolute()
+                            .left(px(LABEL_WIDTH))
+                            .right_0()
+                            .top(px(ROW * (now - row) as f32 / STEP as f32 - 1.))
+                            .h(px(2.))
+                            .bg(theme.danger),
+                    )
+                });
             line = match for_use {
-                Use::Day => line
-                    .on_mouse_down(
+                // On a booking: grab it (to move, or from its last row to
+                // make longer or shorter; a click selects its task). Else:
+                // drag out a new one.
+                Use::Day => {
+                    let grabbed = taken.map(|&(from, to, booking, _)| (from, to, booking));
+                    let resize = grip.is_some();
+                    line.on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| this.drag_slot(day, row, row, cx)),
+                        cx.listener(move |this, _, _, cx| match grabbed {
+                            Some((from, to, booking)) => {
+                                this.grab_booking(booking, day, from, to - from, row, resize, cx)
+                            }
+                            None => this.drag_slot(day, row, row, cx),
+                        }),
                     )
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        if event.pressed_button == Some(MouseButton::Left) && this.drag.is_some() {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            return;
+                        }
+                        if this.moving.is_some() {
+                            this.drag_booking(day, row, cx);
+                        } else if this.drag.is_some() {
                             this.drag_slot(day, row, row, cx);
                         }
                     }))
                     .on_mouse_up(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| this.finish_drag(STEP, window, cx)),
-                    ),
+                    )
+                }
                 Use::Booker => line
                     .on_mouse_down(
                         MouseButton::Left,
