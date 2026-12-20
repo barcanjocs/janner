@@ -40,9 +40,17 @@ break, or both:
   it down, turning yellow (`break's over`) once it's up.
 
 `50/10` sets 50 minutes of work and 10 of break, keeping the mode;
-`hard 45` sets the work alone. While one runs, the top bar shows what's
-left (`pomodoro 18:32 left`), the menu bar's panel too, and the menu bar
-item marks a break earned `✓` and one over `!`.
+`hard 45` sets the work alone.
+
+While one runs:
+
+- The top bar shows a small bar filling as the stretch goes, the time
+  left and what it is (`24:57 left`); past it, `+02:10 break earned`.
+- The menu bar item shows the time left after a pie that fills by
+  quarters (`◔ 18:32`), `✓ +02:10` once a break's earned, `! +01:05`
+  once one's over.
+- The menu bar's panel has a card with the time large, a bar across, and
+  a dot for each pomodoro done today.
 
 A stretch counts from when that work started: `w` on another task
 starts a new one. Only work started after pomodoros were turned on

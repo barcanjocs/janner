@@ -5,7 +5,7 @@
 use chrono::{DateTime, Utc};
 use gpui_kit::*;
 use janner_core::planner::Planner;
-use janner_core::pomodoro::{Phase, Pomodoro};
+use janner_core::pomodoro::{self, Phase, Pomodoro};
 use janner_core::session::{Detour, fmt_clock};
 
 use crate::app::{Janner, Purpose};
@@ -44,19 +44,23 @@ fn title(planner: &Planner, pomodoro: &Pomodoro, now: DateTime<Utc>, asking: boo
     let Some(running) = planner.running() else {
         return String::new();
     };
-    // A break earned `✓`, one over `!`: time to change, at a glance.
-    let mark = match (running.detour, planner.pomodoro(pomodoro, now)) {
+    let name = cut(&planner.session_name(running), BAR_NAME);
+    // A pomodoro: its time left after a pie that fills as it goes, or
+    // past it after `✓` (a break earned) or `!` (one over).
+    if let Some(phase) = planner.pomodoro(pomodoro, now).filter(|_| !asking) {
+        let mark = match phase {
+            Phase::Earned { .. } => '✓',
+            Phase::Rested { .. } => '!',
+            _ => pomodoro::pie(phase.progress(pomodoro)),
+        };
+        return format!(" {mark} {} {name}", phase.time());
+    }
+    let mark = match running.detour {
         _ if asking => "? ",
-        (_, Some(Phase::Earned { .. })) => "✓ ",
-        (_, Some(Phase::Rested { .. })) => "! ",
-        (Some(_), _) => "◌ ",
-        (None, _) => "",
+        Some(_) => "◌ ",
+        None => "",
     };
-    format!(
-        " {mark}{} {}",
-        fmt_clock(running.duration(now)),
-        cut(&planner.session_name(running), BAR_NAME)
-    )
+    format!(" {mark}{} {name}", fmt_clock(running.duration(now)))
 }
 
 impl Janner {
@@ -177,6 +181,28 @@ mod tests {
         let shown = title(&t.planner, &Pomodoro::default(), Utc::now(), false);
         assert!(shown.starts_with(" ◌ 00:00:0"), "{shown}");
         assert!(shown.ends_with(" Break"), "{shown}");
+    }
+
+    #[test]
+    fn a_pomodoro_shows_its_time_left_after_a_pie() {
+        use janner_core::pomodoro::Mode;
+        let mut t = Tmp::new();
+        let notes = t.act(|p| p.add("write notes", None)).unwrap();
+        t.act(|p| p.work_on(notes));
+        let soft = Pomodoro {
+            mode: Mode::Soft,
+            ..Pomodoro::default()
+        };
+        let now = Utc::now();
+        // Just begun: an empty pie, 25 minutes (or a second less) left.
+        let shown = title(&t.planner, &soft, now, false);
+        assert!(shown.starts_with(" ◯ 2"), "{shown}");
+        assert!(shown.ends_with(" write notes"), "{shown}");
+        // Halfway, a half; past it, a break earned and how long over.
+        let later = |m| now + chrono::TimeDelta::minutes(m);
+        assert!(title(&t.planner, &soft, later(13), false).starts_with(" ◑ 1"));
+        let earned = title(&t.planner, &soft, later(27), false);
+        assert!(earned.starts_with(" ✓ +0"), "{earned}");
     }
 
     #[test]

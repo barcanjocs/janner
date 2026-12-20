@@ -101,6 +101,8 @@ impl Render for Panel {
         let last = planner.last_work_task().cloned();
         let away = janner.away;
         let phase = janner.pomodoro_phase();
+        let pomodoro = janner.settings.pomodoro;
+        let done_today = planner.pomodoros_on(&pomodoro, planner.today(), now);
         let today = janner.views().day_summary(planner.today());
         let clock = Local::now().time();
         let booked = planner
@@ -348,20 +350,81 @@ impl Render for Panel {
             plan = plan.child(start_row(id, title, slot, cx));
         }
 
-        // The pomodoro's time, in colour once it's time to change.
-        if let Some(phase) = phase {
-            header = header.child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(match phase {
-                        Phase::Earned { .. } => crate::style::earned(cx).0,
-                        Phase::Rested { .. } => theme.warning,
-                        _ => muted,
-                    })
-                    .child(phase.label()),
-            );
-        }
+        // The pomodoro: its time large, what that is, a bar across as it
+        // goes, and a dot for each done today; tinted in its colour (the
+        // break's, earned, over).
+        let pomodoro_card = phase.map(|phase| {
+            let colour = match phase {
+                Phase::Working { .. } => theme.primary,
+                Phase::Resting { .. } => theme.info,
+                Phase::Earned { .. } => crate::style::earned(cx).0,
+                Phase::Rested { .. } => theme.warning,
+            };
+            let dots = match done_today {
+                0 => String::new(),
+                n if n <= 8 => "●".repeat(n),
+                n => format!("●×{n}"),
+            };
+            div()
+                .v_flex()
+                .gap_2()
+                .p_3()
+                .rounded_lg()
+                .bg(colour.opacity(0.12))
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_between()
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_baseline()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_xl()
+                                        .font_semibold()
+                                        .text_color(colour)
+                                        .child(phase.time()),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(match phase.due() {
+                                            true => colour,
+                                            false => muted,
+                                        })
+                                        .when(phase.due(), |word| word.font_semibold())
+                                        .child(match phase.resting() {
+                                            true => phase.word().to_string(),
+                                            false => format!("{} · pomodoro", phase.word()),
+                                        }),
+                                ),
+                        )
+                        .when(!dots.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colour)
+                                    .child(format!("{dots} today")),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .h(px(6.))
+                        .w_full()
+                        .rounded_full()
+                        .bg(colour.opacity(0.2))
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(phase.progress(&pomodoro)))
+                                .bg(colour),
+                        ),
+                )
+        });
         let rule = || div().h(px(1.)).w_full().bg(theme.border);
         // As tall as what it shows (not the window: the window's fitted to
         // it, after each layout, so nothing's cut off).
@@ -403,6 +466,7 @@ impl Render for Panel {
             .rounded_lg()
             .text_color(theme.foreground)
             .child(header)
+            .children(pomodoro_card)
             .children(away_box)
             .child(actions)
             .child(rule())
@@ -464,7 +528,7 @@ impl Janner {
         };
         let header = header
             + if self.pomodoro_phase().is_some() {
-                24.
+                84.
             } else {
                 0.
             };

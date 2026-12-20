@@ -317,7 +317,18 @@ impl App {
                 Phase::Rested { .. } => Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
                 _ => theme::NOTICE,
             };
-            spans.push(Span::styled(format!("  {}", phase.label()), style));
+            // A bar of eight that fills as it goes, the time, what it is.
+            let filled = (phase.progress(&self.settings.pomodoro) * 8.).round() as usize;
+            spans.push(Span::styled(format!("  {}", "▰".repeat(filled)), style));
+            spans.push(Span::styled("▱".repeat(8 - filled.min(8)), theme::DETAIL));
+            spans.push(Span::styled(format!(" {}", phase.time()), style));
+            spans.push(Span::styled(
+                format!(" {}", phase.word()),
+                match phase.due() {
+                    true => style,
+                    false => theme::DETAIL,
+                },
+            ));
         }
         Line::from(spans)
     }

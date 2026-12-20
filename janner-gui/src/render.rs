@@ -202,15 +202,36 @@ impl Janner {
                     .into_iter()
                     .map(|d| div().text_color(quiet).child(format!("· {d}"))),
             )
-            // The pomodoro's time: what's left, or (the bar turned) that
-            // the break's earned or over.
+            // The pomodoro: a small bar filling as its stretch goes, the
+            // time left (or past it) and what that is; the bar takes the
+            // whole strip's colour once a break's earned or over.
             .children(self.pomodoro_phase().map(|phase| {
+                let progress = phase.progress(&self.settings.pomodoro);
                 div()
-                    .px_2()
-                    .rounded_md()
-                    .when(!phase.due(), |pill| pill.text_color(quiet))
-                    .when(phase.due(), |pill| pill.font_semibold())
-                    .child(phase.label())
+                    .h_flex()
+                    .gap_2()
+                    .ml_2()
+                    .child(
+                        div()
+                            .w(px(56.))
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(ink.opacity(0.2))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .w(relative(progress))
+                                    .bg(ink.opacity(0.85)),
+                            ),
+                    )
+                    .child(div().font_semibold().child(phase.time()))
+                    .child(
+                        div()
+                            .text_color(quiet)
+                            .when(phase.due(), |word| word.font_semibold().text_color(ink))
+                            .child(phase.word()),
+                    )
             }))
     }
 

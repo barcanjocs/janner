@@ -267,6 +267,71 @@ impl Phase {
     pub fn due(&self) -> bool {
         matches!(self, Phase::Earned { .. } | Phase::Rested { .. })
     }
+
+    /// Whether it's the break's (else the work's).
+    pub fn resting(&self) -> bool {
+        matches!(self, Phase::Resting { .. } | Phase::Rested { .. })
+    }
+
+    /// How far through its stretch, 0 to 1 (1 once it's due).
+    pub fn progress(&self, pomodoro: &Pomodoro) -> f32 {
+        let (left, of) = match *self {
+            Phase::Working { left } => (left, pomodoro.work),
+            Phase::Resting { left } => (left, pomodoro.rest),
+            Phase::Earned { .. } | Phase::Rested { .. } => return 1.,
+        };
+        let of = (i64::from(of) * 60).max(1) as f32;
+        (1. - left.num_seconds() as f32 / of).clamp(0., 1.)
+    }
+
+    /// The time it shows: what's left, or `+02:10` past it.
+    pub fn time(&self) -> String {
+        match *self {
+            Phase::Working { left } | Phase::Resting { left } => mmss(left),
+            Phase::Earned { over } | Phase::Rested { over } => format!("+{}", mmss(over)),
+        }
+    }
+
+    /// What the time is: `left`, `break`, `break earned`, `break's over`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Phase::Working { .. } => "left",
+            Phase::Resting { .. } => "of break left",
+            Phase::Earned { .. } => "break earned",
+            Phase::Rested { .. } => "break's over",
+        }
+    }
+}
+
+/// A pie for `progress` (0 to 1), by quarters: `◯ ◔ ◑ ◕ ●`, for the
+/// menu bar, where only text goes.
+pub fn pie(progress: f32) -> char {
+    const PIES: [char; 5] = ['◯', '◔', '◑', '◕', '●'];
+    PIES[((progress.clamp(0., 1.) * 4.).floor() as usize).min(4)]
+}
+
+impl Planner {
+    /// The pomodoros done on `day`: its stretches of work as long as
+    /// pomodoros' work, since they were turned on.
+    pub fn pomodoros_on(
+        &self,
+        pomodoro: &Pomodoro,
+        day: chrono::NaiveDate,
+        now: DateTime<Utc>,
+    ) -> usize {
+        if pomodoro.mode == Mode::Off {
+            return 0;
+        }
+        let since = pomodoro.since.unwrap_or(DateTime::<Utc>::MIN_UTC);
+        let work = TimeDelta::minutes(i64::from(pomodoro.work));
+        self.sessions()
+            .iter()
+            .filter(|s| s.task_id.is_some() && s.ended_at.is_some())
+            .filter(|s| s.started_at >= since)
+            .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
+            .filter(|s| s.duration(now) >= work - TimeDelta::minutes(1))
+            .count()
+    }
 }
 
 /// A countdown or overrun as the bars show it: `18:32`.
@@ -304,5 +369,22 @@ mod tests {
         assert!(p.parse("0/5", now).is_err());
         assert!(p.parse("sometimes", now).is_err());
         assert_eq!(hard.describe(), "Pomodoros hard: 50m work, 10m break.");
+        // Half through 50 minutes: half a pie.
+        let half = Phase::Working {
+            left: TimeDelta::minutes(25),
+        };
+        assert_eq!(
+            (half.progress(&hard), pie(half.progress(&hard))),
+            (0.5, '◑')
+        );
+        assert_eq!(half.time(), "25:00");
+        let over = Phase::Earned {
+            over: TimeDelta::seconds(130),
+        };
+        assert_eq!(
+            (over.progress(&hard), over.time()),
+            (1., "+02:10".to_string())
+        );
+        assert_eq!(pie(0.), '◯');
     }
 }

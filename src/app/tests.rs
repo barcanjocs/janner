@@ -767,10 +767,12 @@ fn pomodoros_are_set_by_a_line_and_show_on_the_strip() {
     assert_eq!(t.status(), "Pomodoros soft: 50m work, 10m break.");
     t.select("write").keys("w");
     let strip = t.app.strip_line().to_string();
+    // An empty bar, the time left, what it is.
     assert!(
-        strip.contains("pomodoro 49:5") || strip.contains("pomodoro 50:00"),
+        strip.contains("▱▱▱▱▱▱▱▱ 49:5") || strip.contains("▱▱▱▱▱▱▱▱ 50:00"),
         "{strip}"
     );
+    assert!(strip.ends_with(" left"), "{strip}");
 }
 
 #[test]
