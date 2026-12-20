@@ -174,6 +174,8 @@ enum Purpose {
     RenameArea(i64),
     AddProject,
     AddArea,
+    /// The pomodoro settings, as a line (`soft 25/5`).
+    Pomodoro,
 }
 
 impl Purpose {
@@ -196,6 +198,7 @@ impl Purpose {
             Purpose::RenameArea(_) => "Rename the area".to_string(),
             Purpose::AddProject => "New project".to_string(),
             Purpose::AddArea => "New area".to_string(),
+            Purpose::Pomodoro => "Pomodoros".to_string(),
         }
     }
 
@@ -214,6 +217,7 @@ impl Purpose {
             Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
             Purpose::AddProject => "garden @outdoors a:Home",
             Purpose::AddArea => "Work, Home, Health…",
+            Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -297,6 +301,23 @@ impl App {
     }
 
     /// `H`: the explanations on or off, remembered.
+    /// `/pomodoro`'s line saved: the settings as it says, or the line
+    /// kept open with what's wrong.
+    fn set_pomodoro(&mut self, text: &str) {
+        let pomodoro = match self.settings.pomodoro.parse(text, chrono::Utc::now()) {
+            Ok(pomodoro) => pomodoro,
+            Err(e) => return self.error(e),
+        };
+        self.input = None;
+        self.settings.pomodoro = pomodoro;
+        if let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            return self.error(format!("Couldn't save the settings: {e}"));
+        }
+        self.notice(pomodoro.describe());
+    }
+
     fn toggle_hints(&mut self) {
         self.settings.hints = !self.settings.hints;
         if let Some(path) = &self.settings_path
@@ -664,6 +685,11 @@ impl App {
                 self.open(Purpose::AddProject, text, 0);
             }
             "new-area" => self.open(Purpose::AddArea, String::new(), 0),
+            "pomodoro" => {
+                let line = self.settings.pomodoro.line();
+                let at = line.chars().count();
+                self.open(Purpose::Pomodoro, line, at)
+            }
             "hints" => self.toggle_hints(),
             _ => {}
         }
@@ -1071,6 +1097,9 @@ impl App {
             return;
         };
         let text = input.text.clone();
+        if matches!(input.purpose, Purpose::Pomodoro) {
+            return self.set_pomodoro(&text);
+        }
         let result = match input.purpose {
             Purpose::Add { parent } => self.planner.add(&text, parent),
             Purpose::Work => self.planner.add_and_work(&text),
@@ -1088,6 +1117,7 @@ impl App {
             Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
             Purpose::AddProject => self.planner.add_project(&text),
             Purpose::AddArea => self.planner.add_area(&text),
+            Purpose::Pomodoro => return,
         };
         let made = match input.purpose {
             Purpose::AddProject => Some(true),
@@ -1376,6 +1406,15 @@ impl App {
         match self.planner.catch_up() {
             Ok(true) => self.rebuild(true),
             Ok(false) => {}
+            Err(e) => self.error(e.to_string()),
+        }
+        // Hard pomodoros: work stops for its break, the break ends.
+        match self
+            .planner
+            .pomodoro_step(&self.settings.pomodoro, chrono::Utc::now())
+        {
+            Ok(Some(done)) => self.changed(done.change, done.summary),
+            Ok(None) => {}
             Err(e) => self.error(e.to_string()),
         }
     }

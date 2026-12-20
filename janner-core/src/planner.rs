@@ -579,6 +579,88 @@ mod tests {
     }
 
     #[test]
+    fn hard_pomodoros_stop_for_a_break_then_end_it() {
+        use crate::pomodoro::{Mode, Phase, Pomodoro};
+        use chrono::TimeDelta;
+        let mut tmp = Tmp::new();
+        let id = tmp.add("write");
+        let min = TimeDelta::minutes;
+        let hard = Pomodoro {
+            mode: Mode::Hard,
+            work: 25,
+            rest: 5,
+            since: None,
+        };
+        let soft = Pomodoro {
+            mode: Mode::Soft,
+            ..hard
+        };
+        // Whole seconds, as the db keeps times.
+        let now = chrono::DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
+        let start = now - min(40);
+        let change = tmp.planner.db.start_work(id, start).unwrap();
+        tmp.planner.record(change).unwrap();
+        assert_eq!(
+            tmp.planner.pomodoro(&hard, start + min(10)),
+            Some(Phase::Working { left: min(15) })
+        );
+        assert_eq!(
+            tmp.planner.pomodoro(&soft, now),
+            Some(Phase::Earned { over: min(15) })
+        );
+        // Soft never steps; off shows nothing.
+        assert!(tmp.planner.pomodoro_step(&soft, now).unwrap().is_none());
+        assert_eq!(tmp.planner.pomodoro(&Pomodoro::default(), now), None);
+        // Hard: the work stopped at 25 minutes, a break from then...
+        let done = tmp.planner.pomodoro_step(&hard, now).unwrap().unwrap();
+        assert!(
+            done.summary.starts_with("Pomodoro done: 25m on write."),
+            "{}",
+            done.summary
+        );
+        tmp.planner.record(done.change).unwrap();
+        let rest = tmp.planner.running().unwrap().clone();
+        assert_eq!(rest.started_at, start + min(25));
+        assert_eq!(
+            tmp.planner.pomodoro(&hard, now),
+            Some(Phase::Rested { over: min(10) })
+        );
+        // ... ended at its five.
+        let done = tmp.planner.pomodoro_step(&hard, now).unwrap().unwrap();
+        tmp.planner.record(done.change).unwrap();
+        assert!(tmp.planner.running().is_none());
+        let ended = tmp
+            .planner
+            .sessions()
+            .iter()
+            .find(|s| s.id == rest.id)
+            .unwrap();
+        assert_eq!(ended.ended_at, Some(start + min(30)));
+        // Work from before they were turned on isn't theirs.
+        let later = Pomodoro {
+            since: Some(now),
+            ..hard
+        };
+        let change = tmp.planner.db.start_work(id, now - min(1)).unwrap();
+        tmp.planner.record(change).unwrap();
+        assert_eq!(tmp.planner.pomodoro(&later, now + min(40)), None);
+        assert!(
+            tmp.planner
+                .pomodoro_step(&later, now + min(40))
+                .unwrap()
+                .is_none()
+        );
+        // A break taken out of the blue isn't the pomodoro's.
+        let change = tmp
+            .planner
+            .db
+            .start_detour(crate::session::Detour::Break, now)
+            .unwrap();
+        tmp.planner.record(change).unwrap();
+        assert_eq!(tmp.planner.pomodoro(&hard, now + min(9)), None);
+    }
+
+    #[test]
     fn a_booking_moves_and_undo_puts_it_back() {
         let mut tmp = Tmp::new();
         let id = tmp.add("swim");

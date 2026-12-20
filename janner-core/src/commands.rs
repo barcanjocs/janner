@@ -80,6 +80,7 @@ pub const COMMANDS: &[Command] = &[
     command("closed", "show or hide closed", '.'),
     command("help", "show all keys", '?'),
     named("hints", "explanations on or off"),
+    named("pomodoro", "pomodoros off, hard or soft, and their minutes"),
     command("quit", "quit Janner", 'q'),
 ];
 
@@ -189,7 +190,8 @@ pub const HELP_RIGHT: &[Group] = &[
         &[
             ("/", "command palette; and only there:"),
             ("", "board, new-project, new-area,"),
-            ("", "book-next, schedule-tomorrow, hints"),
+            ("", "book-next, schedule-tomorrow, hints,"),
+            ("", "pomodoro"),
             ("?", "this help"),
             ("q  Ctrl+C", "quit"),
         ],

@@ -5,6 +5,7 @@
 use chrono::{DateTime, Utc};
 use gpui_kit::*;
 use janner_core::planner::Planner;
+use janner_core::pomodoro::{Phase, Pomodoro};
 use janner_core::session::{Detour, fmt_clock};
 
 use crate::app::{Janner, Purpose};
@@ -39,14 +40,17 @@ pub fn cut(text: &str, most: usize) -> String {
 /// notes` while working, ` ◌ 00:05:12 Break` stepped away, ` ?` before
 /// either while time away waits to be told; nothing with nothing running
 /// (the logo alone).
-fn title(planner: &Planner, now: DateTime<Utc>, asking: bool) -> String {
+fn title(planner: &Planner, pomodoro: &Pomodoro, now: DateTime<Utc>, asking: bool) -> String {
     let Some(running) = planner.running() else {
         return String::new();
     };
-    let mark = match running.detour {
+    // A break earned `✓`, one over `!`: time to change, at a glance.
+    let mark = match (running.detour, planner.pomodoro(pomodoro, now)) {
         _ if asking => "? ",
-        Some(_) => "◌ ",
-        None => "",
+        (_, Some(Phase::Earned { .. })) => "✓ ",
+        (_, Some(Phase::Rested { .. })) => "! ",
+        (Some(_), _) => "◌ ",
+        (None, _) => "",
     };
     format!(
         " {mark}{} {}",
@@ -58,7 +62,12 @@ fn title(planner: &Planner, now: DateTime<Utc>, asking: bool) -> String {
 impl Janner {
     /// The bar's title as things are now; AppKit's only when it differs.
     pub fn refresh_menu_bar(&mut self) {
-        let title = title(&self.planner, Utc::now(), self.away.is_some());
+        let title = title(
+            &self.planner,
+            &self.settings.pomodoro,
+            Utc::now(),
+            self.away.is_some(),
+        );
         if let Some(bar) = self.menu_bar.as_mut() {
             bar.set_title(&title);
         }
@@ -107,7 +116,7 @@ mod tests {
 
     // Not `super::*`: through gpui_kit's glob, GPUI's `test` attribute
     // would stand in for Rust's.
-    use super::{BAR_NAME, title};
+    use super::{BAR_NAME, Pomodoro, title};
 
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -152,15 +161,20 @@ mod tests {
     fn the_bar_follows_the_session() {
         let mut t = Tmp::new();
         // Nothing yet: the logo alone.
-        assert_eq!(title(&t.planner, Utc::now(), false), "");
+        assert_eq!(
+            title(&t.planner, &Pomodoro::default(), Utc::now(), false),
+            ""
+        );
         let notes = t.act(|p| p.add("write notes", None)).unwrap();
         t.act(|p| p.work_on(notes));
-        let shown = title(&t.planner, Utc::now(), false);
+        let shown = title(&t.planner, &Pomodoro::default(), Utc::now(), false);
         assert!(shown.starts_with(" 00:00:0"), "{shown}");
         assert!(shown.ends_with(" write notes"), "{shown}");
-        assert!(title(&t.planner, Utc::now(), true).starts_with(" ? 00:00:0"));
+        assert!(
+            title(&t.planner, &Pomodoro::default(), Utc::now(), true).starts_with(" ? 00:00:0")
+        );
         t.act(|p| p.step_away(Detour::Break));
-        let shown = title(&t.planner, Utc::now(), false);
+        let shown = title(&t.planner, &Pomodoro::default(), Utc::now(), false);
         assert!(shown.starts_with(" ◌ 00:00:0"), "{shown}");
         assert!(shown.ends_with(" Break"), "{shown}");
     }
@@ -171,7 +185,7 @@ mod tests {
         let long = "a very long task name that would crowd the menu bar out";
         let id = t.act(|p| p.add(long, None)).unwrap();
         t.act(|p| p.work_on(id));
-        let shown = title(&t.planner, Utc::now(), false);
+        let shown = title(&t.planner, &Pomodoro::default(), Utc::now(), false);
         // ` 00:00:01 name`: after the clock.
         let name = shown.trim_start().split_once(' ').unwrap().1;
         assert_eq!(name.chars().count(), BAR_NAME);

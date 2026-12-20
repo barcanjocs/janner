@@ -21,6 +21,7 @@ pub mod details;
 pub mod files;
 pub mod lock;
 pub mod planner;
+pub mod pomodoro;
 pub mod quick_add;
 pub mod repeat;
 pub mod session;

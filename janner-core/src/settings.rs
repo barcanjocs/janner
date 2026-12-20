@@ -6,6 +6,7 @@
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
 
+use crate::pomodoro::{self, Mode, Pomodoro};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
@@ -80,6 +81,8 @@ pub struct Settings {
     pub boards: BTreeSet<i64>,
     /// The area in focus (`F`), by id.
     pub focus_area: Option<i64>,
+    /// Pomodoros: off, hard or soft, and how long work and breaks are.
+    pub pomodoro: Pomodoro,
 }
 
 impl Default for Settings {
@@ -93,6 +96,7 @@ impl Default for Settings {
             away_minutes: AWAY_DEFAULT,
             boards: BTreeSet::new(),
             focus_area: None,
+            pomodoro: Pomodoro::default(),
         }
     }
 }
@@ -148,6 +152,26 @@ impl Settings {
                         .filter(|&id| id >= 0)
                         .collect();
                 }
+                "pomodoro" => {
+                    if let Some(mode) = Mode::parse(value) {
+                        settings.pomodoro.mode = mode;
+                    }
+                }
+                "pomodoro_work" | "pomodoro_break" => {
+                    if let Ok(minutes) = value.parse::<u32>()
+                        && (1..=pomodoro::MOST).contains(&minutes)
+                    {
+                        match key.trim() {
+                            "pomodoro_work" => settings.pomodoro.work = minutes,
+                            _ => settings.pomodoro.rest = minutes,
+                        }
+                    }
+                }
+                "pomodoro_since" => {
+                    settings.pomodoro.since = chrono::DateTime::parse_from_rfc3339(value)
+                        .ok()
+                        .map(|at| at.with_timezone(&chrono::Utc));
+                }
                 "focus_area" => {
                     settings.focus_area = value.parse::<i64>().ok().filter(|&id| id > 0);
                 }
@@ -182,7 +206,14 @@ impl Settings {
              # the projects shown as boards (v), by id; 0 is the Inbox\n\
              boards={}\n\
              # the area in focus (F), by id; 0 is none\n\
-             focus_area={}\n",
+             focus_area={}\n\
+             # pomodoros (/pomodoro): off, hard (work stops for a break) or\n\
+             # soft (a break shows as earned); work and break, in minutes\n\
+             pomodoro={}\n\
+             pomodoro_work={}\n\
+             pomodoro_break={}\n\
+             # when they were turned on: work from before isn't theirs\n\
+             pomodoro_since={}\n",
             self.sidebar_percent,
             self.details_percent,
             if self.hints { "on" } else { "off" },
@@ -195,6 +226,12 @@ impl Settings {
                 .collect::<Vec<_>>()
                 .join(","),
             self.focus_area.unwrap_or(0),
+            self.pomodoro.mode.as_str(),
+            self.pomodoro.work,
+            self.pomodoro.rest,
+            self.pomodoro
+                .since
+                .map_or(String::new(), |at| at.to_rfc3339()),
         )
     }
 
@@ -274,6 +311,12 @@ mod tests {
             away_minutes: 0,
             boards: [0, 3, 7].into(),
             focus_area: Some(2),
+            pomodoro: Pomodoro {
+                mode: Mode::Soft,
+                work: 50,
+                rest: 10,
+                since: chrono::DateTime::from_timestamp(1_800_000_000, 0),
+            },
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&changed.to_file_contents()), changed);

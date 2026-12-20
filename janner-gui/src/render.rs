@@ -202,6 +202,21 @@ impl Janner {
                     .into_iter()
                     .map(|d| div().text_color(quiet).child(format!("· {d}"))),
             )
+            // The pomodoro's time: what's left, or (the bar turned) that
+            // the break's earned or over.
+            .children(self.pomodoro_phase().map(|phase| {
+                div()
+                    .px_2()
+                    .rounded_md()
+                    .when(!phase.due(), |pill| pill.text_color(quiet))
+                    .when(phase.due(), |pill| pill.font_semibold())
+                    .child(phase.label())
+            }))
+    }
+
+    /// Where the pomodoro is now, if they're on and one runs.
+    pub fn pomodoro_phase(&self) -> Option<janner_core::pomodoro::Phase> {
+        self.planner.pomodoro(&self.settings.pomodoro, Utc::now())
     }
 
     /// Working on a task (not on a detour, not asking for focus).
@@ -212,7 +227,19 @@ impl Janner {
     /// The title bar's background and text: the accent while working,
     /// else the window's own.
     fn strip_colors(&self, cx: &mut Context<Self>) -> (Hsla, Hsla) {
+        use janner_core::pomodoro::Phase;
         let theme = cx.theme();
+        // A break earned turns the bar green, one over yellow: time to
+        // change what you're doing.
+        match self.pomodoro_phase() {
+            Some(Phase::Earned { .. }) if self.rating_open().is_none() => {
+                return (theme.success, theme.success_foreground);
+            }
+            Some(Phase::Rested { .. }) if self.rating_open().is_none() => {
+                return (theme.warning, theme.warning_foreground);
+            }
+            _ => {}
+        }
         match self.working() {
             true => (theme.primary, theme.primary_foreground),
             false => (theme.background, theme.foreground),
@@ -1431,6 +1458,10 @@ fn view_icon(view: View) -> Option<IconName> {
 
 impl Render for Janner {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A hard pomodoro's step, said now there's a window.
+        if let Some(said) = self.pomodoro_said.take() {
+            self.notice(said, window, cx);
+        }
         let total = window.viewport_size().width;
         let sidebar = total * (f32::from(self.settings.sidebar_percent) / 100.);
         let details = total * (f32::from(self.settings.details_percent) / 100.);

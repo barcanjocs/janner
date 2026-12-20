@@ -24,6 +24,32 @@ progress (`[~]` once you stop: started, not finished). Its time spent shows besi
 Quitting Janner leaves the session running; it's there when you come
 back.
 
+## Pomodoros
+
+Work in set stretches with a break after each. `/pomodoro` opens a line
+with what's set (`off 25/5`); type the mode, the minutes of work and
+break, or both:
+
+- `off`: work runs as long as it runs (the default).
+- `hard`: when work has run its stretch (25 minutes, say), Janner stops
+  it there and starts a break; when the break's up, it ends that too. `r`
+  gets back to the task, `w` starts on another.
+- `soft`: nothing stops. Past its stretch, the bar at the top turns
+  green and says `break earned`; take one with `b`, and the bar counts
+  it down, turning yellow (`break's over`) once it's up.
+
+`50/10` sets 50 minutes of work and 10 of break, keeping the mode;
+`hard 45` sets the work alone. While one runs, the top bar shows what's
+left (`pomodoro 18:32 left`), the menu bar's panel too, and the menu bar
+item marks a break earned `✓` and one over `!`.
+
+A stretch counts from when that work started: `w` on another task
+starts a new one. Only work started after pomodoros were turned on
+counts, so turning `hard` on doesn't cut short what's already run longer.
+A hard step happens in whichever Janner is open (the desktop app or the
+terminal one), and catches up when one opens: work left running is
+stopped where its stretch ended. `u` undoes a step.
+
 ## The focus view
 
 `f` brings the session to the middle of the screen, over the rest of

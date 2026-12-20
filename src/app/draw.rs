@@ -4,7 +4,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
@@ -15,6 +15,7 @@ use chrono::{Datelike, Local, Timelike, Utc};
 use crate::theme;
 use janner_core::booking::{DAY_MINUTES, is_night};
 use janner_core::dailies;
+use janner_core::pomodoro::Phase;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::task::{Booking, Status, Task};
@@ -307,6 +308,16 @@ impl App {
         }
         for detail in details {
             spans.push(Span::styled(format!(" · {detail}"), theme::DETAIL));
+        }
+        // The pomodoro's time; green once a break's earned, yellow once
+        // it's over.
+        if let Some(phase) = self.planner.pomodoro(&self.settings.pomodoro, Utc::now()) {
+            let style = match phase {
+                Phase::Earned { .. } => Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                Phase::Rested { .. } => Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
+                _ => theme::NOTICE,
+            };
+            spans.push(Span::styled(format!("  {}", phase.label()), style));
         }
         Line::from(spans)
     }
@@ -1850,6 +1861,9 @@ impl App {
                         | Purpose::RenameSection(_)
                         | Purpose::RenameArea(_)
                         | Purpose::AddArea => "Enter saves · Esc cancels",
+                        Purpose::Pomodoro => {
+                            "off, hard or soft, then work/break minutes · Enter saves · Esc"
+                        }
                         Purpose::AddProject => {
                             "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
                         }

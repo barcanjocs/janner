@@ -718,7 +718,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("44 commands"),
+        t.screen_at(80, 24).contains("45 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -756,6 +756,27 @@ fn help_shows_every_key_and_any_key_closes_it() {
     t.keys("q");
     assert!(t.app.overlay.is_none());
     assert_eq!(t.app.cursor.view, View::Today);
+}
+
+#[test]
+fn pomodoros_are_set_by_a_line_and_show_on_the_strip() {
+    let mut t = TestApp::new();
+    t.add("write notes");
+    t.command("pomodoro");
+    // The line opens on what's set.
+    assert_eq!(t.app.input.as_ref().unwrap().text, "off 25/5");
+    t.ctrl_u().keys("sometimes").key(KeyCode::Enter);
+    // A mistake keeps it open.
+    assert!(t.app.input.is_some());
+    t.ctrl_u().keys("soft 50/10").key(KeyCode::Enter);
+    assert!(t.app.input.is_none());
+    assert_eq!(t.status(), "Pomodoros soft: 50m work, 10m break.");
+    t.select("write").keys("w");
+    let strip = t.app.strip_line().to_string();
+    assert!(
+        strip.contains("pomodoro 49:5") || strip.contains("pomodoro 50:00"),
+        "{strip}"
+    );
 }
 
 #[test]

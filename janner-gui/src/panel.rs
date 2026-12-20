@@ -10,6 +10,7 @@ use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use janner_core::describe::fmt_slot;
+use janner_core::pomodoro::Phase;
 use janner_core::quick_add;
 use janner_core::session::{Detour, fmt_clock};
 
@@ -94,6 +95,7 @@ impl Render for Panel {
             .cloned();
         let last = planner.last_work_task().cloned();
         let away = janner.away;
+        let phase = janner.pomodoro_phase();
         let today = janner.views().day_summary(planner.today());
         let clock = Local::now().time();
         let booked = planner
@@ -341,6 +343,20 @@ impl Render for Panel {
             plan = plan.child(start_row(id, title, slot, cx));
         }
 
+        // The pomodoro's time, in colour once it's time to change.
+        if let Some(phase) = phase {
+            header = header.child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(match phase {
+                        Phase::Earned { .. } => theme.success,
+                        Phase::Rested { .. } => theme.warning,
+                        _ => muted,
+                    })
+                    .child(phase.label()),
+            );
+        }
         let rule = || div().h(px(1.)).w_full().bg(theme.border);
         div()
             .size_full()
@@ -412,6 +428,12 @@ impl Janner {
             (Some(_), None) => 36. + 24. + 20. + 8.,
             _ => 28.,
         };
+        let header = header
+            + if self.pomodoro_phase().is_some() {
+                24.
+            } else {
+                0.
+            };
         // Working: two rows of buttons; else one.
         let actions = if task.is_some() { 64. } else { 30. };
         let away = if self.away.is_some() { 96. + 12. } else { 0. };

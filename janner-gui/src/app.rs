@@ -158,6 +158,8 @@ pub enum Purpose {
     RenameArea(i64),
     AddProject,
     AddArea,
+    /// The pomodoro settings, as a line (`soft 25/5`).
+    Pomodoro,
 }
 
 impl Purpose {
@@ -179,6 +181,7 @@ impl Purpose {
             Purpose::RenameArea(_) => "Rename the area".to_string(),
             Purpose::AddProject => "New project".to_string(),
             Purpose::AddArea => "New area".to_string(),
+            Purpose::Pomodoro => "Pomodoros".to_string(),
         }
     }
 
@@ -195,6 +198,7 @@ impl Purpose {
             Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
             Purpose::AddProject => "garden @outdoors a:Home",
             Purpose::AddArea => "Work, Home, Health…",
+            Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -235,6 +239,10 @@ impl Purpose {
             | Purpose::AddArea => "Enter saves · Esc cancels",
             Purpose::AddProject => {
                 "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
+            }
+            Purpose::Pomodoro => {
+                "off, hard (work stops for the break) or soft (it shows the break's earned), \
+                 then work/break minutes · Enter saves · Esc cancels"
             }
         }
     }
@@ -395,6 +403,9 @@ pub struct Janner {
     settings_path: Option<PathBuf>,
     /// When the last use with work running was noted (away.rs).
     pub noted_active: Option<chrono::DateTime<chrono::Utc>>,
+    /// What a hard pomodoro's step did, to say once there's a window to
+    /// say it in (the tick has none).
+    pub pomodoro_said: Option<String>,
     /// The day the planner was last backed up (opening backs it up).
     backed_up: NaiveDate,
     pub pane: Pane,
@@ -531,6 +542,7 @@ impl Janner {
             folded_areas: Default::default(),
             away_watch: Watch::default(),
             noted_active: None,
+            pomodoro_said: None,
             backed_up: chrono::Local::now().date_naive(),
         };
         janner.ask_about_left_running();
@@ -555,6 +567,21 @@ impl Janner {
         }
         if self.focus_view && !self.focus_shown() {
             self.focus_view = false;
+        }
+        // Hard pomodoros: work stops for its break, the break ends.
+        match self
+            .planner
+            .pomodoro_step(&self.settings.pomodoro, chrono::Utc::now())
+        {
+            Ok(Some(done)) => {
+                if let Err(e) = self.planner.record(done.change) {
+                    eprintln!("janner: {e}");
+                }
+                self.cursor.rebuild(&self.planner, true);
+                self.pomodoro_said = Some(done.summary);
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("janner: {e}"),
         }
         self.watch_away();
         // Open past midnight: the new day's backup (backup.rs; opening
@@ -775,6 +802,25 @@ impl Janner {
         }
     }
 
+    /// `/pomodoro`'s line saved: the settings as it says, or the box
+    /// kept open saying what's wrong.
+    fn set_pomodoro(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.settings.pomodoro.parse(text, chrono::Utc::now()) {
+            Ok(pomodoro) => {
+                self.close_line(window, cx);
+                self.settings.pomodoro = pomodoro;
+                self.save_settings(window, cx);
+                self.notice(pomodoro.describe(), window, cx);
+            }
+            Err(e) => {
+                if let Some(line) = self.line.as_mut() {
+                    line.error = Some(e);
+                }
+            }
+        }
+        cx.notify();
+    }
+
     fn toggle_hints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.hints = !self.settings.hints;
         self.save_settings(window, cx);
@@ -873,6 +919,9 @@ impl Janner {
         };
         let purpose = line.purpose;
         let text = self.line_text(cx);
+        if purpose == Purpose::Pomodoro {
+            return self.set_pomodoro(&text, window, cx);
+        }
         let result = match purpose {
             Purpose::Add { parent } => self.planner.add(&text, parent),
             Purpose::Work => self.planner.add_and_work(&text),
@@ -889,6 +938,7 @@ impl Janner {
             Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
             Purpose::AddProject => self.planner.add_project(&text),
             Purpose::AddArea => self.planner.add_area(&text),
+            Purpose::Pomodoro => return,
         };
         match result {
             Ok(done) if purpose == Purpose::AddDaily => {
@@ -1089,6 +1139,11 @@ impl Janner {
             "board" => self.toggle_board(window, cx),
             "new-project" => self.open_add_project(None, window, cx),
             "new-area" => self.open(Purpose::AddArea, String::new(), 0, window, cx),
+            "pomodoro" => {
+                let line = self.settings.pomodoro.line();
+                let at = line.chars().count();
+                self.open(Purpose::Pomodoro, line, at, window, cx)
+            }
             "hints" => self.toggle_hints(window, cx),
             _ => {}
         }

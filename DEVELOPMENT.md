@@ -292,6 +292,21 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
   Jiary's question after time away from the keyboard. Any of them can be
   copied over later.
 
+### Pomodoros
+
+- Asked for 2026-12-20 (`janner-core/src/pomodoro.rs`): off, hard or
+  soft, with work and break minutes, in settings.conf and set by
+  `/pomodoro`'s line (`soft 25/5`, `hard`, `50/10`). Nothing is kept
+  but the settings: the phase is read off the sessions
+  (`Planner::pomodoro`), a stretch counting from its work session's
+  start, a break being the pomodoro's when it began as a stretch ended.
+  `pomodoro_since` (set when the mode changes, in whole seconds as the
+  db keeps times) leaves out work from before. Hard steps
+  (`pomodoro_step`) run on each front end's tick, from when they were
+  due, so a closed Janner catches up; they're recorded, so `u` undoes
+  them. Soft only shows: the GUI's strip turns `success` once earned,
+  `warning` once the break's over; the menu bar marks `✓`/`!`.
+
 ### Bookings
 
 - On the GUI's timelines (2026-12-20): drag a booking to move it, its

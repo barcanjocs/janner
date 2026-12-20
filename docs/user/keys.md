@@ -121,6 +121,7 @@ them (a few letters do: `/boa`):
 | `/book-next` | Book the soonest free slot today (tomorrow, in Tomorrow) |
 | `/schedule-tomorrow` | Book it for tomorrow; again takes the day off |
 | `/hints` | Explanations and key hints on or off, remembered |
+| `/pomodoro` | Pomodoros off, hard or soft, and their minutes (`soft 25/5`); see [Pomodoros](time.md#pomodoros) |
 
 ## Right-click menus (desktop app)
 

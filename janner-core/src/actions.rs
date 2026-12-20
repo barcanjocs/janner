@@ -43,7 +43,7 @@ pub struct Done {
 }
 
 impl Done {
-    fn new(change: Change, summary: impl Into<String>, task: Option<i64>) -> Self {
+    pub(crate) fn new(change: Change, summary: impl Into<String>, task: Option<i64>) -> Self {
         Self {
             change,
             summary: summary.into(),
