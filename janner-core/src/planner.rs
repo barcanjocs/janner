@@ -552,4 +552,23 @@ mod tests {
         assert_eq!(next(at(9, 10)).as_deref(), Some("pay rent"));
         assert_eq!(next(at(9, 45)), None);
     }
+
+    #[test]
+    fn free_time_runs_to_midnight_and_timelines_open_in_the_morning() {
+        let mut tmp = Tmp::new();
+        let id = tmp.add("long day");
+        let tomorrow = tmp.planner.today().succ_opt().unwrap();
+        let views = crate::views::Views::new(&tmp.planner, false);
+        // Nothing booked: free from 08:00, and the timeline opens there.
+        assert_eq!(views.first_free(tomorrow, 60), Some(8 * 60));
+        assert_eq!(views.timeline_opens(&[tomorrow], 30), 8 * 60);
+        // Booked 06:15 to 22:00: free after, as late as it fits.
+        let done = tmp.planner.book(id, tomorrow, 6 * 60 + 15, 945).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let views = crate::views::Views::new(&tmp.planner, false);
+        assert_eq!(views.first_free(tomorrow, 60), Some(22 * 60));
+        assert_eq!(views.first_free(tomorrow, 150), None);
+        // An earlier booking opens it earlier, on its row.
+        assert_eq!(views.timeline_opens(&[tomorrow], 30), 6 * 60);
+    }
 }

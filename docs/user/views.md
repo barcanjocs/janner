@@ -97,9 +97,11 @@ Today, and how it's going:
   interruptions · focus 3.8`.
 - Today's tasks, booked or due today, those with a time first, in order,
   each with its slot (`14:00–16:00`).
-- Under them, centred, the day as a timeline, top to bottom, a
-  row per half hour of the working day (an hour when there's less room),
-  now marked `▶`, in two lanes: **Booked** (filled where it's booked, the task's name where
+- Under them, centred, the day as a timeline, top to bottom, a row per
+  half hour (an hour when there's less room), the whole day, from
+  midnight to midnight: about half a day is in sight, from an hour
+  before now on today and from 08:00 (or the first booking, when
+  earlier) on other days; the desktop app's scrolls. Now is marked `▶`, in two lanes: **Booked** (filled where it's booked, the task's name where
   each booking starts) and **Worked** (what you worked on, when: work on
   a task booked today `█`, unplanned work `▓`, breaks and meetings `░`,
   an interruption `!`). Then the time booked at no set time.

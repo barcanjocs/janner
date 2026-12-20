@@ -323,9 +323,9 @@ impl Janner {
                     .child(self.timeline(
                         booker.day,
                         false,
-                        true,
                         Some((booker.start, booker.start + booker.minutes)),
                         Use::Booker,
+                        &self.booker_timeline,
                         cx,
                     ))
                     .child(

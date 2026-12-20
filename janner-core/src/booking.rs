@@ -5,13 +5,15 @@
 use chrono::{Local, NaiveDate, NaiveTime, Timelike};
 
 use crate::planner::Planner;
-use crate::settings::Settings;
 use crate::task::{BOOKING_DEFAULT, BOOKING_STEP, Slot};
 use crate::views::Views;
 
 /// The longest a slot starts out (the estimate may want more).
 pub const LONGEST_START: i64 = 120;
 pub const DAY_MINUTES: i64 = 24 * 60;
+/// Where a day's free time starts, a day not today: the morning, not
+/// midnight. And where its timeline opens, unless booked earlier.
+pub const DAY_OPENS: i64 = 8 * 60;
 
 /// `minutes` (0 or more) rounded up to a multiple of `step`.
 pub fn round_up(minutes: i64, step: i64) -> i64 {
@@ -73,16 +75,15 @@ impl Planner {
         }
     }
 
-    /// Where a day's free time starts: now, on today; else the working
-    /// day's start.
-    pub fn earliest(&self, day: NaiveDate, settings: &Settings) -> i64 {
-        let start = i64::from(settings.day_start) * 60;
+    /// Where a day's free time starts: now, on today; else
+    /// `DAY_OPENS`.
+    pub fn earliest(&self, day: NaiveDate) -> i64 {
         match day == self.today() {
             true => {
                 let now = Local::now().time();
-                start.max(i64::from(now.hour() * 60 + now.minute()))
+                i64::from(now.hour() * 60 + now.minute())
             }
-            false => start,
+            false => DAY_OPENS,
         }
     }
 }
@@ -106,15 +107,9 @@ impl<'a> Views<'a> {
     }
 
     /// The earliest time on `day`, from `from` on, where `minutes` fit
-    /// before the working day ends without touching another booking.
-    pub fn next_free(
-        &self,
-        day: NaiveDate,
-        from: i64,
-        minutes: i64,
-        settings: &Settings,
-    ) -> Option<i64> {
-        let end = i64::from(settings.day_end) * 60;
+    /// before midnight without touching another booking.
+    pub fn next_free(&self, day: NaiveDate, from: i64, minutes: i64) -> Option<i64> {
+        let end = DAY_MINUTES;
         let taken = self.taken(day);
         let mut start = round_up(from, BOOKING_STEP);
         while start + minutes <= end {
@@ -130,10 +125,30 @@ impl<'a> Views<'a> {
     }
 
     /// The soonest free time on `day` for `minutes`: from now on today,
-    /// else from the working day's start.
-    pub fn first_free(&self, day: NaiveDate, minutes: i64, settings: &Settings) -> Option<i64> {
-        let from = self.planner.earliest(day, settings);
-        self.next_free(day, from, minutes, settings)
+    /// else from `DAY_OPENS`.
+    pub fn first_free(&self, day: NaiveDate, minutes: i64) -> Option<i64> {
+        let from = self.planner.earliest(day);
+        self.next_free(day, from, minutes)
+    }
+
+    /// Where a timeline of `days` (one, or the week's) opens: an hour
+    /// before now when today is among them; else at `DAY_OPENS`, or the
+    /// first timed booking when one is earlier. A multiple of `step`.
+    pub fn timeline_opens(&self, days: &[NaiveDate], step: i64) -> i64 {
+        let today = self.planner.today();
+        let opens = match days.contains(&today) {
+            true => {
+                let now = Local::now().time();
+                i64::from(now.hour() * 60 + now.minute()) - 60
+            }
+            false => days
+                .iter()
+                .flat_map(|&day| self.taken(day))
+                .map(|(start, ..)| start)
+                .min()
+                .map_or(DAY_OPENS, |first| first.min(DAY_OPENS)),
+        };
+        opens.clamp(0, DAY_MINUTES - step) / step * step
     }
 }
 

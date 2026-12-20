@@ -9,9 +9,8 @@ In it:
 
 - `janner.db`: your tasks, projects, time, notes and dailies, one SQLite file.
 - `settings.conf`: what Janner remembers between runs: how wide the
-  sidebar and the details are (in percent of the screen), and your
-  working day (`day_start`, `day_end`, in hours) that booked time shows
-  against, whether hints show (`hints`, `/hints`), and after how many
+  sidebar and the details are (in percent of the screen), whether hints
+  show (`hints`, `/hints`), and after how many
   minutes away the desktop app asks about it (`away_minutes`), and which
   projects show as boards (`boards`, by id), and the area in focus
   (`focus_area`). Plain `key=value` lines; delete it to go back to the

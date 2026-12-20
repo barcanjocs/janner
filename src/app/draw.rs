@@ -13,6 +13,7 @@ use std::time::Instant;
 use chrono::{Datelike, Local, Timelike, Utc};
 
 use crate::theme;
+use janner_core::booking::DAY_MINUTES;
 use janner_core::dailies;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
@@ -94,6 +95,9 @@ const NOTE_MAX_ROWS: u16 = 14;
 /// How wide Today's timeline (two lanes) and Tomorrow's are, centred
 /// under their tasks.
 const TIMELINE_LANES_WIDTH: u16 = 72;
+/// The hours a day's timeline shows at once, at most: it opens on now,
+/// or the morning, and runs on to midnight.
+const TIMELINE_HOURS: u16 = 12;
 const TIMELINE_WIDTH: u16 = 40;
 
 /// A stretch of the worked lane (see `App::worked_spans`).
@@ -499,7 +503,8 @@ impl App {
         .filter(|_| !self.planner.tasks().is_empty());
         let (area, timeline) = match timeline_day {
             Some(day) => {
-                let hours = (self.settings.day_end - self.settings.day_start) as u16;
+                // Half a day in sight; it opens on now (`timeline_opens`).
+                let hours = TIMELINE_HOURS;
                 let tall = (hours * 2 + 2)
                     .min(area.height / 2)
                     .max(hours.min(area.height / 2));
@@ -526,7 +531,8 @@ impl App {
                 width,
                 ..below
             };
-            self.draw_timeline(frame, day, below, lanes, true);
+            let opens = self.views().timeline_opens(&[day], 30);
+            self.draw_timeline(frame, day, below, lanes, true, opens);
             self.hits.borrow_mut().list = area;
         }
         // A blank line before each heading but the first, so the groups
@@ -630,7 +636,9 @@ impl App {
             n => plural(n, "task"),
         };
         frame.render_widget(Paragraph::new(Span::styled(line, theme::DETAIL)), about);
-        self.draw_timeline(frame, day, timeline, day == self.planner.today(), true);
+        let opens = self.views().timeline_opens(&[day], 30);
+        let worked = day == self.planner.today();
+        self.draw_timeline(frame, day, timeline, worked, true, opens);
         if room > 0 {
             let width = usize::from(list.width);
             let mut lines = vec![Line::default(), section("Tasks", &tasks.to_string(), width)];
@@ -1311,6 +1319,11 @@ impl App {
             .max()
             .unwrap_or(0);
         let room = (busiest as u16).min(area.height / 3).max(1);
+        // The days' timelines open on one hour, so they line up.
+        let days = (0..7)
+            .map(|i| monday + chrono::Days::new(i))
+            .collect::<Vec<_>>();
+        let opens = self.views().timeline_opens(&days, 30);
         for (day, (column, area)) in self.cursor.columns.iter().zip(areas.iter()).enumerate() {
             // One column of gap on the right.
             let area = Rect {
@@ -1380,7 +1393,7 @@ impl App {
 
             // The rest: its timeline, no heading of its own (the day's is
             // it).
-            self.draw_timeline(frame, date, timeline, false, false);
+            self.draw_timeline(frame, date, timeline, false, false, opens);
         }
     }
 
@@ -1483,8 +1496,8 @@ impl App {
     }
 
     /// `day`'s booked time as a column, top to bottom: a heading with the
-    /// total, then the working day (the settings' hours) a row per half
-    /// hour (per hour when `height` is short), the hour on its rows,
+    /// total, then the day from `opens` (as late as still fills `height`)
+    /// to midnight, a row per half hour (per hour when `height` is short), the hour on its rows,
     /// filled where it's booked, the task's name where a booking starts;
     /// on today, now marked on its row (`▶`). Untimed bookings last, as a
     /// total. At most `height` lines, `width` wide.
@@ -1497,12 +1510,14 @@ impl App {
         area: Rect,
         worked: bool,
         heading: bool,
+        opens: i64,
     ) {
         let (mut lines, mut rows) = self.timeline(
             day,
             usize::from(area.width),
             usize::from(area.height) + usize::from(!heading),
             worked,
+            opens,
         );
         // Without its heading (the week's day heads it instead).
         if !heading && !lines.is_empty() {
@@ -1522,6 +1537,7 @@ impl App {
         width: usize,
         height: usize,
         worked: bool,
+        opens: i64,
     ) -> (Vec<Line<'_>>, super::mouse::TimelineRows) {
         // With two lanes, the booked one takes half after the hour.
         let lane = match worked {
@@ -1582,14 +1598,16 @@ impl App {
             .booking_drag
             .filter(|(on, ..)| *on == day)
             .map(|(_, from, to)| (from, to));
-        let start = i64::from(self.settings.day_start) * 60;
-        let end = i64::from(self.settings.day_end) * 60;
-        // The heading and the untimed line take a row each.
+        // The heading and the untimed line take a row each. Half hours
+        // when half a day fits, else hours; from `opens` (as late as still
+        // fills the rows) to midnight.
         let room = height.saturating_sub(1 + usize::from(untimed > 0)) as i64;
-        let step = match room >= (end - start) / 30 {
+        let step = match room >= TIMELINE_HOURS as i64 * 2 {
             true => 30,
             false => 60,
         };
+        let end = DAY_MINUTES;
+        let start = (opens / step * step).min(end - room * step).max(0);
         let minutes = |t: chrono::NaiveTime| i64::from(t.hour() * 60 + t.minute());
         let spans = bookings
             .iter()

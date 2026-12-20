@@ -775,9 +775,9 @@ impl Janner {
                             .child(self.timeline(
                                 day,
                                 view == View::Today,
-                                true,
                                 None,
                                 crate::calendar::Use::Day,
+                                &self.list_timeline,
                                 cx,
                             ))
                             .into_any_element(),

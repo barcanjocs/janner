@@ -1,8 +1,7 @@
 //! Settings kept between runs, in `settings.conf` in the data dir (see
-//! files.rs): how wide the sidebar and the details are, the working day
-//! the calendars show booked time against, and (the GUI's) the theme,
-//! whether it's light or dark, and when to ask about time away. The TUI
-//! keeps the last three as they are.
+//! files.rs): how wide the sidebar and the details are, and (the GUI's)
+//! the theme, whether it's light or dark, and when to ask about time
+//! away. The TUI keeps the last three as they are.
 //!
 //! Jiary's format: `key=value` lines. Unknown keys and bad values are
 //! ignored, so an old or hand-edited file never stops Janner starting.
@@ -20,8 +19,6 @@ pub const DETAILS_RANGE: (u16, u16) = (15, 50);
 /// What the list keeps at least; when the two sides would take more, the
 /// one that didn't move gives way.
 pub const LIST_MIN: u16 = 30;
-/// The working day's first and last hour (`day_start`, `day_end`).
-pub const DAY_DEFAULT: (u32, u32) = (8, 20);
 
 /// Light or dark: as the system is, or always one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,9 +69,6 @@ pub const THEME_DEFAULT: &str = "Default";
 pub struct Settings {
     pub sidebar_percent: u16,
     pub details_percent: u16,
-    /// The working day, in whole hours: from `day_start` to `day_end`.
-    pub day_start: u32,
-    pub day_end: u32,
     /// The explanations: key hints, what headings mean (`H`).
     pub hints: bool,
     /// The GUI's theme, by name, and light or dark.
@@ -93,8 +87,6 @@ impl Default for Settings {
         Self {
             sidebar_percent: SIDEBAR_DEFAULT,
             details_percent: DETAILS_DEFAULT,
-            day_start: DAY_DEFAULT.0,
-            day_end: DAY_DEFAULT.1,
             hints: true,
             theme: THEME_DEFAULT.to_string(),
             appearance: Appearance::System,
@@ -149,13 +141,6 @@ impl Settings {
                         settings.appearance = appearance;
                     }
                 }
-                "day_start" => {
-                    if let Ok(hour) = value.parse::<u32>()
-                        && hour < 24
-                    {
-                        settings.day_start = hour;
-                    }
-                }
                 "boards" => {
                     settings.boards = value
                         .split(',')
@@ -173,18 +158,8 @@ impl Settings {
                         settings.away_minutes = minutes;
                     }
                 }
-                "day_end" => {
-                    if let Ok(hour) = value.parse::<u32>()
-                        && (1..=24).contains(&hour)
-                    {
-                        settings.day_end = hour;
-                    }
-                }
                 _ => {}
             }
-        }
-        if settings.day_end <= settings.day_start {
-            (settings.day_start, settings.day_end) = DAY_DEFAULT;
         }
         settings.fit(Divider::Sidebar);
         settings
@@ -196,9 +171,6 @@ impl Settings {
              # pane widths, in percent of the screen\n\
              sidebar_width={}\n\
              details_width={}\n\
-             # the working day, in hours, that booked time shows against\n\
-             day_start={}\n\
-             day_end={}\n\
              # key hints and what headings mean: on or off (H)\n\
              hints={}\n\
              # the desktop app's theme, and light, dark or as the system is\n\
@@ -213,8 +185,6 @@ impl Settings {
              focus_area={}\n",
             self.sidebar_percent,
             self.details_percent,
-            self.day_start,
-            self.day_end,
             if self.hints { "on" } else { "off" },
             self.theme,
             self.appearance.as_str(),
@@ -300,8 +270,6 @@ mod tests {
         let changed = Settings {
             sidebar_percent: 15,
             details_percent: 40,
-            day_start: 9,
-            day_end: 17,
             hints: false,
             away_minutes: 0,
             boards: [0, 3, 7].into(),
@@ -313,7 +281,8 @@ mod tests {
             Settings::parse("away_minutes=999").away_minutes,
             AWAY_DEFAULT
         );
-        let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\n";
+        // Settings Janner no longer has (the working day) are passed over.
+        let junk = "sidebar_width=90\ndetails_width=wide\nnonsense\ncolour=blue\nday_start=9\n";
         assert_eq!(Settings::parse(junk), Settings::default());
     }
 

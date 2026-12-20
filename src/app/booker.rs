@@ -16,7 +16,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::theme;
-use janner_core::booking::{DAY_MINUTES, clock, round_up, typed_time};
+use janner_core::booking::{DAY_MINUTES, clock, typed_time};
 use janner_core::quick_add;
 use janner_core::task::BOOKING_STEP;
 
@@ -49,7 +49,7 @@ impl App {
     }
 
     /// `o`: the picker for the selected task, on the day the view plans
-    /// (the next once its working day's over), the slot at the next free
+    /// (the next once it has no room left), the slot at the next free
     /// time it fits.
     pub(super) fn open_booker(&mut self) {
         let Some(task) = self.selected_task() else {
@@ -58,12 +58,12 @@ impl App {
         let id = task.id;
         let minutes = self.planner.slot_length(id);
         let mut day = self.planned_day();
-        let mut start = self.views().first_free(day, minutes, &self.settings);
+        let mut start = self.views().first_free(day, minutes);
         if start.is_none() {
             day = day + Days::new(1);
-            start = self.views().first_free(day, minutes, &self.settings);
+            start = self.views().first_free(day, minutes);
         }
-        let start = start.unwrap_or_else(|| self.planner.earliest(day, &self.settings));
+        let start = start.unwrap_or_else(|| self.planner.earliest(day));
         self.overlay = Some(Overlay::Book(Booker {
             task: id,
             day,
@@ -84,7 +84,7 @@ impl App {
         let id = task.id;
         let minutes = self.planner.slot_length(id);
         let day = self.planned_day();
-        match self.views().first_free(day, minutes, &self.settings) {
+        match self.views().first_free(day, minutes) {
             Some(start) => self.book(id, day, start, minutes),
             None => self.error(format!(
                 "No free {} left {}; o picks another day.",
@@ -151,7 +151,7 @@ impl App {
                 day = day - Days::new(1)
             }
             KeyCode::Right | KeyCode::Char('l') => day = day + Days::new(1),
-            KeyCode::Char('g') => match self.views().first_free(day, minutes, &self.settings) {
+            KeyCode::Char('g') => match self.views().first_free(day, minutes) {
                 Some(free) => start = free,
                 None => self.notice(format!(
                     "No free {} left that day.",
@@ -161,10 +161,8 @@ impl App {
             KeyCode::Char('n') => {
                 // The next free time after this one, wrapping to the day's
                 // first.
-                let after =
-                    self.views()
-                        .next_free(day, start + BOOKING_STEP, minutes, &self.settings);
-                match after.or_else(|| self.views().first_free(day, minutes, &self.settings)) {
+                let after = self.views().next_free(day, start + BOOKING_STEP, minutes);
+                match after.or_else(|| self.views().first_free(day, minutes)) {
                     Some(free) => start = free,
                     None => self.notice(format!(
                         "No free {} left that day.",
@@ -262,13 +260,9 @@ impl App {
         lines.push(Line::default());
 
         // The rows, a step each (so every j or k moves the slot a row):
-        // the working day, stretched to the slot.
+        // the whole day.
         let step = BOOKING_STEP;
-        let first = (i64::from(self.settings.day_start) * 60)
-            .min(OPENS_AT)
-            .min(start / step * step);
-        let last = (i64::from(self.settings.day_end) * 60).max(round_up(end, step));
-        let rows = (first..last).step_by(step as usize).collect::<Vec<_>>();
+        let rows = (0..DAY_MINUTES).step_by(step as usize).collect::<Vec<_>>();
         let room = usize::from(inner.height)
             .saturating_sub(lines.len() + 2)
             .max(1);

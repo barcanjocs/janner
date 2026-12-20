@@ -1743,6 +1743,20 @@ fn o_picks_a_slot_on_the_days_timeline() {
 }
 
 #[test]
+fn the_timeline_shows_the_whole_day_from_the_morning() {
+    let mut t = TestApp::new();
+    // Once out of an 8 to 20 day: one early, one late.
+    t.add("swim on:tomorrow 6:30 1h")
+        .add("call home on:tomorrow 21:00 30m")
+        .keys("4");
+    let screen = t.screen_at(120, 40);
+    // It opens on the early one, and runs on to the late one.
+    assert!(screen.contains("06"), "{screen}");
+    assert!(!screen.contains("05"), "{screen}");
+    assert!(screen.contains("21 █ call home"), "{screen}");
+}
+
+#[test]
 fn capital_o_books_the_soonest_free_time_today() {
     let mut t = TestApp::new();
     t.add("a").select("[ ] a").command("book-next");

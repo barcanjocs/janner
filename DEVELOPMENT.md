@@ -313,11 +313,15 @@ to work on it, as a task may take several sittings before it's done.
   (`z`, `dismissed`). *Needs booking* lists open tasks with a due date
   and less booked from today than their estimate still lacks (or
   nothing booked, with no estimate).
-- Seen at a glance: a vertical timeline of the working day (a row per
-  half hour, an hour when short of room; booked rows filled, the task's
-  name where it starts, now marked), beside Today's tasks and under
-  each day of the Week (`draw::timeline`).
-  The working day is `day_start`–`day_end` in `settings.conf` (8–20).
+- Seen at a glance: a vertical timeline of the day (a row per half
+  hour, an hour when short of room; booked rows filled, the task's name
+  where it starts, now marked), beside Today's tasks and under each day
+  of the Week (`draw::timeline`). The whole day, midnight to midnight
+  (the `day_start`/`day_end` setting went, 2026-12-20: an arbitrary
+  range hid evening bookings); half a day in sight, opening where
+  `Views::timeline_opens` says: an hour before now on today, else 08:00
+  (`DAY_OPENS`) or the first booking. Book next searches from now on
+  today, from `DAY_OPENS` on other days, up to midnight.
 - Booking a slot (asked for 2026-11-22, `app/booker.rs`): `o` opens a
   picker on the day's timeline, the slot at the next free time, as long
   as the task still needs (capped at 2h); `O` books that at once, today;

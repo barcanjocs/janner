@@ -1,13 +1,16 @@
-//! The days as time: a day's timeline (the working day a row per half
-//! hour, booked time and, on today, what was worked beside it), the week
-//! a column a day, and the month a box a day. Dragging down a timeline
-//! books a slot, as in the TUI.
+//! The days as time: a day's timeline (the whole day a row per half
+//! hour, half of it in sight and scrolling, booked time and, on today,
+//! what was worked beside it), the week a column a day, and the month a
+//! box a day. Dragging down a timeline books a slot, as in the TUI.
+
+use std::cell::Cell;
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use janner_core::booking::DAY_MINUTES;
 use janner_core::describe::WorkKind;
 use janner_core::quick_add;
 use janner_core::task::Status;
@@ -18,6 +21,46 @@ use crate::style;
 
 /// A timeline's rows: half an hour each.
 pub const STEP: i64 = 30;
+/// A row's height, and how many are in sight at once: half a day.
+const ROW: f32 = 20.;
+const ROWS_SHOWN: f32 = 24.;
+
+/// A timeline's scrolling, and what it last opened on: a day (or the
+/// week from it, with its length), so it opens where `timeline_opens`
+/// says once, then stays where it's scrolled.
+#[derive(Default)]
+pub struct TimelineScroll {
+    pub handle: ScrollHandle,
+    opened: Cell<Option<(NaiveDate, usize)>>,
+}
+
+impl TimelineScroll {
+    /// Scrolled to `opens` (minutes) the first time it shows `key`.
+    fn open(&self, key: (NaiveDate, usize), opens: i64) {
+        if self.opened.get() != Some(key) {
+            self.opened.set(Some(key));
+            self.handle.set_offset(point(px(0.), -y_of(opens)));
+        }
+    }
+
+    /// Scrolled as little as shows `from..to` (minutes), all of it.
+    fn reveal(&self, from: i64, to: i64) {
+        let height = ROW * ROWS_SHOWN;
+        let top = -f32::from(self.handle.offset().y);
+        let (from, to) = (f32::from(y_of(from)), f32::from(y_of(to + STEP - 1)));
+        let top = match (from < top, to > top + height) {
+            (true, _) => from,
+            (_, true) => to - height,
+            _ => return,
+        };
+        self.handle.set_offset(point(px(0.), px(-top.max(0.))));
+    }
+}
+
+/// Where `minutes` from midnight is down a timeline: the top of its row.
+fn y_of(minutes: i64) -> Pixels {
+    px(ROW * (minutes / STEP) as f32)
+}
 
 /// What a timeline is for: a day in the views (drag to book), or the
 /// booking picker's day (click and drag move the slot).
@@ -29,85 +72,116 @@ pub enum Use {
 
 impl Janner {
     /// `day`'s timeline: a heading with what's booked (and, with
-    /// `worked`, what was worked), then the working day a row per half
-    /// hour: the hour on its rows, booked time filled with the task named
-    /// where it starts, now marked on today; untimed bookings last.
-    /// `slot`, the booking picker's, shaded across.
+    /// `worked`, what was worked), then its rows (`timeline_rows`), half
+    /// a day of them in sight, scrolling on `scroll`; untimed bookings
+    /// last. `slot`, the booking picker's, shaded across.
     pub fn timeline(
         &self,
         day: NaiveDate,
         worked: bool,
-        heading: bool,
         slot: Option<(i64, i64)>,
         for_use: Use,
+        scroll: &TimelineScroll,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let views = self.views();
-        let bookings = views.day_bookings(day);
-        let total: i64 = bookings.iter().map(|b| b.minutes).sum();
-        let untimed: i64 = bookings
+        // It opens an hour before now on today, else in the morning; the
+        // booking picker's keeps its slot in sight.
+        match slot {
+            Some((from, to)) => {
+                scroll.open((day, 1), (from - 60).max(0));
+                scroll.reveal(from, to);
+            }
+            None => scroll.open((day, 1), views.timeline_opens(&[day], STEP)),
+        }
+        let total: i64 = views.day_bookings(day).iter().map(|b| b.minutes).sum();
+        let worked_spans = match worked {
+            true => views.worked(day),
+            false => Vec::new(),
+        };
+        let mut column = div().v_flex().w_full().text_xs();
+        let worked_total: i64 = worked_spans
             .iter()
-            .filter(|b| b.start.is_none())
-            .map(|b| b.minutes)
+            .filter(|w| matches!(w.kind, WorkKind::Planned | WorkKind::Unplanned))
+            .map(|w| w.to - w.from)
             .sum();
+        column = column.child(
+            div()
+                .h_flex()
+                .pb_1()
+                .text_sm()
+                .child(
+                    div()
+                        .flex_1()
+                        .h_flex()
+                        .gap_2()
+                        .child(div().font_semibold().child("Booked"))
+                        .child(div().text_color(theme.muted_foreground).child(match total {
+                            0 => "nothing yet".to_string(),
+                            n => quick_add::format_estimate(n),
+                        })),
+                )
+                .when(worked, |head| {
+                    head.child(
+                        div()
+                            .flex_1()
+                            .h_flex()
+                            .gap_2()
+                            .child(div().font_semibold().child("Worked"))
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(quick_add::format_estimate(worked_total)),
+                            ),
+                    )
+                }),
+        );
+        column = column
+            .child(
+                div()
+                    .id(ElementId::Name(
+                        format!("timeline-{day}-{for_use:?}").into(),
+                    ))
+                    .h(px(ROW * ROWS_SHOWN))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll.handle)
+                    .child(self.timeline_rows(day, worked, slot, for_use, cx)),
+            )
+            .children(self.untimed(day, cx));
+        column.into_any_element()
+    }
+
+    /// A day's rows, midnight to midnight: the hour on its rows, booked
+    /// time filled with the task named where it starts, now marked on
+    /// today; with `worked`, what was worked beside it. `slot`, the
+    /// booking picker's, shaded across.
+    fn timeline_rows(
+        &self,
+        day: NaiveDate,
+        worked: bool,
+        slot: Option<(i64, i64)>,
+        for_use: Use,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = cx.theme().clone();
+        let views = self.views();
         let timed = views.timed(day);
         let worked_spans = match worked {
             true => views.worked(day),
             false => Vec::new(),
         };
-        let start = i64::from(self.settings.day_start) * 60;
-        let end = i64::from(self.settings.day_end) * 60;
         let now = Local::now();
         let now = (day == now.date_naive()).then(|| i64::from(now.hour() * 60 + now.minute()));
         let dragged = self
             .dragged()
             .filter(|(on, ..)| *on == day)
             .map(|(_, from, to)| (from, to + STEP));
-
         let mut column = div().v_flex().w_full().text_xs();
-        if heading {
-            let worked_total: i64 = worked_spans
-                .iter()
-                .filter(|w| matches!(w.kind, WorkKind::Planned | WorkKind::Unplanned))
-                .map(|w| w.to - w.from)
-                .sum();
-            column = column.child(
-                div()
-                    .h_flex()
-                    .pb_1()
-                    .text_sm()
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_flex()
-                            .gap_2()
-                            .child(div().font_semibold().child("Booked"))
-                            .child(div().text_color(theme.muted_foreground).child(match total {
-                                0 => "nothing yet".to_string(),
-                                n => quick_add::format_estimate(n),
-                            })),
-                    )
-                    .when(worked, |head| {
-                        head.child(
-                            div()
-                                .flex_1()
-                                .h_flex()
-                                .gap_2()
-                                .child(div().font_semibold().child("Worked"))
-                                .child(
-                                    div()
-                                        .text_color(theme.muted_foreground)
-                                        .child(quick_add::format_estimate(worked_total)),
-                                ),
-                        )
-                    }),
-            );
-        }
         let clash =
             slot.is_some_and(|(from, to)| timed.iter().any(|&(a, b, ..)| a < to && b > from));
-        let mut row = start;
-        while row < end {
+        let mut row = 0;
+        while row < DAY_MINUTES {
             let next = row + STEP;
             let here = now.is_some_and(|n| (row..next).contains(&n));
             let label = match row % 60 {
@@ -115,8 +189,7 @@ impl Janner {
                 _ => String::new(),
             };
             let taken = timed.iter().find(|&&(a, b, ..)| a < next && b > row);
-            let starts =
-                taken.filter(|&&(a, ..)| (row..next).contains(&a) || (a < start && row == start));
+            let starts = taken.filter(|&&(a, ..)| (row..next).contains(&a));
             let drag = dragged.is_some_and(|(from, to)| from < next && to > row);
             let in_slot = slot.is_some_and(|(from, to)| from < next && to > row);
             let booked_cell = div()
@@ -219,15 +292,25 @@ impl Janner {
             column = column.child(line);
             row = next;
         }
-        if untimed > 0 {
-            column = column.child(
-                div()
-                    .pt_1()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("+{} untimed", quick_add::format_estimate(untimed))),
-            );
-        }
-        column.into_any_element()
+        column
+    }
+
+    /// `+1h untimed`, under a day's timeline, when it has such bookings.
+    fn untimed(&self, day: NaiveDate, cx: &mut Context<Self>) -> Option<Div> {
+        let untimed: i64 = self
+            .views()
+            .day_bookings(day)
+            .iter()
+            .filter(|b| b.start.is_none())
+            .map(|b| b.minutes)
+            .sum();
+        (untimed > 0).then(|| {
+            div()
+                .pt_1()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(format!("+{} untimed", quick_add::format_estimate(untimed)))
+        })
     }
 
     /// A day's line in the week or the month: a task's mark and title, a
@@ -313,21 +396,28 @@ impl Janner {
     }
 
     /// The week, a column a day: the day with its booked total, its
-    /// tasks, and its timeline.
+    /// tasks, and its timeline; the timelines scroll as one, so the hours
+    /// line up.
     pub fn render_week(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let today = self.planner.today();
         let monday = week_start(today, self.cursor.week_offset);
         let columns = self.cursor.columns.clone();
-        // Every day gives its tasks the busiest's room, so the hours line
-        // up across the week.
+        // Every day gives its tasks the busiest's room, so the timelines
+        // start level.
         let busiest = columns
             .iter()
             .map(|c| c.len().saturating_sub(1))
             .max()
             .unwrap_or(0);
         let room = px(18. * busiest.max(1) as f32 + 4.);
-        let mut week = div().h_flex().items_start().gap_2().w_full().px_3();
+        let days = (0..7)
+            .map(|i| monday + chrono::Days::new(i))
+            .collect::<Vec<_>>();
+        let scroll = &self.list_timeline;
+        scroll.open((monday, 7), self.views().timeline_opens(&days, STEP));
+        let across = || div().h_flex().items_start().gap_2().w_full().px_3();
+        let (mut week, mut timelines, mut untimed) = (across(), across(), across());
         for (index, column) in columns.iter().enumerate() {
             let date = monday + chrono::Days::new(index as u64);
             let booked: i64 = self
@@ -384,11 +474,31 @@ impl Janner {
                                 }))
                                 .child(head)
                                 .child(div().v_flex().h(room).flex_none().children(tasks)),
-                        )
-                        .child(self.timeline(date, false, false, None, Use::Day, cx)),
+                        ),
                 );
+            timelines = timelines.child(div().flex_1().min_w_0().child(self.timeline_rows(
+                date,
+                false,
+                None,
+                Use::Day,
+                cx,
+            )));
+            untimed = untimed.child(div().flex_1().min_w_0().children(self.untimed(date, cx)));
         }
-        week.into_any_element()
+        div()
+            .v_flex()
+            .gap_1()
+            .child(week)
+            .child(
+                div()
+                    .id("week-timelines")
+                    .h(px(ROW * ROWS_SHOWN))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll.handle)
+                    .child(timelines),
+            )
+            .child(untimed)
+            .into_any_element()
     }
 
     /// The month: the weekdays' names, then a box a day, a row a week,
@@ -520,7 +630,14 @@ impl Janner {
                         n => janner_core::describe::plural(n, "task"),
                     }),
             )
-            .child(self.timeline(day, day == self.planner.today(), true, None, Use::Day, cx))
+            .child(self.timeline(
+                day,
+                day == self.planner.today(),
+                None,
+                Use::Day,
+                &self.details_timeline,
+                cx,
+            ))
             .child(self.day_tasks(day, cx))
             .into_any_element()
     }

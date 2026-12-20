@@ -396,6 +396,11 @@ pub struct Janner {
     pub families: Vec<Family>,
     pub list_scroll: ScrollHandle,
     pub details_scroll: ScrollHandle,
+    /// The timelines' scrolling: Today's, Tomorrow's or the week's; the
+    /// day the details show (Month); the booking picker's.
+    pub list_timeline: crate::calendar::TimelineScroll,
+    pub details_timeline: crate::calendar::TimelineScroll,
+    pub booker_timeline: crate::calendar::TimelineScroll,
     _subscriptions: Vec<Subscription>,
     /// Follows the system between light and dark, when the settings say.
     _appearance: Subscription,
@@ -487,6 +492,9 @@ impl Janner {
             families,
             list_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
+            list_timeline: Default::default(),
+            details_timeline: Default::default(),
+            booker_timeline: Default::default(),
             _subscriptions: Vec::new(),
             _appearance: appearance,
             _tick: tick,
@@ -1463,7 +1471,7 @@ impl Janner {
     // Booking.
 
     /// `o`: the booking picker for the selected task, on the day the view
-    /// plans (the next once its working day's over), at the next free time
+    /// plans (the next once it has no room left), at the next free time
     /// it fits.
     pub fn open_booker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.selected_task() else {
@@ -1472,12 +1480,12 @@ impl Janner {
         let id = task.id;
         let minutes = self.planner.slot_length(id);
         let mut day = self.cursor.planned_day(&self.planner);
-        let mut start = self.views().first_free(day, minutes, &self.settings);
+        let mut start = self.views().first_free(day, minutes);
         if start.is_none() {
             day = day + chrono::Days::new(1);
-            start = self.views().first_free(day, minutes, &self.settings);
+            start = self.views().first_free(day, minutes);
         }
-        let start = start.unwrap_or_else(|| self.planner.earliest(day, &self.settings));
+        let start = start.unwrap_or_else(|| self.planner.earliest(day));
         self.overlay = Some(Overlay::Book(Booker {
             task: id,
             day,
@@ -1497,7 +1505,7 @@ impl Janner {
         let id = task.id;
         let minutes = self.planner.slot_length(id);
         let day = self.cursor.planned_day(&self.planner);
-        match self.views().first_free(day, minutes, &self.settings) {
+        match self.views().first_free(day, minutes) {
             Some(start) => {
                 let result = self.planner.book(id, day, start, minutes);
                 self.act(result, window, cx);
@@ -1545,8 +1553,8 @@ impl Janner {
             booker.typed.clear();
         }
         let free = |this: &Self, day, from: Option<i64>, minutes| match from {
-            Some(from) => this.views().next_free(day, from, minutes, &this.settings),
-            None => this.views().first_free(day, minutes, &this.settings),
+            Some(from) => this.views().next_free(day, from, minutes),
+            None => this.views().first_free(day, minutes),
         };
         match key {
             Key::Esc => return self.close_overlay(window, cx),
