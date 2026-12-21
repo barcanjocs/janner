@@ -336,7 +336,16 @@ browser. The terminal app shows a note as it was typed.
 
 Writing or editing a note in the desktop app, the box highlights its
 Markdown as you type (headings, `**bold**`, `code`, lists), and under it
-the note shows as it will look, updating with each key.
+the note shows as it will look, updating with each key. It helps as you
+type, too:
+
+- A new line (`Shift+Enter`) under a list item starts the next one:
+  `- `, `* `, `2. `, or `- [ ] ` under a checkbox. Under an empty item,
+  the list ends.
+- `*` after a space closes itself (`*|*`), and again inside makes bold
+  (`**|**`); typing the closing stars at a word's end steps over the ones
+  already there, and Backspace in an empty pair takes both. Brackets and
+  quotes close the same way.
 
 ## Order and closed tasks
 

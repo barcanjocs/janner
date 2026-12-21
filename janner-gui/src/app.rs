@@ -298,6 +298,8 @@ pub struct Janner {
     /// A meeting clicked on a timeline, shown in the details while what's
     /// selected stays as it was then.
     pub meeting: Option<(janner_core::calendar::Event, Spot)>,
+    /// The note box's text as of its last change (markdown_edit.rs).
+    note_text: String,
     /// A pane border being dragged.
     pub dragging: Option<Divider>,
     pub focus: FocusHandle,
@@ -405,6 +407,7 @@ impl Janner {
             drag: None,
             moving: None,
             meeting: None,
+            note_text: String::new(),
             dragging: None,
             focus,
             families,
@@ -923,11 +926,28 @@ impl Janner {
                     state.set_selected_range(at..at, cx);
                     state.focus(window, cx);
                 });
-                let sub = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
+                self.note_text = text.clone();
+                let sub = cx.subscribe_in(&state, window, |this, state, event, window, cx| {
                     match event {
                         InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-                        // The preview under it follows.
-                        InputEvent::Change => cx.notify(),
+                        // Lists go on (markdown_edit.rs); the preview under
+                        // it follows.
+                        InputEvent::Change => {
+                            let (after, cursor) = {
+                                let s = state.read(cx);
+                                (s.value().to_string(), s.cursor())
+                            };
+                            let before = std::mem::replace(&mut this.note_text, after.clone());
+                            if let Some(fix) = crate::markdown_edit::fix(&before, &after, cursor) {
+                                state.update(cx, |s, cx| {
+                                    use gpui_kit::EntityInputHandler as _;
+                                    s.set_selected_range(fix.range, cx);
+                                    s.replace_text_in_range(None, &fix.text, window, cx);
+                                    s.set_selected_range(fix.cursor..fix.cursor, cx);
+                                });
+                            }
+                            cx.notify();
+                        }
                         _ => {}
                     }
                 });

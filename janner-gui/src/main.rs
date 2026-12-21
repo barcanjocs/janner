@@ -19,6 +19,7 @@ mod context;
 mod dailies;
 mod details;
 mod drag;
+mod markdown_edit;
 mod menubar;
 mod notify;
 mod overlays;

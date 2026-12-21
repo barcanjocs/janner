@@ -20,8 +20,8 @@ use crate::app::{Booker, Editor, Janner, LineBox, Overlay, PALETTE_TOTAL, Run, p
 use crate::calendar::Use;
 
 /// The note box's height, and its preview's most.
-const NOTE_EDITOR_HEIGHT: f32 = 180.;
-const NOTE_PREVIEW_HEIGHT: f32 = 240.;
+const NOTE_EDITOR_HEIGHT: f32 = 300.;
+const NOTE_PREVIEW_HEIGHT: f32 = 260.;
 
 impl Janner {
     /// A panel over the dimmed window, `width` wide, a fifth down.
@@ -160,8 +160,19 @@ impl Janner {
         let theme = cx.theme().clone();
         let editor = match &line.editor {
             Editor::Line(state) => Input::new(state).into_any_element(),
-            Editor::Text(state) => gpui_kit::component::input::Editor::new(state)
-                .h(px(NOTE_EDITOR_HEIGHT))
+            // Its own background off (white in light mode): a quiet tint
+            // and a border instead, as the panel's.
+            Editor::Text(state) => div()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.muted.opacity(0.35))
+                .px_1()
+                .child(
+                    gpui_kit::component::input::Editor::new(state)
+                        .appearance(false)
+                        .h(px(NOTE_EDITOR_HEIGHT)),
+                )
                 .into_any_element(),
         };
         // A note: drawn as it will show, under the box, as it's typed.
