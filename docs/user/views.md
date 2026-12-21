@@ -328,6 +328,12 @@ Ghostty, WezTerm and recent iTerm2 tell them apart.
 In the details, pick a note and `e` rewrites it (it keeps its date);
 saving it empty deletes it. `u` undoes either.
 
+In the desktop app, notes are shown as Markdown: `**bold**`, `*italic*`,
+`` `code` ``, `[links](https://…)`, `#` headings, lists, `>` quotes and
+code blocks. A `- [ ]` item is a checkbox: a click ticks it (or unticks
+`- [x]`), saved into the note, and `u` undoes it. A link opens in your
+browser. The terminal app shows a note as it was typed.
+
 ## Order and closed tasks
 
 In a project's list, and in Projects, tasks are in the order you put

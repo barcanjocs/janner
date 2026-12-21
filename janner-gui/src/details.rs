@@ -349,6 +349,49 @@ impl Janner {
         lines
     }
 
+    /// A note's text as markdown (desktop only for now: the terminal
+    /// shows it as typed). Its `- [ ]` boxes tick with a click, saved back
+    /// into the note; its links open in the browser.
+    fn note_text(&self, note: &janner_core::task::Note, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::component::text::{TextView, TextViewStyle};
+        let theme = cx.theme();
+        let style = TextViewStyle {
+            paragraph_gap: rems(0.4),
+            highlight_theme: theme.highlight_theme.clone(),
+            is_dark: theme.is_dark(),
+            ..TextViewStyle::default()
+        }
+        // Headings stay modest in a note: a step or two above its text.
+        .heading_font_size(|level, base| match level {
+            1 => base * 1.2,
+            2 => base * 1.1,
+            _ => base,
+        });
+        let (id, text) = (note.id, note.text.clone());
+        let janner = cx.weak_entity();
+        TextView::markdown(
+            ElementId::named_usize("note-text", id as usize),
+            text.clone(),
+        )
+        .style(style)
+        .selectable(false)
+        .on_task_toggle(move |event, window, cx| {
+            let marker = event.marker_range();
+            let Some((before, after)) = text.get(..marker.start).zip(text.get(marker.end..)) else {
+                return;
+            };
+            let mark = if event.checked() { "[x]" } else { "[ ]" };
+            let ticked = format!("{before}{mark}{after}");
+            cx.stop_propagation();
+            let _ = janner.update(cx, |this, cx| {
+                let result = this.planner.edit_note(id, &ticked);
+                this.act(result, window, cx);
+                cx.notify();
+            });
+        })
+        .into_any_element()
+    }
+
     /// Its notes, under the day of each, each picked and opened.
     fn details_notes(&self, task: &Task, picking: &Picking, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = cx.theme().clone();
@@ -402,13 +445,7 @@ impl Janner {
                         )
                         // min_w_0: a flex item is otherwise as wide as its
                         // longest line, and the note ran off the pane.
-                        .child(
-                            div().v_flex().flex_1().min_w_0().children(
-                                note.text
-                                    .lines()
-                                    .map(|l| div().w_full().min_w_0().child(l.to_string())),
-                            ),
-                        ),
+                        .child(div().flex_1().min_w_0().child(self.note_text(&note, cx))),
                 ),
             );
         }
