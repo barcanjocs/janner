@@ -262,6 +262,13 @@ impl Janner {
             ),
             Entry::Separator,
             run("Edit…", 'e'),
+            run(
+                match task.description {
+                    Some(_) => "Edit the description…",
+                    None => "Add a description…",
+                },
+                'D',
+            ),
             run("Write a note…", 'n'),
         ];
         if task.parent_id.is_none() {
