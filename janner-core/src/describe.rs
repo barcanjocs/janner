@@ -3,7 +3,7 @@
 //! what was worked on when. Each piece has a `Tone`, which a front end
 //! shows its own way (the TUI in its colours, a GUI in its theme's).
 
-use chrono::{Local, NaiveDate, Timelike, Utc};
+use chrono::{Datelike, Local, NaiveDate, Timelike, Utc};
 
 use crate::days::fmt_day;
 use crate::details::Field;
@@ -487,6 +487,134 @@ impl<'a> Views<'a> {
                 ),
                 Tone::Detail,
             ));
+        }
+        said.extend(self.place_stats(view));
+        said
+    }
+
+    /// A project's or an area's history, after its counts: where it sits,
+    /// the time worked on it (in all, this week and last), when last, how
+    /// many done and what's booked from today. None for other views.
+    fn place_stats(&self, view: View) -> Vec<Said> {
+        let planner = self.planner;
+        // A task's project: a subtask's is its task's.
+        let project_of = |task_id: i64| {
+            let task = planner.task(task_id)?;
+            match task.parent_id {
+                Some(parent) => planner.task(parent)?.project_id,
+                None => task.project_id,
+            }
+        };
+        let within: Box<dyn Fn(Option<i64>) -> bool> = match view {
+            View::Project(Some(id)) => Box::new(move |p| p == Some(id)),
+            View::Area(area) => Box::new(move |p: Option<i64>| {
+                planner.project(p).is_some_and(|p| p.area_id == Some(area))
+            }),
+            _ => return Vec::new(),
+        };
+        let mut said = Vec::new();
+        // Where it sits, and what its work is.
+        if let View::Project(Some(id)) = view
+            && let Some(project) = planner.project(Some(id))
+        {
+            let mut parts = Vec::new();
+            if let Some(area) = planner.area(project.area_id) {
+                parts.push(format!("in {}", area.name));
+            }
+            if let Some(activity) = &project.activity {
+                parts.push(format!("@{activity}"));
+            }
+            if let Some(archived) = project.archived_at {
+                parts.push(format!(
+                    "archived {}",
+                    fmt_day(archived.with_timezone(&Local).date_naive(), planner.today())
+                ));
+            }
+            if !parts.is_empty() {
+                said.push(Said::new(parts.join(" · "), Tone::Detail));
+            }
+        }
+        let now = self.now();
+        let today = planner.today();
+        let week_start =
+            today - chrono::Days::new(u64::from(today.weekday().num_days_from_monday()));
+        let last_week = week_start - chrono::Days::new(7);
+        let sessions = planner
+            .sessions()
+            .iter()
+            .filter(|s| s.is_work() && s.task_id.is_some_and(|t| within(project_of(t))))
+            .collect::<Vec<_>>();
+        let minutes = |from: Option<NaiveDate>, to: Option<NaiveDate>| -> i64 {
+            sessions
+                .iter()
+                .filter(|s| {
+                    let day = s.started_at.with_timezone(&Local).date_naive();
+                    from.is_none_or(|f| day >= f) && to.is_none_or(|t| day < t)
+                })
+                .map(|s| s.duration(now).num_minutes())
+                .sum()
+        };
+        let fmt = quick_add::format_estimate;
+        match sessions.iter().map(|s| s.started_at).min() {
+            None => said.push(Said::new("not worked on yet", Tone::Detail)),
+            Some(first) => {
+                let since = first.with_timezone(&Local).date_naive();
+                said.push(Said::new(
+                    format!(
+                        "worked {} in all, since {}",
+                        fmt(minutes(None, None)),
+                        fmt_day(since, today)
+                    ),
+                    Tone::Notice,
+                ));
+                let some = |m: i64| match m {
+                    0 => "nothing".to_string(),
+                    m => fmt(m),
+                };
+                said.push(Said::new(
+                    format!(
+                        "{} this week · {} last week",
+                        some(minutes(Some(week_start), None)),
+                        some(minutes(Some(last_week), Some(week_start)))
+                    ),
+                    Tone::Detail,
+                ));
+                if let Some(last) = sessions.iter().map(|s| s.started_at).max() {
+                    said.push(Said::new(
+                        format!(
+                            "last worked {}",
+                            fmt_day(last.with_timezone(&Local).date_naive(), today)
+                        ),
+                        Tone::Detail,
+                    ));
+                }
+            }
+        }
+        let done = planner
+            .tasks()
+            .iter()
+            .filter(|t| t.parent_id.is_none() && t.status == Status::Done && within(t.project_id))
+            .count();
+        let booked: i64 = planner
+            .bookings()
+            .iter()
+            .filter(|b| b.day >= today && within(project_of(b.task_id)))
+            .filter(|b| {
+                planner
+                    .task(b.task_id)
+                    .is_some_and(|t| !t.status.is_closed())
+            })
+            .map(|b| b.minutes)
+            .sum();
+        let mut parts = Vec::new();
+        if done > 0 {
+            parts.push(format!("{done} done"));
+        }
+        if booked > 0 {
+            parts.push(format!("{} booked from today", fmt(booked)));
+        }
+        if !parts.is_empty() {
+            said.push(Said::new(parts.join(" · "), Tone::Detail));
         }
         said
     }

@@ -11,7 +11,10 @@ Janner is made to fill the screen, in three panes:
   subtasks and its notes, where its fields are edited one at a time (see
   *Editing in the details* below). With the sidebar focused, a summary of what's
   selected there: how many tasks are open and the time estimated for
-  them. On terminals narrower than 100 columns the details are hidden
+  them; for a project or an area, also its area and activity, the time
+  worked on it (in all and since when, this week and last week), when it
+  was last worked on, how many tasks are done and what's booked from
+  today. On terminals narrower than 100 columns the details are hidden
   and the list gets their room.
 
 Above the panes, a strip shows what you're working on and for how long

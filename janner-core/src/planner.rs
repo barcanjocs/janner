@@ -767,6 +767,49 @@ mod tests {
     }
 
     #[test]
+    fn a_projects_summary_says_the_time_worked_on_it() {
+        let mut tmp = Tmp::new();
+        let done = tmp.planner.add_project("garden @outdoors").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let garden = tmp
+            .planner
+            .projects()
+            .iter()
+            .find(|p| p.name == "garden")
+            .unwrap()
+            .id;
+        let texts = |p: &Planner| {
+            crate::views::Views::new(p, false)
+                .summary(crate::views::View::Project(Some(garden)), &[])
+                .into_iter()
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+        };
+        let said = texts(&tmp.planner);
+        assert!(said.contains(&"@outdoors".to_string()), "{said:?}");
+        assert!(said.contains(&"not worked on yet".to_string()), "{said:?}");
+        // Worked on: said, with when.
+        let done = tmp.planner.capture("weed the beds p:garden").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let id = tmp
+            .planner
+            .tasks()
+            .iter()
+            .find(|t| t.title == "weed the beds")
+            .unwrap()
+            .id;
+        let done = tmp.planner.work_on(id).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let said = texts(&tmp.planner);
+        assert!(
+            said.iter()
+                .any(|s| s.starts_with("worked 0m in all, since today")),
+            "{said:?}"
+        );
+        assert!(said.contains(&"last worked today".to_string()), "{said:?}");
+    }
+
+    #[test]
     fn a_new_day_is_caught_up_with_undo_kept() {
         let mut tmp = Tmp::new();
         tmp.add("call the bank");
