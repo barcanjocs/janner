@@ -312,5 +312,10 @@ starting and stopping work. Again, it undoes the one before, and so on
 back through the last 100 changes, newest first; it says what it took
 back (`Undid: Finished call the bank.`) and how many are left.
 
+`U` redoes: it puts back what `u` took, the last undone first, as many as
+were undone (`Redid: Finished call the bank.`). In the desktop app, `⌘Z`
+and `⇧⌘Z` do the same. A new change ends it: what was undone then stays
+undone.
+
 A change made from outside the open Janner (`janner add` in a terminal,
 say) clears what there is to undo: undoing past it could undo it too.

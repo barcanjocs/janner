@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Change, Db, DbError, invalid, optional, parse_stamp, parsed, stamp};
 use crate::dailies::{Daily, MOST, Rating};
 
-const DAILY_COLUMNS: &str = "id, name, position, created_at, archived_at";
+pub(super) const DAILY_COLUMNS: &str = "id, name, position, created_at, archived_at";
 
 impl Db {
     /// Every daily, archived ones too, in order.
@@ -221,7 +221,7 @@ fn put_rating(conn: &Connection, rating: &Rating) -> Result<(), DbError> {
     Ok(())
 }
 
-fn read_daily(row: &Row) -> rusqlite::Result<Daily> {
+pub(super) fn read_daily(row: &Row) -> rusqlite::Result<Daily> {
     Ok(Daily {
         id: row.get(0)?,
         name: row.get(1)?,

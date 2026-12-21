@@ -95,6 +95,8 @@ pub enum Command {
     Delete,
     Archive,
     Undo,
+    /// What undo took back, put back (`U`).
+    Redo,
     ToggleClosed,
     /// W: a box to work on something new.
     WorkNew,
@@ -224,6 +226,7 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Char('d') => C::Delete,
         K::Char('z') => C::Archive,
         K::Char('u') => C::Undo,
+        K::Char('U') => C::Redo,
         K::Char('.') => C::ToggleClosed,
         K::Char('W') => C::WorkNew,
         K::Char('c') => C::Capture,

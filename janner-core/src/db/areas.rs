@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Change, Db, DbError, invalid, now, parse_stamp, parsed, stamp};
 use crate::task::Area;
 
-const AREA_COLUMNS: &str = "id, name, position, created_at";
+pub(super) const AREA_COLUMNS: &str = "id, name, position, created_at";
 
 impl Db {
     /// Every area, in order.
@@ -195,7 +195,7 @@ fn upsert_area(conn: &Connection, area: &Area) -> Result<(), DbError> {
     Ok(())
 }
 
-fn read_area(row: &Row) -> rusqlite::Result<Area> {
+pub(super) fn read_area(row: &Row) -> rusqlite::Result<Area> {
     Ok(Area {
         id: row.get(0)?,
         name: row.get(1)?,

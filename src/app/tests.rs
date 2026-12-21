@@ -297,6 +297,15 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
     assert!(t.rows().is_empty());
     t.keys("u");
     assert_eq!(t.status(), "Nothing to undo.");
+    // U puts them back, in the order they were made.
+    t.keys("U");
+    assert_eq!(t.status(), "Redid: Added a. U again for the next (2 left).");
+    t.keys("UU");
+    assert_eq!(t.status(), "Redid: Finished a.");
+    // a's done again, and closed tasks are hidden (.): b alone.
+    assert_eq!(t.rows(), ["  [ ] b"]);
+    t.keys("U");
+    assert_eq!(t.status(), "Nothing to redo.");
 }
 
 #[test]
@@ -782,7 +791,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("49 commands"),
+        t.screen_at(80, 24).contains("50 commands"),
         "{}",
         t.screen_at(80, 24)
     );

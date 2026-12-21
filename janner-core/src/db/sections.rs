@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Change, Db, DbError, invalid, now, parse_stamp, parsed, stamp, task, upsert_task};
 use crate::task::Section;
 
-const SECTION_COLUMNS: &str = "id, project_id, name, position, folded, created_at";
+pub(super) const SECTION_COLUMNS: &str = "id, project_id, name, position, folded, created_at";
 
 impl Db {
     /// Every section, by project and position.
@@ -261,7 +261,7 @@ fn upsert_section(conn: &Connection, section: &Section) -> Result<(), DbError> {
     Ok(())
 }
 
-fn read_section(row: &Row) -> rusqlite::Result<Section> {
+pub(super) fn read_section(row: &Row) -> rusqlite::Result<Section> {
     Ok(Section {
         id: row.get(0)?,
         project_id: row.get(1)?,

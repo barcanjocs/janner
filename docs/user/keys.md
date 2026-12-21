@@ -41,6 +41,7 @@ See [Tracking time](time.md).
 | `H` / `L` | On a board: move the card a column left / right (its status follows) |
 | `Enter` | On a section's heading: fold / unfold it (`e` renames, `d` deletes, `J` `K` move it) |
 | `u` | Undo the last change; again, the one before (the last 100) |
+| `U` | Redo: put back what `u` took (in the desktop app, `⌘Z` and `⇧⌘Z` undo and redo too) |
 
 See [Tasks and projects](tasks.md).
 

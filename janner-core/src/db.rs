@@ -1214,8 +1214,11 @@ impl Db {
 
     /// Puts back what `change` touched and removes what it made. Sessions
     /// go first and come back last: they point at tasks.
-    pub fn undo(&mut self, change: &Change) -> Result<(), DbError> {
+    /// Undoes `change`, returning its inverse: what undoing that puts
+    /// back is the db as it is now (redo).
+    pub fn undo(&mut self, change: &Change) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;
+        let inverse = inverse(&tx, change)?;
         for id in &change.created_notes {
             tx.execute("DELETE FROM notes WHERE id = ?1", [id])?;
         }
@@ -1278,8 +1281,135 @@ impl Db {
             tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         }
         tx.commit()?;
-        Ok(())
+        Ok(inverse)
     }
+}
+
+/// Row `id` of `table` as it is now, if it's there.
+fn current<T>(
+    conn: &Connection,
+    columns: &str,
+    table: &str,
+    id: i64,
+    read: fn(&Row) -> rusqlite::Result<T>,
+) -> Result<Option<T>, DbError> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {columns} FROM {table} WHERE id = ?1"),
+            [id],
+            read,
+        )
+        .optional()?)
+}
+
+/// What undoing `change` takes away, kept as a change of its own: every
+/// row it touched as it is now (to put back), or, gone now, by id (to
+/// take away again). Undoing this inverse is redoing `change`.
+fn inverse(conn: &Connection, change: &Change) -> Result<Change, DbError> {
+    let mut inv = Change::default();
+    // The ids a table's rows were touched by: made, or changed.
+    fn touched(created: &[i64], before: impl Iterator<Item = i64>) -> Vec<i64> {
+        let mut ids = created.iter().copied().chain(before).collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+    macro_rules! table {
+        ($before:ident, $created:ident, $columns:expr, $table:literal, $read:expr) => {
+            let ids = touched(&change.$created, change.$before.iter().map(|r| r.id));
+            for id in ids {
+                match current(conn, $columns, $table, id, $read)? {
+                    Some(row) => inv.$before.push(row),
+                    None => inv.$created.push(id),
+                }
+            }
+        };
+    }
+    table!(
+        projects_before,
+        created_projects,
+        PROJECT_COLUMNS,
+        "projects",
+        read_project
+    );
+    table!(
+        tasks_before,
+        created_tasks,
+        TASK_COLUMNS,
+        "tasks",
+        read_task
+    );
+    table!(
+        sessions_before,
+        created_sessions,
+        SESSION_COLUMNS,
+        "sessions",
+        read_session
+    );
+    table!(
+        notes_before,
+        created_notes,
+        NOTE_COLUMNS,
+        "notes",
+        read_note
+    );
+    table!(
+        bookings_before,
+        created_bookings,
+        BOOKING_COLUMNS,
+        "bookings",
+        read_booking
+    );
+    table!(
+        sections_before,
+        created_sections,
+        sections::SECTION_COLUMNS,
+        "sections",
+        sections::read_section
+    );
+    table!(
+        areas_before,
+        created_areas,
+        areas::AREA_COLUMNS,
+        "areas",
+        areas::read_area
+    );
+    table!(
+        dailies_before,
+        created_dailies,
+        dailies::DAILY_COLUMNS,
+        "dailies",
+        dailies::read_daily
+    );
+    // Ratings: each one touched as it is now (none, removed); a daily
+    // the change made, its ratings now, put back with it.
+    let rating_now = |daily_id: i64, day: NaiveDate| -> Result<Rating, DbError> {
+        let rating: Option<u8> = conn
+            .query_row(
+                "SELECT rating FROM daily_ratings WHERE daily_id = ?1 AND day = ?2",
+                params![daily_id, day.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(Rating {
+            daily_id,
+            day,
+            rating,
+        })
+    };
+    for r in &change.ratings_before {
+        inv.ratings_before.push(rating_now(r.daily_id, r.day)?);
+    }
+    for &id in &change.created_dailies {
+        let mut stmt = conn.prepare("SELECT day FROM daily_ratings WHERE daily_id = ?1")?;
+        let days = stmt
+            .query_map([id], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for day in days.iter().filter_map(|d| d.parse().ok()) {
+            inv.ratings_before.push(rating_now(id, day)?);
+        }
+    }
+    Ok(inv)
 }
 
 fn migrate(conn: &mut Connection) -> Result<(), DbError> {

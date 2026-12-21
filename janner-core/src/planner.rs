@@ -64,6 +64,10 @@ pub struct Planner {
     /// The changes made here, newest last, each with what it said: `undo`
     /// takes them back one by one, newest first (`UNDO_DEPTH` at most).
     undo: Vec<(Change, String)>,
+    /// What undo took back, newest last, to `redo`: each the undone
+    /// change's inverse (`Db::undo`), with what the change said. A new
+    /// change clears it.
+    redo: Vec<(Change, String)>,
 }
 
 impl Planner {
@@ -85,6 +89,7 @@ impl Planner {
             today: Clock::System.now().with_timezone(&Local).date_naive(),
             db_version: 0,
             undo: Vec::new(),
+            redo: Vec::new(),
         };
         planner.reload()?;
         Ok(planner)
@@ -168,6 +173,7 @@ impl Planner {
         }
         if written {
             self.undo.clear();
+            self.redo.clear();
         }
         self.reload()?;
         Ok(true)
@@ -186,6 +192,8 @@ impl Planner {
             return Ok(false);
         }
         self.undo.push((change, said.to_string()));
+        // A new change: what was undone stays undone.
+        self.redo.clear();
         if self.undo.len() > UNDO_DEPTH {
             self.undo.remove(0);
         }
@@ -226,9 +234,42 @@ impl Planner {
         let Some((change, said)) = self.undo.pop() else {
             return Ok(false);
         };
-        if let Err(e) = self.db.undo(&change) {
-            self.undo.push((change, said));
-            return Err(e);
+        match self.db.undo(&change) {
+            Ok(inverse) => self.redo.push((inverse, said)),
+            Err(e) => {
+                self.undo.push((change, said));
+                return Err(e);
+            }
+        }
+        self.reload()?;
+        Ok(true)
+    }
+
+    /// What the change `redo` puts back next said, if it said anything.
+    pub fn redo_said(&self) -> Option<&str> {
+        self.redo
+            .last()
+            .map(|(_, said)| said.as_str())
+            .filter(|said| !said.is_empty())
+    }
+
+    /// How many undone changes `redo` can still put back.
+    pub fn redo_depth(&self) -> usize {
+        self.redo.len()
+    }
+
+    /// Puts back the change undo took back last; false when there's none.
+    /// It's undoable again. On an error it's kept, to try again.
+    pub fn redo(&mut self) -> Result<bool, DbError> {
+        let Some((inverse, said)) = self.redo.pop() else {
+            return Ok(false);
+        };
+        match self.db.undo(&inverse) {
+            Ok(change) => self.undo.push((change, said)),
+            Err(e) => {
+                self.redo.push((inverse, said));
+                return Err(e);
+            }
         }
         self.reload()?;
         Ok(true)
@@ -660,6 +701,85 @@ mod tests {
             tmp.add(&format!("task {i}"));
         }
         assert_eq!(tmp.planner.undo_depth(), UNDO_DEPTH);
+    }
+
+    #[test]
+    fn redo_puts_back_what_undo_took_and_a_new_change_ends_it() {
+        let mut tmp = Tmp::new();
+        let act = |p: &mut Planner, done: crate::actions::Done| {
+            let said = done.summary.clone();
+            p.record_as(done.change, &said).unwrap();
+        };
+        let done = tmp.planner.capture("plan the trip p:travel").unwrap();
+        act(&mut tmp.planner, done);
+        let trip = tmp.planner.tasks()[0].id;
+        let done = tmp.planner.add("book flights", Some(trip)).unwrap();
+        act(&mut tmp.planner, done);
+        let done = tmp.planner.note(trip, "window seats").unwrap();
+        act(&mut tmp.planner, done);
+        let done = tmp
+            .planner
+            .toggle_status(trip, crate::task::Status::Done)
+            .unwrap();
+        act(&mut tmp.planner, done);
+        let done = tmp.planner.capture("call mum").unwrap();
+        act(&mut tmp.planner, done);
+        let mum = tmp
+            .planner
+            .tasks()
+            .iter()
+            .find(|t| t.title == "call mum")
+            .unwrap()
+            .id;
+        let done = tmp.planner.delete_task(trip).unwrap();
+        act(&mut tmp.planner, done);
+        // What there is after all that, to come back to.
+        let state = |p: &Planner| {
+            let tasks = p
+                .tasks()
+                .iter()
+                .map(|t| (t.id, t.title.clone(), t.status, t.parent_id, t.project_id))
+                .collect::<Vec<_>>();
+            let notes = p
+                .notes()
+                .iter()
+                .map(|n| (n.id, n.text.clone()))
+                .collect::<Vec<_>>();
+            let projects = p
+                .projects()
+                .iter()
+                .map(|x| x.name.clone())
+                .collect::<Vec<_>>();
+            (tasks, notes, projects)
+        };
+        let after = state(&tmp.planner);
+        let mut states = vec![after.clone()];
+        while tmp.planner.undo().unwrap() {
+            states.push(state(&tmp.planner));
+        }
+        assert!(tmp.planner.tasks().is_empty());
+        assert_eq!(
+            tmp.planner.redo_said(),
+            Some("Captured plan the trip to travel.")
+        );
+        // Each redo comes back through the same states, in turn.
+        states.pop();
+        while let Some(expected) = states.pop() {
+            assert!(tmp.planner.redo().unwrap());
+            assert_eq!(state(&tmp.planner), expected);
+        }
+        assert!(!tmp.planner.redo().unwrap());
+        assert_eq!(state(&tmp.planner), after);
+        // Undone again, then a new change: there's nothing to redo.
+        assert!(tmp.planner.undo().unwrap());
+        assert_eq!(tmp.planner.redo_depth(), 1);
+        let done = tmp
+            .planner
+            .toggle_status(mum, crate::task::Status::Done)
+            .unwrap();
+        act(&mut tmp.planner, done);
+        assert_eq!(tmp.planner.redo_depth(), 0);
+        assert!(!tmp.planner.redo().unwrap());
     }
 
     #[test]

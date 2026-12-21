@@ -399,6 +399,27 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
                 Err(e) => error(e.to_string()),
             }
         }
+        C::Redo => {
+            let said = planner
+                .redo_said()
+                .map(|s| s.trim_end_matches('.').to_string());
+            match planner.redo() {
+                Ok(true) => {
+                    cursor.rebuild(planner, true);
+                    let more = match planner.redo_depth() {
+                        0 => String::new(),
+                        n => format!(" U again for the next ({n} left)."),
+                    };
+                    let text = match said {
+                        Some(said) => format!("Redid: {said}.{more}"),
+                        None => format!("Redone.{more}"),
+                    };
+                    vec![Effect::Notice(text)]
+                }
+                Ok(false) => notice("Nothing to redo."),
+                Err(e) => error(e.to_string()),
+            }
+        }
         C::Board => {
             if !cursor.toggle_board(planner) {
                 return error("A board is a project's: pick one in the sidebar.");

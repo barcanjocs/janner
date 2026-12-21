@@ -32,7 +32,17 @@ pub use crate::pickers::*;
 pub use crate::ticking::*;
 pub use crate::timeline_mouse::*;
 
-actions!(janner, [NextPane, PreviousPane, Quit, OpenPalette]);
+actions!(
+    janner,
+    [
+        NextPane,
+        PreviousPane,
+        Quit,
+        OpenPalette,
+        UndoChange,
+        RedoChange
+    ]
+);
 
 /// The key context the window's keys work in: Tab and Shift+Tab are
 /// bound in it, over GPUI Kit's moving focus, so they go round the panes
@@ -46,6 +56,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-q", Quit, None),
         // The palette, as Mac apps have it (`:` too).
         KeyBinding::new("cmd-k", OpenPalette, Some(CONTEXT)),
+        // As Mac apps undo and redo (u and U too); a box's own keys come
+        // first while one's open, for its text.
+        KeyBinding::new("cmd-z", UndoChange, Some(CONTEXT)),
+        KeyBinding::new("cmd-shift-z", RedoChange, Some(CONTEXT)),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
 }

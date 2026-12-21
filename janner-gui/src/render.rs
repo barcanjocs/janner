@@ -1184,6 +1184,16 @@ impl Render for Janner {
             .id("janner")
             .key_context(crate::app::CONTEXT)
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &crate::app::UndoChange, window, cx| {
+                if this.overlay.is_none() && this.line.is_none() {
+                    this.run_command(janner_core::control::Command::Undo, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::RedoChange, window, cx| {
+                if this.overlay.is_none() && this.line.is_none() {
+                    this.run_command(janner_core::control::Command::Redo, window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &crate::app::OpenPalette, window, cx| {
                     if this.overlay.is_none() && this.line.is_none() {

@@ -184,6 +184,7 @@ pub const COMMANDS: &[PaletteCommand] = &[
     ),
     command("archive", "archive or unarchive", 'z', C::Archive),
     command("undo", "undo the last change", 'u', C::Undo),
+    command("redo", "put back what undo took", 'U', C::Redo),
     command("closed", "show or hide closed", '.', C::ToggleClosed),
     command("help", "show all keys", '?', C::Help),
     named("hints", "explanations on or off", C::Hints),
@@ -265,7 +266,7 @@ pub const HELP_LEFT: &[Group] = &[
             ("H  L", "board: move the card along"),
             ("Enter", "on a section: fold / unfold"),
             ("z", "archive a project"),
-            ("u", "undo the last change"),
+            ("u  U", "undo, redo"),
         ],
     ),
     (
