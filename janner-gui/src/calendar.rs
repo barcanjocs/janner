@@ -337,7 +337,7 @@ impl Janner {
     /// The booked lane's cell: night shaded, booked time filled (its name
     /// where it starts), a slot being dragged out, the picker's slot (red
     /// where it meets a booking).
-    fn booked_cell(&self, rows: &DayRows, row: i64, cx: &mut Context<Self>) -> Div {
+    fn booked_cell(&self, rows: &DayRows, row: i64, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
         let next = row + STEP;
         let (taken, grip) = Self::taken(rows, row);
@@ -363,7 +363,23 @@ impl Janner {
         let clicked = meeting
             .filter(|_| rows.for_use == Use::Day)
             .map(|&(_, _, e)| e.clone());
+        // On hover, what's there whole: the column cuts its title.
+        let hm = |m: i64| format!("{:02}:{:02}", m / 60, m % 60);
+        let full = match (taken, meeting) {
+            (Some(&(from, to, _, title)), _) => Some(format!("{}–{} {title}", hm(from), hm(to))),
+            (None, Some(&(from, to, e))) => Some(format!("{}–{} {}", hm(from), hm(to), e.title)),
+            (None, None) => None,
+        };
         div()
+            .id(ElementId::named_usize(
+                format!("cell-{}-{:?}", rows.day, rows.for_use),
+                row as usize,
+            ))
+            .when_some(full, |cell, full| {
+                cell.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+                })
+            })
             .flex_1()
             .h_full()
             .px_1()
@@ -586,6 +602,7 @@ impl Janner {
             .h(px(18.))
             .px_1()
             .rounded_sm()
+            .cursor_pointer()
             .overflow_hidden()
             .whitespace_nowrap()
             .text_xs()

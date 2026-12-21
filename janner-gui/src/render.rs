@@ -664,6 +664,7 @@ impl Janner {
             .px_2()
             .py_1()
             .rounded_md()
+            .cursor_pointer()
             .when(task.parent_id.is_some(), |row| row.pl_8())
             .when(selected, |row| match self.pane {
                 Pane::List | Pane::Details => row.bg(theme.list_active),
