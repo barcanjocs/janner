@@ -817,28 +817,42 @@ impl Janner {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.click_row(Some(day_index), index, cx)
                         }))
+                        .items_start()
                         .child(self.status_mark("day-detail-done", id, task.status, cx))
+                        // The pane's narrow: the title wraps, what it says
+                        // (its time, project) on a line under it.
                         .child(
                             div()
+                                .v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .when(task.status.is_closed(), |t| {
-                                    t.line_through().text_color(theme.muted_foreground)
-                                })
-                                .child(task.title.clone()),
-                        )
-                        .child(div().h_flex().flex_none().gap_1().text_xs().children(
-                            details.into_iter().enumerate().flat_map(|(i, said)| {
-                                let sep = (i > 0)
-                                    .then(|| div().text_color(theme.muted_foreground).child("·"));
-                                let part = div()
-                                    .text_color(style::tone(said.tone, cx))
-                                    .child(said.text);
-                                sep.into_iter().chain(std::iter::once(part))
-                            }),
-                        )),
+                                .child(
+                                    div()
+                                        .when(task.status.is_closed(), |t| {
+                                            t.line_through().text_color(theme.muted_foreground)
+                                        })
+                                        .child(task.title.clone()),
+                                )
+                                .when(!details.is_empty(), |text| {
+                                    text.child(
+                                        div().h_flex().flex_wrap().gap_1().text_xs().children(
+                                            details.into_iter().enumerate().flat_map(
+                                                |(i, said)| {
+                                                    let sep = (i > 0).then(|| {
+                                                        div()
+                                                            .text_color(theme.muted_foreground)
+                                                            .child("·")
+                                                    });
+                                                    let part = div()
+                                                        .text_color(style::tone(said.tone, cx))
+                                                        .child(said.text);
+                                                    sep.into_iter().chain(std::iter::once(part))
+                                                },
+                                            ),
+                                        ),
+                                    )
+                                }),
+                        ),
                 )
             })
             .collect::<Vec<_>>();
