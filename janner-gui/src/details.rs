@@ -71,6 +71,23 @@ fn row(theme: &Theme, name: &str, value: Option<String>) -> Div {
 }
 
 impl Janner {
+    /// A click on the details' item `index`: picked (the details
+    /// focused); a double click opens it, as a row in the list does.
+    pub fn pick_item(
+        &mut self,
+        index: usize,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pane = Pane::Details;
+        self.detail_item = index;
+        if clicks >= 2 {
+            self.open_item(index, window, cx);
+        }
+        cx.notify();
+    }
+
     /// The selected task, all of it, part by part.
     pub fn task_details(&self, task: &Task, cx: &mut Context<Self>) -> AnyElement {
         let items = self.planner.items(task);
@@ -126,9 +143,8 @@ impl Janner {
             .when(task.status.is_closed(), |t| {
                 t.line_through().text_color(theme.muted_foreground)
             })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.pane = Pane::Details;
-                this.open_item(title_index, window, cx);
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.pick_item(title_index, event.click_count(), window, cx)
             }))
             .child(task.title.clone());
         // A subtask's parent, by name, takes you to it.
@@ -231,14 +247,15 @@ impl Janner {
                         .px_1()
                         .when(picking.is(Item::Field(field)), |r| r.bg(theme.list_active))
                         .hover(|r| r.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pane = Pane::Details;
-                            this.detail_item = index;
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             // The bookings by mouse: the booking picker, its
                             // day on a timeline; `e` writes them as text.
-                            match field {
-                                Field::Booked => this.open_booker(window, cx),
-                                _ => this.open_item(index, window, cx),
+                            match (field, event.click_count() >= 2) {
+                                (Field::Booked, true) => {
+                                    this.pick_item(index, 1, window, cx);
+                                    this.open_booker(window, cx);
+                                }
+                                _ => this.pick_item(index, event.click_count(), window, cx),
                             }
                         }))
                         .child(row(&theme, field.name(), value)),
@@ -457,6 +474,7 @@ impl Janner {
         let theme = cx.theme().clone();
         let index = picking.index(Item::Description);
         let picked = picking.is(Item::Description);
+        let has = task.description.is_some();
         let body = match &task.description {
             Some(text) => {
                 let id = task.id;
@@ -489,9 +507,14 @@ impl Janner {
                     .cursor_pointer()
                     .when(picked, |d| d.bg(theme.list_active))
                     .hover(|d| d.bg(theme.list_hover))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pane = Pane::Details;
-                        this.open_item(index, window, cx);
+                    // Its text picks on a click, opens on a double one; the
+                    // line to add one opens at once (it's an action).
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        let clicks = match has {
+                            true => event.click_count(),
+                            false => 2,
+                        };
+                        this.pick_item(index, clicks, window, cx)
                     }))
                     .child(body),
             ),
@@ -541,9 +564,8 @@ impl Janner {
                         .text_sm()
                         .when(picking.is(Item::Note(note.id)), |n| n.bg(theme.list_active))
                         .hover(|n| n.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pane = Pane::Details;
-                            this.open_item(index, window, cx);
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            this.pick_item(index, event.click_count(), window, cx)
                         }))
                         .child(
                             div()

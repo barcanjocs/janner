@@ -618,9 +618,13 @@ impl Janner {
                 gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
             })
             // The task, not the day: the box under it takes clicks too.
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.click_row(Some(day_index), index, cx)
+                this.click_row(Some(day_index), index, cx);
+                // Double: edited, as in the list.
+                if event.click_count() >= 2 {
+                    this.run_command(janner_core::control::Command::Edit, window, cx);
+                }
             }))
             .child(
                 div()
