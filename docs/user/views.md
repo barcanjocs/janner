@@ -185,6 +185,14 @@ Month) and under *On a day, no project* in the Overview.
 without leaving it: for what comes up while you're on something else,
 to sort later.
 
+From any app, the desktop app's capture shortcut, `⌃⌥Space`, opens a
+small box near the top of the screen: type the task (quick add works:
+plain goes to the Inbox, `p:home on:fri` where it says), `Enter`
+captures it, `Esc` or a click elsewhere closes the box, and you're back
+in the app you were in. `capture_shortcut` in `settings.conf` changes it
+(`cmd+shift+k`, say) or, empty, turns it off; one another app already
+has is said when Janner opens.
+
 Going through it is a key or two a task:
 
 - `p` moves the selected task to a project: type part of its name (`hm`

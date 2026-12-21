@@ -12,6 +12,7 @@ mod app;
 mod away;
 mod board;
 mod calendar;
+mod capture;
 mod context;
 mod dailies;
 mod details;

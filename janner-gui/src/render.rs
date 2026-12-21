@@ -1097,8 +1097,8 @@ fn view_icon(view: View) -> Option<IconName> {
 
 impl Render for Janner {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A hard pomodoro's step, said now there's a window.
-        if let Some(said) = self.pomodoro_said.take() {
+        // What waited for a window to be said in.
+        if let Some(said) = self.to_say.take() {
             self.notice(said, window, cx);
         }
         let total = window.viewport_size().width;

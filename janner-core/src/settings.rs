@@ -63,6 +63,10 @@ impl Appearance {
 pub const AWAY_DEFAULT: u32 = 10;
 pub const AWAY_MOST: u32 = 240;
 
+/// The capture box's shortcut, from any app, unless set: one macOS and
+/// the usual launchers (⌘Space, ⌥Space) leave free.
+pub const CAPTURE_SHORTCUT: &str = "ctrl+alt+space";
+
 /// The theme a fresh Janner has.
 pub const THEME_DEFAULT: &str = "Default";
 
@@ -83,6 +87,9 @@ pub struct Settings {
     pub focus_area: Option<i64>,
     /// Pomodoros: off, hard or soft, and how long work and breaks are.
     pub pomodoro: Pomodoro,
+    /// The desktop app's shortcut from any app to the capture box
+    /// (`ctrl+alt+space`); empty, none.
+    pub capture_shortcut: String,
 }
 
 impl Default for Settings {
@@ -97,6 +104,7 @@ impl Default for Settings {
             boards: BTreeSet::new(),
             focus_area: None,
             pomodoro: Pomodoro::default(),
+            capture_shortcut: CAPTURE_SHORTCUT.to_string(),
         }
     }
 }
@@ -167,6 +175,7 @@ impl Settings {
                         }
                     }
                 }
+                "capture_shortcut" => settings.capture_shortcut = value.to_string(),
                 "pomodoro_sound" => match value {
                     "on" => settings.pomodoro.sound = true,
                     "off" => settings.pomodoro.sound = false,
@@ -220,7 +229,10 @@ impl Settings {
              # when they were turned on: work from before isn't theirs\n\
              pomodoro_since={}\n\
              # the desktop app's notifications of them: with a sound, on or off\n\
-             pomodoro_sound={}\n",
+             pomodoro_sound={}\n\
+             # the desktop app's shortcut from any app to the capture box, as\n\
+             # ctrl+alt+space or cmd+shift+k; empty for none\n\
+             capture_shortcut={}\n",
             self.sidebar_percent,
             self.details_percent,
             if self.hints { "on" } else { "off" },
@@ -240,6 +252,7 @@ impl Settings {
                 .since
                 .map_or(String::new(), |at| at.to_rfc3339()),
             if self.pomodoro.sound { "on" } else { "off" },
+            self.capture_shortcut,
         )
     }
 

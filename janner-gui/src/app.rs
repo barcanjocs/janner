@@ -257,9 +257,9 @@ pub struct Janner {
     settings_path: Option<PathBuf>,
     /// When the last use with work running was noted (away.rs).
     pub noted_active: Option<chrono::DateTime<chrono::Utc>>,
-    /// What a hard pomodoro's step did, to say once there's a window to
-    /// say it in (the tick has none).
-    pub pomodoro_said: Option<String>,
+    /// What to say once there's a window to say it in (the tick, and
+    /// opening, have none): a hard pomodoro's step, a shortcut not had.
+    pub to_say: Option<String>,
     /// The system's notifications (notify.rs): none outside an app bundle.
     notifier: Option<crate::notify::Notifier>,
     /// The pomodoro's phase at the last tick, with its session: a turn is
@@ -304,6 +304,10 @@ pub struct Janner {
     pub menu_bar: Option<MenuBar>,
     _menu_clicks: Option<gpui_kit::Task<()>>,
     pub panel: Option<AnyWindowHandle>,
+    /// The capture box, while it's open (capture.rs).
+    pub capture: Option<AnyWindowHandle>,
+    /// The shortcut from any app to it, listened for while this lives.
+    _capture_shortcut: Option<crate::capture::Shortcut>,
     /// Time away from the running task, asked about (away.rs), and what
     /// watches for it.
     pub away: Option<Away>,
@@ -398,16 +402,22 @@ impl Janner {
             menu_bar,
             _menu_clicks: menu_clicks,
             panel: None,
+            capture: None,
+            _capture_shortcut: None,
             away: None,
             folded_areas: Default::default(),
             away_watch: Watch::default(),
             noted_active: None,
-            pomodoro_said: None,
+            to_say: None,
             notifier: crate::notify::Notifier::new(),
             last_phase: None,
             backed_up: today,
         };
         janner.ask_about_left_running();
+        match janner.listen_for_capture(window, cx) {
+            Ok(shortcut) => janner._capture_shortcut = shortcut,
+            Err(e) => janner.to_say = Some(e),
+        }
         if janner.settings.pomodoro.mode != janner_core::pomodoro::Mode::Off
             && let Some(notifier) = &janner.notifier
         {
@@ -423,6 +433,16 @@ impl Janner {
                     .await;
                 let click = crate::menubar::Click { x: 900., y: 30. };
                 let _ = this.update_in(cx, |this, window, cx| this.toggle_panel(click, window, cx));
+            })
+            .detach();
+        }
+        #[cfg(feature = "driver")]
+        if std::env::var_os("JANNER_OPEN_CAPTURE").is_some() {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| this.open_capture(window, cx));
             })
             .detach();
         }
@@ -506,7 +526,7 @@ impl Janner {
                 if let Some((title, body)) = told {
                     self.notify(title, &body);
                 }
-                self.pomodoro_said = Some(done.summary);
+                self.to_say = Some(done.summary);
             }
             Ok(None) => {}
             Err(e) => eprintln!("janner: {e}"),
