@@ -907,13 +907,8 @@ impl App {
 
     /// Its sessions, newest first, a heading a day.
     fn detail_sessions<'a>(&'a self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
-        let sessions = self
-            .planner
-            .sessions()
-            .iter()
-            .rev()
-            .filter(|s| s.task_id == Some(task.id))
-            .collect::<Vec<_>>();
+        // Its subtasks' too, each saying which: they're in its time spent.
+        let sessions = self.planner.task_sessions(task.id);
         if sessions.is_empty() {
             return Vec::new();
         }
@@ -929,7 +924,15 @@ impl App {
                 day = Some(on);
                 lines.push((self.day_line(on), None));
             }
-            lines.push((self.session_line(session), None));
+            let mut line = self.session_line(session);
+            if let Some(subtask) = self.planner.session_subtask(session, task.id) {
+                let room = width.saturating_sub(line.width() + 4);
+                line.spans.push(Span::styled(
+                    format!("  └ {}", truncate(subtask, room)),
+                    theme::DETAIL,
+                ));
+            }
+            lines.push((line, None));
         }
         lines
     }

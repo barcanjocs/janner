@@ -325,12 +325,11 @@ impl Janner {
     /// Its sessions, latest first, under the day of each.
     fn details_sessions(&self, task: &Task, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = cx.theme().clone();
+        // Its subtasks' too, each saying which: they're in its time spent.
         let sessions = self
             .planner
-            .sessions()
-            .iter()
-            .rev()
-            .filter(|s| s.task_id == Some(task.id))
+            .task_sessions(task.id)
+            .into_iter()
             .cloned()
             .collect::<Vec<_>>();
         if sessions.is_empty() {
@@ -344,7 +343,27 @@ impl Janner {
                 on = Some(date);
                 lines.push(div().child(self.day_line(date, cx)));
             }
-            lines.push(div().child(self.session_line(session, cx)));
+            let subtask = self
+                .planner
+                .session_subtask(session, task.id)
+                .map(str::to_string);
+            lines.push(
+                div()
+                    .h_flex()
+                    .gap_3()
+                    .child(self.session_line(session, cx))
+                    .when_some(subtask, |line, subtask| {
+                        line.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("└ {subtask}")),
+                        )
+                    }),
+            );
         }
         lines
     }

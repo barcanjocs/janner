@@ -345,6 +345,24 @@ impl Planner {
             .sum()
     }
 
+    /// The sessions on task `id` and its subtasks, newest first: those
+    /// `spent` adds up.
+    pub fn task_sessions(&self, id: i64) -> Vec<&Session> {
+        let subtask = |task_id| self.task(task_id).is_some_and(|t| t.parent_id == Some(id));
+        self.sessions
+            .iter()
+            .rev()
+            .filter(|s| s.task_id.is_some_and(|t| t == id || subtask(t)))
+            .collect()
+    }
+
+    /// A session's subtask's title, when it's on a subtask of `id` rather
+    /// than on `id` itself.
+    pub fn session_subtask(&self, session: &Session, id: i64) -> Option<&str> {
+        let on = session.task_id.filter(|&t| t != id)?;
+        self.task(on).map(|t| t.title.as_str())
+    }
+
     /// Task `id`'s notes, newest first.
     pub fn task_notes(&self, id: i64) -> impl Iterator<Item = &Note> {
         self.notes.iter().rev().filter(move |n| n.task_id == id)
@@ -807,6 +825,36 @@ mod tests {
             "{said:?}"
         );
         assert!(said.contains(&"last worked today".to_string()), "{said:?}");
+    }
+
+    #[test]
+    fn a_tasks_sessions_are_its_subtasks_too_as_spent_counts_them() {
+        let mut tmp = Tmp::new();
+        let task = tmp.add("explore");
+        let done = tmp.planner.add("estimate", Some(task)).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let sub = tmp
+            .planner
+            .tasks()
+            .iter()
+            .find(|t| t.title == "estimate")
+            .unwrap()
+            .id;
+        for id in [sub, task] {
+            let done = tmp.planner.work_on(id).unwrap();
+            tmp.planner.record(done.change).unwrap();
+        }
+        let sessions = tmp.planner.task_sessions(task);
+        assert_eq!(sessions.len(), 2);
+        // Newest first; the subtask's says which.
+        assert_eq!(tmp.planner.session_subtask(sessions[0], task), None);
+        assert_eq!(
+            tmp.planner.session_subtask(sessions[1], task),
+            Some("estimate")
+        );
+        let now = tmp.planner.now();
+        let summed: chrono::TimeDelta = sessions.iter().map(|s| s.duration(now)).sum();
+        assert_eq!(summed, tmp.planner.spent(task, now));
     }
 
     #[test]
