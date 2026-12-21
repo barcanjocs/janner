@@ -20,7 +20,7 @@ use crate::app::{Booker, Editor, Janner, LineBox, Overlay, PALETTE_TOTAL, Run, p
 use crate::calendar::Use;
 
 /// The note box's height, and its preview's most.
-/// The note box's most: past it, it scrolls.
+/// The note box's most, on a tall window: past it, it scrolls.
 const NOTE_EDITOR_HEIGHT: f32 = 300.;
 /// A line of the box's (monospace) text, and how many characters fit on
 /// one, for the box's height as it's typed.
@@ -30,16 +30,18 @@ const NOTE_LINE_CHARS: usize = 76;
 /// The note box as tall as its text, three lines at least, then growing
 /// as it's typed up to `NOTE_EDITOR_HEIGHT`: a one-line note isn't a big
 /// empty box. Long lines count as the rows they wrap to.
-fn note_editor_height(text: &str) -> f32 {
+fn note_editor_height(text: &str, tall: f32) -> f32 {
     let rows: usize = text
         .split('\n')
         .map(|line| line.chars().count().div_ceil(NOTE_LINE_CHARS).max(1))
         .sum();
     // One to spare below the cursor, so a new line has room.
     let rows = (rows + 1).max(3) as f32;
-    (rows * NOTE_LINE + 12.).min(NOTE_EDITOR_HEIGHT)
+    (rows * NOTE_LINE + 12.).min(NOTE_EDITOR_HEIGHT.min(tall * NOTE_EDITOR_SHARE))
 }
-const NOTE_PREVIEW_HEIGHT: f32 = 260.;
+/// The most of the window's height the note box and its preview take.
+const NOTE_EDITOR_SHARE: f32 = 0.35;
+const NOTE_PREVIEW_SHARE: f32 = 0.3;
 
 impl Janner {
     /// A panel over the dimmed window, `width` wide, a fifth down.
@@ -88,6 +90,8 @@ impl Janner {
                 div()
                     .id("panel")
                     .w(px(width))
+                    // Never past the window's sides, however narrow it is.
+                    .max_w(relative(0.92))
                     .max_h(relative(0.9))
                     .overflow_y_scroll()
                     .track_scroll(&self.panel_scroll)
@@ -107,9 +111,11 @@ impl Janner {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let _ = window;
+        // The window's height: the note box and its preview take shares
+        // of it, so a small window isn't all box.
+        let tall = f32::from(window.viewport_size().height);
         if let Some(line) = &self.line {
-            return Some(self.render_line(line, cx));
+            return Some(self.render_line(line, tall, cx));
         }
         if let Some(away) = &self.away {
             return Some(self.render_away(away, cx));
@@ -174,7 +180,7 @@ impl Janner {
 
     /// The input box: its title, the line (or, for a note, the text), what's
     /// wrong with it, and its hint.
-    fn render_line(&self, line: &LineBox, cx: &mut Context<Self>) -> AnyElement {
+    fn render_line(&self, line: &LineBox, tall: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let editor = match &line.editor {
             Editor::Line(state) => Input::new(state).into_any_element(),
@@ -191,7 +197,7 @@ impl Janner {
                     .child(
                         gpui_kit::component::input::Editor::new(state)
                             .appearance(false)
-                            .h(px(note_editor_height(&text))),
+                            .h(px(note_editor_height(&text, tall))),
                     )
                     .into_any_element()
             }
@@ -200,7 +206,7 @@ impl Janner {
         let preview = match &line.editor {
             Editor::Text(state) => {
                 let text = state.read(cx).value().to_string();
-                (!text.trim().is_empty()).then(|| self.note_preview(text, cx))
+                (!text.trim().is_empty()).then(|| self.note_preview(text, tall, cx))
             }
             Editor::Line(_) => None,
         };
@@ -224,7 +230,7 @@ impl Janner {
 
     /// A note being written, drawn as it will show: under a quiet
     /// heading, scrolling once it's long.
-    fn note_preview(&self, text: String, cx: &mut Context<Self>) -> AnyElement {
+    fn note_preview(&self, text: String, tall: f32, cx: &mut Context<Self>) -> AnyElement {
         use gpui_kit::component::text::{TextView, TextViewStyle};
         let theme = cx.theme().clone();
         let style = TextViewStyle {
@@ -250,7 +256,7 @@ impl Janner {
             .child(
                 div()
                     .id("note-preview")
-                    .max_h(px(NOTE_PREVIEW_HEIGHT))
+                    .max_h(px(tall * NOTE_PREVIEW_SHARE))
                     .overflow_y_scroll()
                     .p_2()
                     .rounded_md()

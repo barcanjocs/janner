@@ -33,9 +33,11 @@ const LABEL_WIDTH: f32 = 26.;
 /// How wide Today's worked strip is, beside its bookings.
 const STRIP_WIDTH: f32 = 4.;
 
-/// The most a day's task list takes in the details before it scrolls,
-/// so its timeline keeps the rest.
-const DAY_TASKS_MOST: f32 = 200.;
+/// The most of its height a day's task list takes in the details, and
+/// the week's tasks of the week, before they scroll: the timelines keep
+/// the rest, whatever the window's size.
+const DAY_TASKS_SHARE: f32 = 0.4;
+const WEEK_TASKS_SHARE: f32 = 0.34;
 
 /// A timeline's scrolling, and what it last opened on: a day (or the
 /// week from it, with its length), so it opens where `timeline_opens`
@@ -666,21 +668,15 @@ impl Janner {
         let today = self.planner.today();
         let monday = week_start(today, self.cursor.week_offset);
         let columns = self.cursor.columns.clone();
-        // Every day gives its tasks the busiest's room, so the timelines
-        // start level.
-        let busiest = columns
-            .iter()
-            .map(|c| c.len().saturating_sub(1))
-            .max()
-            .unwrap_or(0);
-        let room = px(18. * busiest.max(1) as f32 + 4.);
         let days = (0..7)
             .map(|i| monday + chrono::Days::new(i))
             .collect::<Vec<_>>();
         let scroll = &self.list_timeline;
         scroll.open((monday, 7), self.views().timeline_opens(&days, STEP));
         let across = || div().h_flex().items_start().gap_2().w_full().px_3();
-        let (mut week, mut timelines, mut untimed) = (across(), across(), across());
+        // The days stretch to the busiest's height, so the timelines under
+        // them start level.
+        let (mut week, mut timelines, mut untimed) = (across().items_stretch(), across(), across());
         for (index, column) in columns.iter().enumerate() {
             let date = monday + chrono::Days::new(index as u64);
             let booked: i64 = self
@@ -737,8 +733,9 @@ impl Janner {
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.click_row(Some(index), 0, cx)
                                 }))
+                                .flex_1()
                                 .child(head)
-                                .child(div().v_flex().h(room).flex_none().children(tasks)),
+                                .child(div().v_flex().children(tasks)),
                         ),
                 );
             timelines = timelines.child(div().flex_1().min_w_0().child(self.timeline_rows(
@@ -750,8 +747,8 @@ impl Janner {
             )));
             untimed = untimed.child(div().flex_1().min_w_0().children(self.untimed(date, cx)));
         }
-        // The days' tasks as tall as they are, up to half the pane (then
-        // scrolling); the timelines the rest.
+        // The days' tasks as tall as the busiest's, up to a third of the
+        // pane (then scrolling, together); the timelines the rest.
         div()
             .v_flex()
             .flex_1()
@@ -762,7 +759,7 @@ impl Janner {
                 div()
                     .id("week-days")
                     .flex_none()
-                    .max_h(relative(0.5))
+                    .max_h(relative(WEEK_TASKS_SHARE))
                     .overflow_y_scroll()
                     .child(week),
             )
@@ -963,7 +960,15 @@ impl Janner {
             )
             // Its tasks first, then its schedule, as Today and Tomorrow
             // have them; the schedule takes the height left.
-            .child(div().flex_none().child(self.day_tasks(day, cx)))
+            // As tall as its tasks, up to a share of the pane: past it, the
+            // list shrinks and scrolls (flex shrinking under the cap).
+            .child(
+                div()
+                    .flex_none()
+                    .v_flex()
+                    .max_h(relative(DAY_TASKS_SHARE))
+                    .child(self.day_tasks(day, cx)),
+            )
             .child(
                 div()
                     .pt_2()
@@ -1070,6 +1075,7 @@ impl Janner {
         let empty = rows.is_empty();
         div()
             .v_flex()
+            .min_h_0()
             .gap_0p5()
             .pt_3()
             .child(
@@ -1104,7 +1110,7 @@ impl Janner {
                     .id("day-tasks")
                     .v_flex()
                     .gap_0p5()
-                    .max_h(px(DAY_TASKS_MOST))
+                    .min_h_0()
                     .overflow_y_scroll()
                     .children(rows),
             )
