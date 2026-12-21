@@ -27,6 +27,9 @@ pub enum Tone {
     Warn,
     /// Gone wrong: overdue, missed outright.
     Bad,
+    /// A project's name, quiet, after its dot in its colour (none
+    /// picked: a faint one).
+    Project(Option<crate::color::ProjectColor>),
 }
 
 /// Some text, and how it should look.
@@ -204,7 +207,10 @@ impl<'a> Views<'a> {
         let today = planner.today();
         let mut said = Vec::new();
         if names_project && let Some(project) = planner.project(task.project_id) {
-            said.push(Said::new(project.name.clone(), Tone::Detail));
+            said.push(Said::new(
+                project.name.clone(),
+                Tone::Project(project.color),
+            ));
         }
         match under {
             Some(Heading::Day(day)) => {

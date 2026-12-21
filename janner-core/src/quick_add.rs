@@ -212,17 +212,31 @@ pub struct ProjectLine {
     pub name: String,
     pub activity: Option<String>,
     pub area: Option<String>,
+    /// `c:pink`; `c:none`, or none said, no colour.
+    pub color: Option<crate::color::ProjectColor>,
 }
 
 pub fn parse_project(input: &str) -> Result<ProjectLine, String> {
     let mut line = ProjectLine::default();
     let mut name = Vec::new();
     for word in words(input) {
-        let area = (!word.quoted)
-            .then(|| word.text.split_once(':'))
-            .flatten()
-            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("a"))
-            .map(|(_, value)| value.trim().to_string());
+        let prefixed = |letter: &str| {
+            (!word.quoted)
+                .then(|| word.text.split_once(':'))
+                .flatten()
+                .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(letter))
+                .map(|(_, value)| value.trim().to_string())
+        };
+        if let Some(color) = prefixed("c") {
+            line.color = match color.as_str() {
+                "none" | "" => None,
+                named => Some(crate::color::ProjectColor::parse(named).ok_or(format!(
+                    "{named} isn't a colour: red, orange, yellow, green, teal, blue, indigo, purple, pink, grey or none."
+                ))?),
+            };
+            continue;
+        }
+        let area = prefixed("a");
         match (activity(&word), area) {
             (Some(_), _) if line.activity.is_some() => return Err("@ is there twice.".to_string()),
             (Some(activity), _) => line.activity = Some(activity.to_string()),
@@ -237,13 +251,19 @@ pub fn parse_project(input: &str) -> Result<ProjectLine, String> {
 }
 
 /// A project's line for `parse_project`.
-pub fn format_project(name: &str, activity: Option<&str>, area: Option<&str>) -> String {
+pub fn format_project(
+    name: &str,
+    activity: Option<&str>,
+    area: Option<&str>,
+    color: Option<crate::color::ProjectColor>,
+) -> String {
     let mut words = title_words(name);
     words.extend(activity.map(format_activity));
     words.extend(area.map(|area| match area.contains(' ') {
         true => format!("a:\"{area}\""),
         false => format!("a:{area}"),
     }));
+    words.extend(color.map(|c| format!("c:{}", c.as_str())));
     words.join(" ")
 }
 
@@ -687,18 +707,29 @@ mod tests {
             name: name.to_string(),
             activity: activity.map(str::to_string),
             area: area.map(str::to_string),
+            color: None,
         };
         assert_eq!(
             parse_project("side project @programming a:work"),
             Ok(line("side project", Some("programming"), Some("work")))
         );
         assert_eq!(parse_project("home"), Ok(line("home", None, None)));
-        let text = format_project("@work", Some("deep work"), Some("day job"));
+        let text = format_project("@work", Some("deep work"), Some("day job"), None);
         assert_eq!(text, "\"@work\" @\"deep work\" a:\"day job\"");
         assert_eq!(
             parse_project(&text),
             Ok(line("@work", Some("deep work"), Some("day job")))
         );
         assert!(parse_project("x a:one a:two").is_err());
+        // A colour, written back; none, cleared; not one, said.
+        use crate::color::ProjectColor;
+        let colored = parse_project("garden c:pink").unwrap();
+        assert_eq!(colored.color, Some(ProjectColor::Pink));
+        assert_eq!(
+            format_project("garden", None, None, colored.color),
+            "garden c:pink"
+        );
+        assert_eq!(parse_project("garden c:none").unwrap().color, None);
+        assert!(parse_project("garden c:mauve").is_err());
     }
 }

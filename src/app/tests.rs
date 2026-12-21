@@ -195,7 +195,7 @@ fn quick_add_groups_tasks_by_project() {
     t.app.show_view(View::Projects);
     assert_eq!(
         t.rows(),
-        ["jiary  1 open", "  [ ] write release notes  1h30",]
+        ["● jiary  1 open", "  [ ] write release notes  1h30",]
     );
     // Added from the Inbox, it says where it went.
     assert_eq!(
@@ -212,7 +212,7 @@ fn adding_from_a_project_starts_in_it() {
     assert_eq!(input.text, " p:\"side project\"");
     assert_eq!(input.cursor, 0);
     t.keys("second").key(KeyCode::Enter);
-    assert_eq!(t.rows()[0], "side project  2 open");
+    assert_eq!(t.rows()[0], "● side project  2 open");
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn subtasks_sit_under_their_task() {
     assert_eq!(
         t.rows(),
         [
-            "jiary  1 open",
+            "● jiary  1 open",
             "  [ ] release  1/2",
             "  └ [x] notes",
             "  └ [ ] tag",
@@ -344,7 +344,7 @@ fn projects_rename_archive_and_delete() {
     t.app
         .handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     t.keys("Jiary").key(KeyCode::Enter);
-    assert_eq!(t.rows()[0], "Jiary  1 open");
+    assert_eq!(t.rows()[0], "● Jiary  1 open");
 
     t.keys("z");
     assert!(t.rows().is_empty());
@@ -353,16 +353,16 @@ fn projects_rename_archive_and_delete() {
         "Archived Jiary; . shows archived projects. u undoes."
     );
     t.keys(".");
-    assert_eq!(t.rows()[0], "Jiary  1 open  archived");
+    assert_eq!(t.rows()[0], "● Jiary  1 open  archived");
     t.select("Jiary").keys("z");
-    assert_eq!(t.rows()[0], "Jiary  1 open");
+    assert_eq!(t.rows()[0], "● Jiary  1 open");
 
     // Deleted, its task goes to the Inbox, not a project.
     t.select("Jiary").keys("d");
     assert!(t.rows().is_empty());
     assert_eq!(t.app.planner.tasks()[0].project_id, None);
     t.keys("u");
-    assert_eq!(t.rows()[0], "Jiary  1 open");
+    assert_eq!(t.rows()[0], "● Jiary  1 open");
 }
 
 #[test]
@@ -748,7 +748,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("45 commands"),
+        t.screen_at(80, 24).contains("46 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2063,7 +2063,7 @@ fn the_list_sets_details_right_and_groups_apart() {
         .lines()
         .map(|l| l.split('┃').nth(1).unwrap_or("").trim().to_string())
         .collect::<Vec<_>>();
-    let home = list.iter().position(|l| l.starts_with("home")).unwrap();
+    let home = list.iter().position(|l| l.starts_with("● home")).unwrap();
     assert_eq!(list[home - 1], "");
     assert!(list[home].contains('─'), "{screen}");
 }

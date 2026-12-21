@@ -59,6 +59,8 @@ pub struct Project {
     pub position: i64,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    /// Its dot's colour (color.rs), if picked.
+    pub color: Option<crate::color::ProjectColor>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

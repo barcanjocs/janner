@@ -20,6 +20,8 @@ pub enum Entry {
     Run(String, Key, bool),
     /// Its label, and the command it runs (one with no key).
     Named(String, Command),
+    /// A project's colours, to pick from: the project, and its colour now.
+    Colors(i64, Option<janner_core::color::ProjectColor>),
     Separator,
 }
 
@@ -44,9 +46,83 @@ pub fn build(
     entries: &[Entry],
     place: Place,
     this: &WeakEntity<Janner>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    entries.iter().fold(menu, |menu, entry| match entry {
+    let mut menu = menu;
+    for entry in entries {
+        menu = entry_in(menu, entry, place, this, Some((&mut *window, &mut *cx)));
+    }
+    menu
+}
+
+/// `build`, where a submenu can't open (no colours offered).
+pub fn build_flat(
+    menu: PopupMenu,
+    entries: &[Entry],
+    place: Place,
+    this: &WeakEntity<Janner>,
+) -> PopupMenu {
+    entries
+        .iter()
+        .fold(menu, |menu, entry| entry_in(menu, entry, place, this, None))
+}
+
+/// A project's colours, each with its dot; the one it has ticked.
+fn colors(
+    menu: PopupMenu,
+    project: i64,
+    now: Option<janner_core::color::ProjectColor>,
+    this: &WeakEntity<Janner>,
+) -> PopupMenu {
+    use janner_core::color::ProjectColor;
+    let choices = std::iter::once(None).chain(ProjectColor::ALL.into_iter().map(Some));
+    choices.fold(menu, |menu, color| {
+        let this = this.clone();
+        let label = color.map_or("None".to_string(), ProjectColor::name);
+        let item = PopupMenuItem::element(move |_, cx| {
+            div()
+                .w_full()
+                .h_flex()
+                .gap_2()
+                .child(crate::style::project_dot(color, cx))
+                .child(div().flex_1().child(label.clone()))
+                .when(color == now, |row| {
+                    row.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("✓"),
+                    )
+                })
+        })
+        .on_click(move |_, window, cx| {
+            let _ = this.update(cx, |janner, cx| {
+                janner.set_project_color(project, color, window, cx)
+            });
+        });
+        menu.item(item)
+    })
+}
+
+fn entry_in(
+    menu: PopupMenu,
+    entry: &Entry,
+    place: Place,
+    this: &WeakEntity<Janner>,
+    host: Option<(&mut Window, &mut Context<PopupMenu>)>,
+) -> PopupMenu {
+    match entry {
         Entry::Separator => menu.separator(),
+        Entry::Colors(project, now) => match host {
+            Some((window, cx)) => {
+                let (project, now, this) = (*project, *now, this.clone());
+                menu.submenu("Colour", window, cx, move |m, _, _| {
+                    colors(m, project, now, &this)
+                })
+            }
+            None => menu,
+        },
         Entry::Named(label, command) => {
             let (this, command) = (this.clone(), *command);
             menu.item(
@@ -88,7 +164,7 @@ pub fn build(
             });
             menu.item(item)
         }
-    })
+    }
 }
 
 /// How a key reads beside its menu item: `x`, `J`, `Enter`.
@@ -118,7 +194,7 @@ impl Janner {
         }
         let this = cx.weak_entity();
         element
-            .context_menu(move |menu, _, _| build(menu, &entries, place, &this))
+            .context_menu(move |menu, window, cx| build(menu, &entries, place, &this, window, cx))
             .into_any_element()
     }
 
@@ -314,6 +390,7 @@ impl Janner {
                     run("New section…", 'S'),
                     Entry::Separator,
                     run("Edit…", 'e'),
+                    Entry::Colors(id, self.planner.project(Some(id)).and_then(|p| p.color)),
                     run(if archived { "Unarchive" } else { "Archive" }, 'z'),
                     Entry::Separator,
                     Entry::Run("Delete the project".to_string(), Key::Char('d'), true),

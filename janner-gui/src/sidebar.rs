@@ -89,6 +89,8 @@ struct Line {
     active: bool,
     focused: bool,
     folded: bool,
+    /// A project's dot: its colour, if it has one.
+    dot: Option<Option<janner_core::color::ProjectColor>>,
     menu: Vec<crate::context::Entry>,
 }
 
@@ -140,6 +142,12 @@ impl Janner {
                 active: entry.view == self.cursor.view,
                 focused: matches!(entry.view, View::Area(id) if self.cursor.focus == Some(id)),
                 folded: matches!(entry.view, View::Area(id) if self.folded_areas.contains(&id)),
+                dot: match entry.view {
+                    View::Project(Some(id)) => {
+                        Some(self.planner.project(Some(id)).and_then(|p| p.color))
+                    }
+                    _ => None,
+                },
                 menu: self.sidebar_menu(entry.view),
             });
         }
@@ -208,6 +216,9 @@ impl Janner {
                     );
                     row = row.child(Icon::new(IconName::Folder).size_4());
                 }
+                if let Some(color) = line.dot {
+                    row = row.child(crate::style::project_dot(color, cx));
+                }
                 row = row
                     .child(div().flex_1().min_w_0().truncate().child(line.name.clone()))
                     .child(
@@ -266,8 +277,10 @@ impl Janner {
                 };
                 let menu = line.menu.clone();
                 let janner = janner.clone();
-                row.context_menu(move |m, _, _| build(m, &menu, Place::Sidebar(view), &janner))
-                    .into_any_element()
+                row.context_menu(move |m, window, cx| {
+                    build(m, &menu, Place::Sidebar(view), &janner, window, cx)
+                })
+                .into_any_element()
             });
             let janner = janner.clone();
             div()

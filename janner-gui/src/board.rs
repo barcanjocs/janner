@@ -249,13 +249,14 @@ impl Janner {
                     .child(task.title.clone()),
             )
             .when(!details.is_empty(), |card| {
-                card.child(div().h_flex().flex_wrap().gap_x_2().text_xs().children(
-                    details.into_iter().map(|said| {
-                        div()
-                            .text_color(crate::style::tone(said.tone, cx))
-                            .child(said.text)
-                    }),
-                ))
+                card.child(
+                    div()
+                        .h_flex()
+                        .flex_wrap()
+                        .gap_x_2()
+                        .text_xs()
+                        .children(details.into_iter().map(|said| crate::style::said(said, cx))),
+                )
             });
         self.with_menu(
             element,

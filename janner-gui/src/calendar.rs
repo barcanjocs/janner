@@ -868,9 +868,7 @@ impl Janner {
                                                             .text_color(theme.muted_foreground)
                                                             .child("·")
                                                     });
-                                                    let part = div()
-                                                        .text_color(style::tone(said.tone, cx))
-                                                        .child(said.text);
+                                                    let part = style::said(said, cx);
                                                     sep.into_iter().chain(std::iter::once(part))
                                                 },
                                             ),

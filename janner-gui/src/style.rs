@@ -13,6 +13,41 @@ pub fn tone(tone: Tone, cx: &App) -> Hsla {
         Tone::Notice => accent(cx),
         Tone::Warn => theme.warning,
         Tone::Bad => theme.danger,
+        Tone::Project(_) => theme.muted_foreground,
+    }
+}
+
+/// A project's colour in the window.
+pub fn project_color(color: janner_core::color::ProjectColor) -> Hsla {
+    gpui_kit::rgb(color.rgb()).into()
+}
+
+/// A project's dot: its colour, or faint with none picked.
+pub fn project_dot(color: Option<janner_core::color::ProjectColor>, cx: &App) -> gpui_kit::Div {
+    use gpui_kit::{Styled as _, div, px};
+    div()
+        .flex_none()
+        .size(px(8.))
+        .rounded_full()
+        .bg(match color {
+            Some(color) => project_color(color),
+            None => cx.theme().muted_foreground.opacity(0.35),
+        })
+}
+
+/// What a row says, drawn: its text in its tone; a project's name after
+/// its dot.
+pub fn said(said: janner_core::describe::Said, cx: &App) -> gpui_kit::Div {
+    use gpui_kit::component::StyledExt as _;
+    use gpui_kit::{ParentElement as _, Styled as _, div};
+    match said.tone {
+        Tone::Project(color) => div()
+            .h_flex()
+            .gap_1()
+            .text_color(tone(said.tone, cx))
+            .child(project_dot(color, cx))
+            .child(said.text),
+        _ => div().text_color(tone(said.tone, cx)).child(said.text),
     }
 }
 

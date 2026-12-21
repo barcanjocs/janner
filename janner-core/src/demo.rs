@@ -221,7 +221,8 @@ impl Demo<'_> {
             self.db.delete_task(id)?;
             let project = self.db.projects()?.into_iter().find(|p| p.name == name);
             if let Some(project) = project {
-                self.db.edit_project(project.id, name, activity, None)?;
+                self.db
+                    .edit_project(project.id, name, activity, None, None)?;
             }
         }
         Ok(())

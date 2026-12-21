@@ -170,6 +170,17 @@ how many open tasks it has.
   project. A project with time tracked on its tasks can't be deleted,
   only archived, so the time keeps its project.
 
+## Project colours
+
+Each project has a dot beside its name: in the sidebar, on its heading in
+All projects, and beside its name on a task's row (in the terminal, the
+name itself is coloured). A project with no colour has a faint grey dot.
+To pick one, right-click the project in the desktop app's sidebar and
+choose **Colour**, or put `c:` on its line (`e` on the project, or
+`/color`): `janner @programming c:blue`. The colours are red, orange,
+yellow, green, teal, blue, indigo, purple, pink and grey; `c:none` clears
+it. `u` undoes it, like any change.
+
 ## Areas
 
 Areas group projects by the part of life they belong to: Work, Home,

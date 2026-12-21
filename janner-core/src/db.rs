@@ -11,6 +11,7 @@ use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use crate::color::ProjectColor;
 use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
@@ -183,6 +184,9 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE bookings_new RENAME TO bookings;
     CREATE INDEX bookings_task ON bookings(task_id);
     CREATE INDEX bookings_day ON bookings(day);",
+    // 8: a project's colour, its dot's (color.rs): a name, none unless
+    // picked.
+    "ALTER TABLE projects ADD COLUMN color TEXT;",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
@@ -191,7 +195,7 @@ const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_t
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
 const PROJECT_COLUMNS: &str =
-    "id, name, notes, created_at, archived_at, activity, area_id, position";
+    "id, name, notes, created_at, archived_at, activity, area_id, position, color";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
 /// How far `{` and `}` move the running session's start.
@@ -814,6 +818,7 @@ impl Db {
         name: &str,
         activity: Option<&str>,
         area: Option<&str>,
+        color: Option<ProjectColor>,
     ) -> Result<(i64, Change), DbError> {
         let name = name.trim();
         if name.is_empty() {
@@ -834,9 +839,29 @@ impl Db {
             Some(area) => Some(areas::area_for(&tx, area, &mut change)?),
             None => None,
         };
+        made.color = color;
         upsert_project(&tx, &made)?;
         tx.commit()?;
         Ok((id, change))
+    }
+
+    /// Project `id`'s colour set (none: back to none).
+    pub fn set_project_color(
+        &mut self,
+        id: i64,
+        color: Option<ProjectColor>,
+    ) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut colored = project(&tx, id)?;
+        if colored.color == color {
+            return Ok(change);
+        }
+        change.projects_before.push(colored.clone());
+        colored.color = color;
+        upsert_project(&tx, &colored)?;
+        tx.commit()?;
+        Ok(change)
     }
 
     pub fn edit_project(
@@ -845,6 +870,7 @@ impl Db {
         name: &str,
         activity: Option<&str>,
         area: Option<&str>,
+        color: Option<ProjectColor>,
     ) -> Result<Change, DbError> {
         let name = name.trim();
         if name.is_empty() {
@@ -866,6 +892,7 @@ impl Db {
         if renamed.name == name
             && renamed.activity.as_deref() == activity
             && renamed.area_id == area
+            && renamed.color == color
         {
             return Ok(change);
         }
@@ -873,6 +900,7 @@ impl Db {
         renamed.name = name.to_string();
         renamed.activity = activity.map(str::to_string);
         renamed.area_id = area;
+        renamed.color = color;
         upsert_project(&tx, &renamed)?;
         tx.commit()?;
         Ok(change)
@@ -1466,13 +1494,13 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
 fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO projects
-            (id, name, notes, created_at, archived_at, activity, area_id, position)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            (id, name, notes, created_at, archived_at, activity, area_id, position, color)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, notes = excluded.notes,
             created_at = excluded.created_at, archived_at = excluded.archived_at,
             activity = excluded.activity, area_id = excluded.area_id,
-            position = excluded.position",
+            position = excluded.position, color = excluded.color",
         params![
             project.id,
             project.name,
@@ -1482,6 +1510,7 @@ fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
             project.activity,
             project.area_id,
             project.position,
+            project.color.map(ProjectColor::as_str),
         ],
     )?;
     Ok(())
@@ -1687,6 +1716,9 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
         activity: row.get(5)?,
         area_id: row.get(6)?,
         position: row.get(7)?,
+        color: row
+            .get::<_, Option<String>>(8)?
+            .and_then(|c| ProjectColor::parse(&c)),
     })
 }
 

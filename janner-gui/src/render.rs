@@ -322,7 +322,7 @@ impl Janner {
             if !entries.is_empty() {
                 let janner = cx.weak_entity();
                 item = item.context_menu(move |menu, _, _| {
-                    crate::context::build(
+                    crate::context::build_flat(
                         menu,
                         &entries,
                         crate::context::Place::Sidebar(view),
@@ -579,6 +579,15 @@ impl Janner {
                         },
                     ))
             })
+            .when_some(
+                match heading {
+                    Heading::Project(Some(id)) => {
+                        Some(self.planner.project(Some(id)).and_then(|p| p.color))
+                    }
+                    _ => None,
+                },
+                |row, color| row.child(style::project_dot(color, cx).ml_neg_1()),
+            )
             .children(parts.into_iter().enumerate().map(|(i, (text, color))| {
                 div()
                     .text_color(color)
@@ -665,9 +674,7 @@ impl Janner {
             .child(div().h_flex().flex_none().gap_1().text_xs().children(
                 details.into_iter().enumerate().flat_map(|(i, said)| {
                     let sep = (i > 0).then(|| div().text_color(theme.muted_foreground).child("·"));
-                    let part = div()
-                        .text_color(style::tone(said.tone, cx))
-                        .child(said.text);
+                    let part = style::said(said, cx);
                     sep.into_iter().chain(std::iter::once(part))
                 }),
             ));

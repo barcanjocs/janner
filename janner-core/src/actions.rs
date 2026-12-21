@@ -157,6 +157,7 @@ impl Planner {
             &line.name,
             line.activity.as_deref(),
             line.area.as_deref(),
+            line.color,
         )?;
         Ok(Done::new(change, "Saved.", None))
     }
@@ -573,12 +574,32 @@ impl Planner {
     /// A new project from its line: `name @activity a:area`.
     pub fn add_project(&mut self, line: &str) -> Result<Done, DbError> {
         let line = quick_add::parse_project(line).map_err(DbError::Invalid)?;
-        let (_, change) =
-            self.db
-                .add_project(&line.name, line.activity.as_deref(), line.area.as_deref())?;
+        let (_, change) = self.db.add_project(
+            &line.name,
+            line.activity.as_deref(),
+            line.area.as_deref(),
+            line.color,
+        )?;
         let summary = match &line.area {
             Some(area) => format!("Added the project {} to {area}.", line.name.trim()),
             None => format!("Added the project {}.", line.name.trim()),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
+    /// Project `id`'s dot coloured `color` (none: back to none).
+    pub fn set_project_color(
+        &mut self,
+        id: i64,
+        color: Option<crate::color::ProjectColor>,
+    ) -> Result<Done, DbError> {
+        let name = self
+            .project(Some(id))
+            .map_or(String::new(), |p| p.name.clone());
+        let change = self.db.set_project_color(id, color)?;
+        let summary = match color {
+            Some(color) => format!("{name} is {} now.", color.as_str()),
+            None => format!("{name} has no colour now."),
         };
         Ok(Done::new(change, summary, None))
     }

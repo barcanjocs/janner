@@ -468,6 +468,27 @@ impl App {
                 let at = line.chars().count();
                 self.open(Purpose::Pomodoro, line, at);
             }
+            // The project's line, to type its colour (c:pink).
+            C::ProjectColor => {
+                let project = self
+                    .selected_project()
+                    .or_else(|| self.selected_task().and_then(|t| t.project_id));
+                match project.and_then(|id| self.planner.project(Some(id))) {
+                    Some(project) => {
+                        let text = quick_add::format_project(
+                            &project.name,
+                            project.activity.as_deref(),
+                            self.planner.area(project.area_id).map(|a| a.name.as_str()),
+                            project.color,
+                        );
+                        let id = project.id;
+                        let cursor = text.chars().count();
+                        self.open(Purpose::Rename(id), text, cursor);
+                        self.notice("c: and a colour: red, orange, yellow, green, teal, blue, indigo, purple, pink, grey or none.");
+                    }
+                    None => self.error("Pick a project (or one of its tasks) for its colour."),
+                }
+            }
             C::RateDaily(rating) => self.rate_daily(rating),
             C::DailyDay(by) => self.cursor.move_daily_day(by),
             C::DailyToday => self.cursor.daily_offset = 0,
@@ -778,6 +799,7 @@ impl App {
                 &project.name,
                 project.activity.as_deref(),
                 self.planner.area(project.area_id).map(|a| a.name.as_str()),
+                project.color,
             );
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor);

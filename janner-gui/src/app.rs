@@ -595,6 +595,19 @@ impl Janner {
         }
     }
 
+    /// Project `id`'s dot coloured (from its sidebar menu).
+    pub fn set_project_color(
+        &mut self,
+        id: i64,
+        color: Option<janner_core::color::ProjectColor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = self.planner.set_project_color(id, color);
+        self.act(result, window, cx);
+        cx.notify();
+    }
+
     pub fn notice(&self, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
         window.push_notification(Notification::info(text), cx);
     }
@@ -1159,6 +1172,35 @@ impl Janner {
                 let at = line.chars().count();
                 self.open(Purpose::Pomodoro, line, at, window, cx)
             }
+            // The project's line, to type its colour (c:pink).
+            C::ProjectColor => {
+                let project = self
+                    .selected_project()
+                    .or_else(|| self.selected_task().and_then(|t| t.project_id))
+                    .and_then(|id| self.planner.project(Some(id)).cloned());
+                match project {
+                    Some(project) => {
+                        let text = quick_add::format_project(
+                            &project.name,
+                            project.activity.as_deref(),
+                            self.planner.area(project.area_id).map(|a| a.name.as_str()),
+                            project.color,
+                        );
+                        let cursor = text.chars().count();
+                        self.open(Purpose::Rename(project.id), text, cursor, window, cx);
+                        self.notice(
+                            "c: and a colour: red, orange, yellow, green, teal, blue, indigo, purple, pink, grey or none. Or right-click the project in the sidebar.",
+                            window,
+                            cx,
+                        );
+                    }
+                    None => self.error(
+                        "Pick a project (or one of its tasks) for its colour.",
+                        window,
+                        cx,
+                    ),
+                }
+            }
             C::RateDaily(rating) => match self.cursor.selected_daily() {
                 Some(id) => self.rate_daily(id, rating, true, window, cx),
                 None => self.error("Nothing to rate yet: a adds a daily.", window, cx),
@@ -1274,6 +1316,7 @@ impl Janner {
                 &project.name,
                 project.activity.as_deref(),
                 self.planner.area(project.area_id).map(|a| a.name.as_str()),
+                project.color,
             );
             let cursor = text.chars().count();
             return self.open(Purpose::Rename(id), text, cursor, window, cx);

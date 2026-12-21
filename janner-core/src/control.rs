@@ -122,6 +122,8 @@ pub enum Command {
     NewArea,
     Hints,
     Pomodoro,
+    /// The selected project's colour, to pick.
+    ProjectColor,
     /// The Dailies' list: the selected daily rated 0–5 on the day shown.
     RateDaily(u8),
     DailyDay(i64),

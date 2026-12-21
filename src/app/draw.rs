@@ -478,22 +478,36 @@ impl App {
                 truncate(self.planner.view_name(entry.view), room)
             );
             let gap = width.saturating_sub(1 + indent.len() + name.chars().count() + count.len());
-            let line = Line::from(vec![
-                Span::styled(marker, theme::TITLE),
-                Span::raw(indent),
-                Span::styled(name, style),
-                Span::raw(" ".repeat(gap)),
-                Span::styled(
-                    count,
-                    match entry.view {
-                        // The Overview's count is red when something's overdue.
-                        View::Overview if !self.views().attention().overdue.is_empty() => {
-                            Style::new().fg(theme::BAD).add_modifier(Modifier::BOLD)
-                        }
-                        _ => count_style,
-                    },
-                ),
-            ]);
+            // A project's dot, where its indent ends: the names stay put.
+            let lead = match entry.view {
+                View::Project(Some(id)) => vec![
+                    Span::raw(&indent[..indent.len() - 2]),
+                    project_dot(self.planner.project(Some(id)).and_then(|p| p.color)),
+                ],
+                _ => vec![Span::raw(indent)],
+            };
+            let mut spans = vec![Span::styled(marker, theme::TITLE)];
+            spans.extend(lead);
+            let line = Line::from(
+                [
+                    spans,
+                    vec![
+                        Span::styled(name, style),
+                        Span::raw(" ".repeat(gap)),
+                        Span::styled(
+                            count,
+                            match entry.view {
+                                // The Overview's count is red when something's overdue.
+                                View::Overview if !self.views().attention().overdue.is_empty() => {
+                                    Style::new().fg(theme::BAD).add_modifier(Modifier::BOLD)
+                                }
+                                _ => count_style,
+                            },
+                        ),
+                    ],
+                ]
+                .concat(),
+            );
             lines.push(match (current, focused) {
                 (true, true) => line.style(theme::SELECTED),
                 (true, false) => line.style(theme::CURRENT),
@@ -1092,7 +1106,10 @@ impl App {
                     .filter(|t| id.is_some() || self.planner.in_inbox(t))
                     .count();
                 let mut spans = match self.planner.project(id) {
-                    Some(project) => vec![Span::styled(project.name.as_str(), theme::HEADING)],
+                    Some(project) => vec![
+                        project_dot(project.color),
+                        Span::styled(project.name.as_str(), theme::HEADING),
+                    ],
                     None => vec![Span::styled("Inbox", theme::HEADING)],
                 };
                 spans.push(Span::styled(format!("  {open} open"), theme::DETAIL));
@@ -1957,6 +1974,22 @@ pub(super) fn tone_style(tone: Tone) -> Style {
         Tone::Notice => theme::NOTICE,
         Tone::Warn => Style::new().fg(theme::WARN),
         Tone::Bad => Style::new().fg(theme::BAD),
+        // A project's name in its colour (no room for a dot on a row).
+        Tone::Project(color) => color.map_or(theme::DETAIL, |c| Style::new().fg(rgb(c))),
+    }
+}
+
+/// A project's colour in the terminal.
+fn rgb(color: janner_core::color::ProjectColor) -> ratatui::style::Color {
+    let rgb = color.rgb();
+    ratatui::style::Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+/// A project's dot: in its colour, or faint with none.
+fn project_dot(color: Option<janner_core::color::ProjectColor>) -> Span<'static> {
+    match color {
+        Some(c) => Span::styled("● ", Style::new().fg(rgb(c))),
+        None => Span::styled("● ", theme::BORDER),
     }
 }
 
