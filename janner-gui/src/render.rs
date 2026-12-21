@@ -306,7 +306,7 @@ impl Janner {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .when(focused, |row| {
-                            row.child(div().text_color(theme.primary).child("◉ focus"))
+                            row.child(div().text_color(crate::style::accent(cx)).child("◉ focus"))
                         })
                         .child(count.clone())
                 })
@@ -659,7 +659,7 @@ impl Janner {
                         title.line_through().text_color(theme.muted_foreground)
                     })
                     .when(task.status == Status::Doing, |title| title.font_semibold())
-                    .when(running, |title| title.text_color(theme.primary))
+                    .when(running, |title| title.text_color(crate::style::accent(cx)))
                     .child(task.title.clone()),
             )
             .child(div().h_flex().flex_none().gap_1().text_xs().children(

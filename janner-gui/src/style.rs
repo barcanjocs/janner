@@ -10,9 +10,20 @@ pub fn tone(tone: Tone, cx: &App) -> Hsla {
     match tone {
         Tone::Plain => theme.foreground,
         Tone::Detail => theme.muted_foreground,
-        Tone::Notice => theme.primary,
+        Tone::Notice => accent(cx),
         Tone::Warn => theme.warning,
         Tone::Bad => theme.danger,
+    }
+}
+
+/// The accent, as text: the theme's primary, or its link colour where
+/// the primary's too close to the background to read (a pastel on a pale
+/// ground); bars and fills keep the primary.
+pub fn accent(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match (theme.primary.l - theme.background.l).abs() < 0.25 {
+        true => theme.link,
+        false => theme.primary,
     }
 }
 

@@ -638,7 +638,9 @@ impl Janner {
                 .rounded_sm()
                 .text_sm()
                 .font_semibold()
-                .when(date == today, |head| head.text_color(theme.primary))
+                .when(date == today, |head| {
+                    head.text_color(crate::style::accent(cx))
+                })
                 .when(selected, |head| head.bg(theme.list_active))
                 .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(index), 0, cx)))
                 .child(date.format("%a %-d").to_string())

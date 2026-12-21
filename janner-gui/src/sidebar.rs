@@ -217,7 +217,7 @@ impl Janner {
                             .text_xs()
                             .text_color(theme.muted_foreground)
                             .when(line.focused, |r| {
-                                r.child(div().text_color(theme.primary).child("◉ focus"))
+                                r.child(div().text_color(crate::style::accent(cx)).child("◉ focus"))
                             })
                             .child(count),
                     );

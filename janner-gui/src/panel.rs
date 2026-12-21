@@ -438,7 +438,7 @@ impl Panel {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.run(MenuAction::Start(id), window, cx)
                 }))
-                .child(div().text_color(theme.primary).child("▶"))
+                .child(div().text_color(crate::style::accent(cx)).child("▶"))
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .child(div().text_xs().text_color(muted).child(slot))
         };

@@ -177,6 +177,7 @@ impl Janner {
     /// The help: every key, in two columns of groups.
     fn render_help(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let accent = crate::style::accent(cx);
         let column = |groups: &[Group]| {
             div()
                 .v_flex()
@@ -196,7 +197,7 @@ impl Janner {
                                     div()
                                         .w(px(120.))
                                         .flex_none()
-                                        .text_color(theme.primary)
+                                        .text_color(accent)
                                         // The window quits on ⌘Q alone.
                                         .child(match *key {
                                             QUIT_KEYS => "⌘Q".to_string(),
@@ -532,7 +533,7 @@ impl Janner {
                 div()
                     .text_size(px(96.))
                     .font_semibold()
-                    .text_color(theme.primary)
+                    .text_color(crate::style::accent(cx))
                     .child(clock_text),
             )
             .child(div().text_xl().font_semibold().child(name))

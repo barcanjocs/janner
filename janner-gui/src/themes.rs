@@ -12,7 +12,10 @@ use gpui_kit::*;
 use janner_core::settings::Appearance;
 
 /// The themes Janner comes with, besides GPUI Kit's Default.
-const BUILT_IN: &[&str] = &[include_str!("../themes/arcanjo.json")];
+const BUILT_IN: &[&str] = &[
+    include_str!("../themes/arcanjo.json"),
+    include_str!("../themes/pastel-pink.json"),
+];
 
 /// A theme by name: its light and its dark.
 #[derive(Clone)]
