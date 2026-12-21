@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use janner_core::booking::clock;
-use janner_core::commands::{Group, HELP_LEFT, HELP_RIGHT};
+use janner_core::commands::{Group, HELP_LEFT, HELP_RIGHT, QUIT_KEYS};
 use janner_core::days::day_heading;
 use janner_core::describe::plural;
 use janner_core::quick_add;
@@ -137,7 +137,7 @@ impl Janner {
                                                 .text_color(theme.primary)
                                                 // The window quits on ⌘Q alone.
                                                 .child(match *key {
-                                                    "q  Ctrl+C" => "⌘Q".to_string(),
+                                                    QUIT_KEYS => "⌘Q".to_string(),
                                                     key => key.to_string(),
                                                 }),
                                         )
@@ -214,7 +214,7 @@ impl Janner {
                         // The key it stands for; the window's own have none.
                         .when_some(
                             match run {
-                                Run::Key(key) => Some(key.to_string()),
+                                Run::Command(_, Some(key)) => Some(key.to_string()),
                                 Run::Quit => Some("⌘Q".to_string()),
                                 _ => None,
                             },

@@ -7,9 +7,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use janner_core::dailies::{MOST, NOT_DONE};
 use janner_core::describe::DAILY_HISTORY;
-use janner_core::views::{Row, View};
 
-use crate::app::{Janner, Key, Pane, Purpose};
+use crate::app::{Janner, Pane};
 use crate::style;
 
 /// `today`, `yesterday`, or the day: the Dailies' title says which.
@@ -23,55 +22,6 @@ pub fn when(planner: &janner_core::planner::Planner, offset: i64) -> String {
 }
 
 impl Janner {
-    /// The Dailies' own keys, on its list: 1–5 rate the selected daily on
-    /// the day shown (and move on), h l [ ] the day, t today; a e d J K
-    /// the list itself. False for the keys it leaves to the rest (the
-    /// palette's commands go straight there, so its views pick views).
-    pub fn dailies_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.cursor.view != View::Dailies
-            || self.pane != Pane::List
-            || self.focus_shown()
-            // Just after work ends, 1–5 rate its focus.
-            || self.rating_open().is_some()
-        {
-            return false;
-        }
-        let selected = self.cursor.selected_daily();
-        match key {
-            Key::Char(c @ '0'..='5') => match selected {
-                Some(id) => self.rate_daily(id, c as u8 - b'0', true, window, cx),
-                None => self.error("Nothing to rate yet: a adds a daily.", window, cx),
-            },
-            Key::Left | Key::Char('h' | '[') => self.cursor.move_daily_day(-1),
-            Key::Right | Key::Char('l' | ']') => self.cursor.move_daily_day(1),
-            Key::Char('t') => self.cursor.daily_offset = 0,
-            Key::Char('a') => self.open(Purpose::AddDaily, String::new(), 0, window, cx),
-            Key::Char('e') | Key::Enter => {
-                if let Some(daily) = selected.and_then(|id| self.planner.daily(id)) {
-                    let (id, text) = (daily.id, daily.name.clone());
-                    let end = text.chars().count();
-                    self.open(Purpose::RenameDaily(id), text, end, window, cx);
-                }
-            }
-            Key::Char('d') => {
-                if let Some(id) = selected {
-                    let result = self.planner.remove_daily(id);
-                    self.act(result, window, cx);
-                }
-            }
-            Key::Char(c @ ('J' | 'K')) => {
-                if let Some(id) = selected {
-                    let result = self.planner.move_daily(id, c == 'K');
-                    self.act(result, window, cx);
-                    self.cursor.select(Row::Daily(id), true);
-                }
-            }
-            _ => return false,
-        }
-        cx.notify();
-        true
-    }
-
     /// Rates daily `id` on the day shown (the rating it has clears it);
     /// with `move_on`, the next daily is selected after.
     pub fn rate_daily(
@@ -137,7 +87,7 @@ impl Janner {
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(None, index, cx);
                 if event.click_count() >= 2 {
-                    this.dailies_key(Key::Char('e'), window, cx);
+                    this.run_command(crate::app::Command::RenameDaily, window, cx);
                 }
             }))
             .child(

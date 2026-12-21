@@ -122,13 +122,7 @@ impl App {
             KeyCode::Enter => {
                 if let Some(command) = matches.get(form.selection) {
                     self.overlay = None;
-                    return match command.key {
-                        Some(key) => self.list_key(KeyCode::Char(key)),
-                        None => {
-                            self.run_named(command.name);
-                            false
-                        }
-                    };
+                    return self.run(command.run);
                 }
             }
             _ => {}

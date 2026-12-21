@@ -11,15 +11,15 @@ use gpui_kit::*;
 use janner_core::task::{Status, Task};
 use janner_core::views::View;
 
-use crate::app::{Janner, Key, Pane};
+use crate::app::{Command, Janner, Key, Pane};
 
 /// One line of a menu.
 #[derive(Clone)]
 pub enum Entry {
     /// Its label, the key it presses, and whether it's a dangerous one.
     Run(String, Key, bool),
-    /// Its label, and the command it runs by name (one with no key).
-    Named(String, &'static str),
+    /// Its label, and the command it runs (one with no key).
+    Named(String, Command),
     Separator,
 }
 
@@ -45,12 +45,12 @@ pub fn build(
 ) -> PopupMenu {
     entries.iter().fold(menu, |menu, entry| match entry {
         Entry::Separator => menu.separator(),
-        Entry::Named(label, name) => {
-            let (this, name) = (this.clone(), *name);
+        Entry::Named(label, command) => {
+            let (this, command) = (this.clone(), *command);
             menu.item(
                 PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
                     let _ = this.update(cx, |janner, cx| {
-                        janner.run_named_from_menu(place, name, window, cx)
+                        janner.run_named_from_menu(place, command, window, cx)
                     });
                 }),
             )
@@ -135,10 +135,7 @@ impl Janner {
                 self.show_view(view, cx);
             }
         }
-        if !self.dailies_key(key, window, cx) {
-            self.list_key(key, window, cx);
-        }
-        cx.notify();
+        self.list_key(key, window, cx);
     }
 
     /// A menu's keyless item picked: what was clicked selected, then the
@@ -146,7 +143,7 @@ impl Janner {
     pub fn run_named_from_menu(
         &mut self,
         place: Place,
-        name: &'static str,
+        command: Command,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -157,7 +154,7 @@ impl Janner {
                 self.show_view(view, cx);
             }
         }
-        self.run_named(name, window, cx);
+        self.run_command(command, window, cx);
     }
 
     /// A task's menu, as it stands: its session, its status, editing,
@@ -193,7 +190,7 @@ impl Janner {
         entries.extend([
             Entry::Separator,
             run("For today", 't'),
-            Entry::Named("For tomorrow".to_string(), "schedule-tomorrow"),
+            Entry::Named("For tomorrow".to_string(), Command::Schedule(1)),
             run("Book a slot…", 'o'),
             run("Move to project…", 'p'),
         ]);
@@ -260,8 +257,8 @@ impl Janner {
             entries.push(Entry::Separator);
         }
         entries.extend([
-            Entry::Named("New project…".to_string(), "new-project"),
-            Entry::Named("New area…".to_string(), "new-area"),
+            Entry::Named("New project…".to_string(), Command::NewProject),
+            Entry::Named("New area…".to_string(), Command::NewArea),
         ]);
         entries
     }
@@ -272,14 +269,14 @@ impl Janner {
             _ => "Show as a board",
         };
         match view {
-            View::Project(None) => vec![Entry::Named(board.to_string(), "board")],
+            View::Project(None) => vec![Entry::Named(board.to_string(), Command::Board)],
             View::Project(Some(id)) => {
                 let archived = self
                     .planner
                     .project(Some(id))
                     .is_some_and(|p| p.archived_at.is_some());
                 vec![
-                    Entry::Named(board.to_string(), "board"),
+                    Entry::Named(board.to_string(), Command::Board),
                     run("New section…", 'S'),
                     Entry::Separator,
                     run("Edit…", 'e'),

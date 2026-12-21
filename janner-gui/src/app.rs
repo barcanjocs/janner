@@ -18,7 +18,7 @@ use janner_core::booking::{DAY_MINUTES, typed_time};
 use janner_core::choices::{ProjectChoice, SlotChoice};
 use janner_core::commands::{COMMANDS, palette_matches};
 use janner_core::cursor::Cursor;
-use janner_core::db::{DbError, SHIFT_MINUTES};
+use janner_core::db::DbError;
 use janner_core::details::Item;
 use janner_core::planner::Planner;
 use janner_core::quick_add;
@@ -51,9 +51,9 @@ pub fn init(cx: &mut App) {
 /// the window's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Run {
-    Key(char),
-    /// One with no key, by name (see `run_named`).
-    Named(&'static str),
+    /// One of core's commands (control.rs), and the key that does the
+    /// same, shown beside it.
+    Command(Command, Option<char>),
     /// Pick a theme.
     Theme,
     /// Light, dark, or as the system is, round.
@@ -99,10 +99,9 @@ pub fn palette_entries(query: &str) -> Vec<PaletteEntry> {
         .map(|c| PaletteEntry {
             name: c.name,
             description: c.description,
-            run: match c.key {
-                _ if c.name == "quit" => Run::Quit,
-                Some(key) => Run::Key(key),
-                None => Run::Named(c.name),
+            run: match c.run {
+                Command::Quit => Run::Quit,
+                command => Run::Command(command, c.key),
             },
         })
         .collect::<Vec<_>>();
@@ -126,13 +125,6 @@ const FOCUS_WINDOW: Duration = Duration::from_secs(5);
 /// How often the window looks for what the CLI wrote, and moves its
 /// clock on.
 const TICK: Duration = Duration::from_millis(250);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pane {
-    Sidebar,
-    List,
-    Details,
-}
 
 pub use janner_core::input::{After, Purpose};
 
@@ -222,69 +214,48 @@ pub struct Rating {
     pub until: Instant,
 }
 
-/// A key as the window takes it, whatever produced it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Char(char),
-    Enter,
-    Esc,
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-    Tab,
-    BackTab,
-    Backspace,
-    CtrlH,
-    CtrlL,
-    CtrlD,
-    CtrlU,
-    CtrlC,
-}
+pub use janner_core::control::{self, Command, Key, Pane};
 
-impl Key {
-    /// The window's key for `keystroke`, if it has one: with Cmd or Alt
-    /// held, none (those are the system's and the inputs').
-    pub fn from(keystroke: &Keystroke) -> Option<Key> {
-        let m = keystroke.modifiers;
-        if m.platform || m.alt || m.function {
-            return None;
-        }
-        if m.control {
-            return match keystroke.key.as_str() {
-                "h" => Some(Key::CtrlH),
-                "l" => Some(Key::CtrlL),
-                "d" => Some(Key::CtrlD),
-                "u" => Some(Key::CtrlU),
-                "c" => Some(Key::CtrlC),
-                _ => None,
-            };
-        }
-        Some(match keystroke.key.as_str() {
-            "enter" => Key::Enter,
-            "escape" => Key::Esc,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            "home" => Key::Home,
-            "end" => Key::End,
-            "tab" if m.shift => Key::BackTab,
-            "tab" => Key::Tab,
-            "backspace" => Key::Backspace,
-            _ => {
-                let typed = keystroke.key_char.as_deref()?;
-                let mut chars = typed.chars();
-                let c = chars.next()?;
-                if chars.next().is_some() {
-                    return None;
-                }
-                Key::Char(c)
-            }
-        })
+/// The window's key for `keystroke`, as core reads keys (control.rs),
+/// if it has one: with Cmd or Alt held, none (those are the system's and
+/// the inputs').
+pub fn key_of(keystroke: &Keystroke) -> Option<Key> {
+    let m = keystroke.modifiers;
+    if m.platform || m.alt || m.function {
+        return None;
     }
+    if m.control {
+        return match keystroke.key.as_str() {
+            "h" => Some(Key::CtrlH),
+            "l" => Some(Key::CtrlL),
+            "d" => Some(Key::CtrlD),
+            "u" => Some(Key::CtrlU),
+            "c" => Some(Key::CtrlC),
+            _ => None,
+        };
+    }
+    Some(match keystroke.key.as_str() {
+        "enter" => Key::Enter,
+        "escape" => Key::Esc,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "tab" if m.shift => Key::BackTab,
+        "tab" => Key::Tab,
+        "backspace" => Key::Backspace,
+        _ => {
+            let typed = keystroke.key_char.as_deref()?;
+            let mut chars = typed.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Key::Char(c)
+        }
+    })
 }
 
 pub struct Janner {
@@ -1077,21 +1048,133 @@ impl Janner {
         self.open(Purpose::AddProject, text, 0, window, cx);
     }
 
-    /// A command that has no key, from the palette or a menu, by name.
-    pub fn run_named(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match name {
-            "schedule-tomorrow" => self.schedule(1, window, cx),
-            "book-next" => self.book_next_free(window, cx),
-            "board" => self.toggle_board(window, cx),
-            "new-project" => self.open_add_project(None, window, cx),
-            "new-area" => self.open(Purpose::AddArea, String::new(), 0, window, cx),
-            "pomodoro" => {
+    /// Runs `command` (a key's, the palette's, a menu's): what the keys
+    /// do, the window's way.
+    pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        use Command as C;
+        match command {
+            // ⌘Q alone quits the window (the palette's quit, through Run).
+            C::Quit => {}
+            C::Help => {
+                self.panel_scroll.set_offset(point(px(0.), px(0.)));
+                self.overlay = Some(Overlay::Help);
+            }
+            C::Palette => self.open_palette(window, cx),
+            C::ShowView(view) => self.show_view(view, cx),
+            C::NextPane => {
+                self.pane = match self.pane {
+                    Pane::Sidebar => Pane::List,
+                    Pane::List => Pane::Details,
+                    Pane::Details => Pane::Sidebar,
+                }
+            }
+            C::PreviousPane => {
+                self.pane = match self.pane {
+                    Pane::Sidebar => Pane::Details,
+                    Pane::Details => Pane::List,
+                    Pane::List => Pane::Sidebar,
+                }
+            }
+            C::PaneLeft => {
+                self.pane = match self.pane {
+                    Pane::Details => Pane::List,
+                    _ => Pane::Sidebar,
+                }
+            }
+            C::PaneRight => {
+                self.pane = match self.pane {
+                    Pane::Sidebar => Pane::List,
+                    _ => Pane::Details,
+                }
+            }
+            C::ToList => self.pane = Pane::List,
+            C::ToSidebar => self.pane = Pane::Sidebar,
+            C::ScrollDetails(by) => self.scroll_details(by as f32),
+            C::MoveInSidebar(by) => self.cursor.move_in_sidebar(&self.planner, by),
+            C::MoveItem(by) => self.move_item(by),
+            C::OpenItem => {
+                let index = self.detail_item;
+                self.open_item(index, window, cx);
+            }
+            C::MoveBy(by) => self.cursor.move_by(by),
+            C::MoveInMonth(by) => self.cursor.move_in_month(by),
+            C::SelectEnd(last) => self.cursor.select_end(last),
+            C::MoveColumn(by) => self.cursor.move_column(by),
+            C::MoveCard(right) => self.move_card_along(right, window, cx),
+            C::MoveDay(by) => self.cursor.move_day(by),
+            C::MoveWeek(by) => self.cursor.move_week(&self.planner, by),
+            C::MoveMonth(by) => self.cursor.move_month(&self.planner, by),
+            C::CycleFocus => self.cycle_focus(window, cx),
+            C::MoveArea(up) => self.move_area(up, window, cx),
+            C::MoveSelected(up) => self.move_selected(up, window, cx),
+            C::ToggleFolded => {
+                if let Some(id) = self.cursor.selected_section() {
+                    self.toggle_folded(id, window, cx);
+                }
+            }
+            C::AddSection => self.open_add_section(window, cx),
+            C::Add => self.open_add(window, cx),
+            C::AddSubtask => self.open_subtask(window, cx),
+            C::Edit => self.open_edit(window, cx),
+            C::Delete => self.delete(window, cx),
+            C::Archive => self.toggle_archived(window, cx),
+            C::Undo => self.undo(window, cx),
+            C::ToggleClosed => self.cursor.toggle_closed(&self.planner),
+            C::WorkNew => self.open_work(window, cx),
+            C::Capture => self.open(Purpose::Capture, String::new(), 0, window, cx),
+            C::FocusView => self.open_focus(window, cx),
+            C::NudgeDivider(right) => self.nudge_divider(right, window, cx),
+            C::Stop => self.stop(window, cx),
+            C::Detour(detour) => self.detour(detour, window, cx),
+            C::Resume => self.resume(window, cx),
+            C::ShiftStart(minutes) => {
+                let result = self.planner.shift_start(minutes);
+                self.act(result, window, cx);
+            }
+            C::WorkOnSelected => self.work_on_selected(window, cx),
+            C::Note => self.open_note(window, cx),
+            C::Schedule(days) => self.schedule(days, window, cx),
+            C::ProjectPicker => self.open_project_picker(window, cx),
+            C::Book => self.open_booker(window, cx),
+            C::BookNext => self.book_next_free(window, cx),
+            C::ToggleStatus(status) => self.toggle_status(status, window, cx),
+            C::Board => self.toggle_board(window, cx),
+            C::NewProject => self.open_add_project(None, window, cx),
+            C::NewArea => self.open(Purpose::AddArea, String::new(), 0, window, cx),
+            C::Hints => self.toggle_hints(window, cx),
+            C::Pomodoro => {
                 let line = self.settings.pomodoro.line();
                 let at = line.chars().count();
                 self.open(Purpose::Pomodoro, line, at, window, cx)
             }
-            "hints" => self.toggle_hints(window, cx),
-            _ => {}
+            C::RateDaily(rating) => match self.cursor.selected_daily() {
+                Some(id) => self.rate_daily(id, rating, true, window, cx),
+                None => self.error("Nothing to rate yet: a adds a daily.", window, cx),
+            },
+            C::DailyDay(by) => self.cursor.move_daily_day(by),
+            C::DailyToday => self.cursor.daily_offset = 0,
+            C::AddDaily => self.open(Purpose::AddDaily, String::new(), 0, window, cx),
+            C::RenameDaily => {
+                let selected = self.cursor.selected_daily();
+                if let Some(daily) = selected.and_then(|id| self.planner.daily(id)) {
+                    let (id, text) = (daily.id, daily.name.clone());
+                    let end = text.chars().count();
+                    self.open(Purpose::RenameDaily(id), text, end, window, cx);
+                }
+            }
+            C::RemoveDaily => {
+                if let Some(id) = self.cursor.selected_daily() {
+                    let result = self.planner.remove_daily(id);
+                    self.act(result, window, cx);
+                }
+            }
+            C::MoveDaily(up) => {
+                if let Some(id) = self.cursor.selected_daily() {
+                    let result = self.planner.move_daily(id, up);
+                    self.act(result, window, cx);
+                    self.cursor.select(Row::Daily(id), true);
+                }
+            }
         }
         cx.notify();
     }
@@ -1449,8 +1532,10 @@ impl Janner {
     /// A palette entry's work.
     pub fn run(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
         match run {
-            Run::Key(key) => self.list_key(Key::Char(key), window, cx),
-            Run::Named(name) => self.run_named(name, window, cx),
+            Run::Command(command, _) => {
+                self.run_command(command, window, cx);
+                self.scroll_to_selection();
+            }
             Run::Theme => self.open_themes(window, cx),
             Run::Appearance => self.cycle_appearance(window, cx),
             Run::Quit => cx.quit(),
@@ -1787,140 +1872,12 @@ impl Janner {
                 _ => return,
             }
         }
-        let view = self.cursor.view;
-        let (week, month, grid) = (
-            view == View::Week,
-            view == View::Month,
-            self.cursor.is_grid(),
-        );
-        let board = self.cursor.is_board();
-        let sidebar = self.pane == Pane::Sidebar;
-        let details = self.pane == Pane::Details;
-        match key {
-            Key::CtrlD => self.scroll_details(1.),
-            Key::CtrlU => self.scroll_details(-1.),
-            Key::Char('?') => {
-                self.panel_scroll.set_offset(point(px(0.), px(0.)));
-                self.overlay = Some(Overlay::Help)
-            }
-            Key::Char('/') => self.open_palette(window, cx),
-            Key::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize], cx),
-            Key::Tab => {
-                self.pane = match self.pane {
-                    Pane::Sidebar => Pane::List,
-                    Pane::List => Pane::Details,
-                    Pane::Details => Pane::Sidebar,
-                }
-            }
-            Key::BackTab => {
-                self.pane = match self.pane {
-                    Pane::Sidebar => Pane::Details,
-                    Pane::Details => Pane::List,
-                    Pane::List => Pane::Sidebar,
-                }
-            }
-            Key::CtrlH => {
-                self.pane = match self.pane {
-                    Pane::Details => Pane::List,
-                    _ => Pane::Sidebar,
-                }
-            }
-            Key::CtrlL => {
-                self.pane = match self.pane {
-                    Pane::Sidebar => Pane::List,
-                    _ => Pane::Details,
-                }
-            }
-            Key::Esc if details => self.pane = Pane::List,
-            Key::Backspace => self.pane = Pane::Sidebar,
-            Key::Down | Key::Char('j') if sidebar => self.cursor.move_in_sidebar(&self.planner, 1),
-            Key::Up | Key::Char('k') if sidebar => self.cursor.move_in_sidebar(&self.planner, -1),
-            Key::Home | Key::Char('g') if sidebar => {
-                self.cursor.move_in_sidebar(&self.planner, isize::MIN)
-            }
-            Key::End | Key::Char('G') if sidebar => {
-                self.cursor.move_in_sidebar(&self.planner, isize::MAX)
-            }
-            Key::Enter if sidebar => self.pane = Pane::List,
-            Key::Down | Key::Char('j') if details => self.move_item(1),
-            Key::Up | Key::Char('k') if details => self.move_item(-1),
-            Key::Home | Key::Char('g') if details => self.move_item(isize::MIN),
-            Key::End | Key::Char('G') if details => self.move_item(isize::MAX),
-            Key::Enter | Key::Char('e') if details => {
-                let index = self.detail_item;
-                self.open_item(index, window, cx);
-            }
-            Key::Down | Key::Char('j') if month => self.cursor.move_in_month(1),
-            Key::Up | Key::Char('k') if month => self.cursor.move_in_month(-1),
-            Key::Down | Key::Char('j') => self.cursor.move_by(1),
-            Key::Up | Key::Char('k') => self.cursor.move_by(-1),
-            Key::Home | Key::Char('g') => self.cursor.select_end(false),
-            Key::End | Key::Char('G') => self.cursor.select_end(true),
-            Key::Left | Key::Char('h') if board && self.pane == Pane::List => {
-                self.cursor.move_column(-1)
-            }
-            Key::Right | Key::Char('l') if board && self.pane == Pane::List => {
-                self.cursor.move_column(1)
-            }
-            Key::Char('H') if board && !sidebar => self.move_card_along(false, window, cx),
-            Key::Char('L') if board && !sidebar => self.move_card_along(true, window, cx),
-            Key::Char('F') => self.cycle_focus(window, cx),
-            Key::Char('J') if sidebar => self.move_area(false, window, cx),
-            Key::Char('K') if sidebar => self.move_area(true, window, cx),
-            Key::Left | Key::Char('h') if grid && self.pane == Pane::List => {
-                self.cursor.move_day(-1)
-            }
-            Key::Right | Key::Char('l') if grid && self.pane == Pane::List => {
-                self.cursor.move_day(1)
-            }
-            Key::Char('[') if week => self.cursor.move_week(&self.planner, -1),
-            Key::Char(']') if week => self.cursor.move_week(&self.planner, 1),
-            Key::Char('[') if month => self.cursor.move_month(&self.planner, -1),
-            Key::Char(']') if month => self.cursor.move_month(&self.planner, 1),
-            Key::Enter if !sidebar && self.cursor.selected_section().is_some() => {
-                if let Some(id) = self.cursor.selected_section() {
-                    self.toggle_folded(id, window, cx);
-                }
-            }
-            Key::Char('J') if !sidebar => self.move_selected(false, window, cx),
-            Key::Char('K') if !sidebar => self.move_selected(true, window, cx),
-            Key::Char('S') => self.open_add_section(window, cx),
-            Key::Char('a') => self.open_add(window, cx),
-            Key::Char('e') => self.open_edit(window, cx),
-            Key::Char('d') => self.delete(window, cx),
-            Key::Char('z') => self.toggle_archived(window, cx),
-            Key::Char('u') => self.undo(window, cx),
-            Key::Char('.') => self.cursor.toggle_closed(&self.planner),
-            Key::Char('W') => self.open_work(window, cx),
-            Key::Char('c') => self.open(Purpose::Capture, String::new(), 0, window, cx),
-            Key::Char('f') => self.open_focus(window, cx),
-            Key::Char('<') => self.nudge_divider(false, window, cx),
-            Key::Char('>') => self.nudge_divider(true, window, cx),
-            Key::Char('s') => self.stop(window, cx),
-            Key::Char('i') => self.detour(Detour::Interruption, window, cx),
-            Key::Char('b') => self.detour(Detour::Break, window, cx),
-            Key::Char('m') => self.detour(Detour::Meeting, window, cx),
-            Key::Char('r') => self.resume(window, cx),
-            Key::Char('{') => {
-                let result = self.planner.shift_start(-SHIFT_MINUTES);
-                self.act(result, window, cx);
-            }
-            Key::Char('}') => {
-                let result = self.planner.shift_start(SHIFT_MINUTES);
-                self.act(result, window, cx);
-            }
-            // The rest are for tasks, in the list or its details.
-            _ if sidebar => {}
-            Key::Char('w') => self.work_on_selected(window, cx),
-            Key::Enter => self.open_edit(window, cx),
-            Key::Char('A') => self.open_subtask(window, cx),
-            Key::Char('n') => self.open_note(window, cx),
-            Key::Char('t') => self.schedule(0, window, cx),
-            Key::Char('p') => self.open_project_picker(window, cx),
-            Key::Char('o') => self.open_booker(window, cx),
-            Key::Char('x') => self.toggle_status(Status::Done, window, cx),
-            Key::Char('-') => self.toggle_status(Status::Dropped, window, cx),
-            _ => {}
+        // The TUI's q and Ctrl+C: the window quits on ⌘Q alone.
+        if matches!(key, Key::Char('q') | Key::CtrlC) {
+            return;
+        }
+        if let Some(command) = control::command_for(key, self.pane, &self.cursor) {
+            self.run_command(command, window, cx);
         }
         self.scroll_to_selection();
         cx.notify();
@@ -1934,7 +1891,7 @@ impl Janner {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let key = Key::from(keystroke);
+        let key = key_of(keystroke);
         if self.line.is_some() {
             match key {
                 Some(Key::Esc) => self.close_line(window, cx),
@@ -1994,9 +1951,7 @@ impl Janner {
         }
         match key {
             Some(key) => {
-                if !self.dailies_key(key, window, cx) {
-                    self.list_key(key, window, cx);
-                }
+                self.list_key(key, window, cx);
                 true
             }
             None => false,

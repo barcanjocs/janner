@@ -19,7 +19,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use janner_core::actions::Done;
 use janner_core::cursor::Cursor;
-use janner_core::db::{Change, DbError, SHIFT_MINUTES};
+use janner_core::db::{Change, DbError};
 use janner_core::details::{Field, Item};
 use janner_core::planner::Planner;
 use janner_core::quick_add;
@@ -140,12 +140,8 @@ struct Rating {
     until: Instant,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pane {
-    Sidebar,
-    List,
-    Details,
-}
+pub use janner_core::control::Pane;
+use janner_core::control::{self, Command, Key};
 
 pub use janner_core::input::{After, Purpose};
 
@@ -351,17 +347,15 @@ impl App {
         }
         // Ctrl+h and Ctrl+l move between the panes, as in Neovim.
         if ctrl && self.overlay.is_none() {
-            match (key.code, self.focus) {
-                (KeyCode::Char('h'), Pane::Details) => self.focus = Pane::List,
-                (KeyCode::Char('h'), _) => self.focus = Pane::Sidebar,
-                (KeyCode::Char('l'), Pane::Sidebar) => self.focus = Pane::List,
-                (KeyCode::Char('l'), _) => self.focus_details(),
+            let command = match key.code {
+                KeyCode::Char('h') => Some(Command::PaneLeft),
+                KeyCode::Char('l') => Some(Command::PaneRight),
                 // Half a page of the details, as in Neovim.
-                (KeyCode::Char('d'), _) => self.scroll_details(1),
-                (KeyCode::Char('u'), _) => self.scroll_details(-1),
-                _ => {}
-            }
-            return false;
+                KeyCode::Char('d') => Some(Command::ScrollDetails(1)),
+                KeyCode::Char('u') => Some(Command::ScrollDetails(-1)),
+                _ => None,
+            };
+            return command.is_some_and(|command| self.run(command));
         }
         match self.overlay {
             // Any key closes the help.
@@ -383,168 +377,138 @@ impl App {
                 false
             }
             None if self.focus_shown() => self.focus_key(key.code),
-            None => !self.dailies_key(key.code) && self.list_key(key.code),
+            // The panes: core says what the key does (control.rs).
+            None => key_of(key.code)
+                .and_then(|key| control::command_for(key, self.focus, &self.cursor))
+                .is_some_and(|command| self.run(command)),
         }
     }
 
-    /// Keys on the panes (also what the palette's commands run). Returns
-    /// true when the app should quit.
-    fn list_key(&mut self, code: KeyCode) -> bool {
-        let week = self.cursor.view == View::Week;
-        let month = self.cursor.view == View::Month;
-        let grid = self.cursor.is_grid();
-        let board = self.cursor.is_board();
-        let sidebar = self.focus == Pane::Sidebar;
-        let details = self.focus == Pane::Details;
-        match code {
-            KeyCode::Char('q') => return true,
-            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
-            KeyCode::Char('/') => self.open_palette(),
-            KeyCode::Char(c @ '1'..='8') => self.show_view(View::FIXED[c as usize - '1' as usize]),
+    /// Runs `command` (a key's, or the palette's): true when Janner
+    /// should quit.
+    pub(super) fn run(&mut self, command: Command) -> bool {
+        use Command as C;
+        match command {
+            C::Quit => return true,
+            C::Help => self.overlay = Some(Overlay::Help),
+            C::Palette => self.open_palette(),
+            C::ShowView(view) => self.show_view(view),
             // Sidebar → list → details (when shown), and round.
-            KeyCode::Tab => match self.focus {
+            C::NextPane => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
                 Pane::List if self.details_shown.get() => self.focus = Pane::Details,
                 Pane::List | Pane::Details => self.focus = Pane::Sidebar,
             },
-            KeyCode::BackTab => match self.focus {
+            C::PreviousPane => match self.focus {
                 Pane::Sidebar if self.details_shown.get() => self.focus = Pane::Details,
                 Pane::Sidebar | Pane::Details => self.focus = Pane::List,
                 Pane::List => self.focus = Pane::Sidebar,
             },
-            KeyCode::Esc if details => self.focus = Pane::List,
-            KeyCode::Backspace => self.focus = Pane::Sidebar,
-            KeyCode::Down | KeyCode::Char('j') if sidebar => self.move_in_sidebar(1),
-            KeyCode::Up | KeyCode::Char('k') if sidebar => self.move_in_sidebar(-1),
-            KeyCode::Home | KeyCode::Char('g') if sidebar => self.move_in_sidebar(isize::MIN),
-            KeyCode::End | KeyCode::Char('G') if sidebar => self.move_in_sidebar(isize::MAX),
-            KeyCode::Enter if sidebar => self.focus = Pane::List,
-            KeyCode::Down | KeyCode::Char('j') if details => self.move_item(1),
-            KeyCode::Up | KeyCode::Char('k') if details => self.move_item(-1),
-            KeyCode::Home | KeyCode::Char('g') if details => self.move_item(isize::MIN),
-            KeyCode::End | KeyCode::Char('G') if details => self.move_item(isize::MAX),
-            KeyCode::Enter | KeyCode::Char('e') if details => self.open_item(),
-            KeyCode::Down | KeyCode::Char('j') if month => self.move_in_month(1),
-            KeyCode::Up | KeyCode::Char('k') if month => self.move_in_month(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.move_by(1),
-            KeyCode::Up | KeyCode::Char('k') => self.move_by(-1),
-            KeyCode::Home | KeyCode::Char('g') => self.select_end(false),
-            KeyCode::End | KeyCode::Char('G') => self.select_end(true),
-            KeyCode::Left | KeyCode::Char('h') if board && self.focus == Pane::List => {
-                self.cursor.move_column(-1);
-            }
-            KeyCode::Right | KeyCode::Char('l') if board && self.focus == Pane::List => {
-                self.cursor.move_column(1);
-            }
-            KeyCode::Char('H') if board && !sidebar => self.move_card_along(false),
-            KeyCode::Char('L') if board && !sidebar => self.move_card_along(true),
-            KeyCode::Char('F') => self.cycle_focus(),
-            KeyCode::Char('J') if sidebar => self.move_area(false),
-            KeyCode::Char('K') if sidebar => self.move_area(true),
-            KeyCode::Left | KeyCode::Char('h') if grid && self.focus == Pane::List => {
-                self.move_day(-1);
-            }
-            KeyCode::Right | KeyCode::Char('l') if grid && self.focus == Pane::List => {
-                self.move_day(1);
-            }
-            KeyCode::Char('[') if week => self.move_week(-1),
-            KeyCode::Char(']') if week => self.move_week(1),
-            KeyCode::Char('[') if month => self.move_month(-1),
-            KeyCode::Char(']') if month => self.move_month(1),
-            KeyCode::Enter if !sidebar && self.cursor.selected_section().is_some() => {
-                self.toggle_folded();
-            }
-            KeyCode::Char('J') if !sidebar => self.move_selected(false),
-            KeyCode::Char('K') if !sidebar => self.move_selected(true),
-            KeyCode::Char('S') => self.open_add_section(),
-            KeyCode::Char('a') => self.open_add(),
-            KeyCode::Char('e') => self.open_edit(),
-            KeyCode::Char('d') => self.delete(),
-            KeyCode::Char('z') => self.toggle_archived(),
-            KeyCode::Char('u') => self.undo(),
-            KeyCode::Char('.') => {
+            C::PaneLeft => match self.focus {
+                Pane::Details => self.focus = Pane::List,
+                _ => self.focus = Pane::Sidebar,
+            },
+            C::PaneRight => match self.focus {
+                Pane::Sidebar => self.focus = Pane::List,
+                _ => self.focus_details(),
+            },
+            C::ToList => self.focus = Pane::List,
+            C::ToSidebar => self.focus = Pane::Sidebar,
+            C::ScrollDetails(by) => self.scroll_details(by),
+            C::MoveInSidebar(by) => self.move_in_sidebar(by),
+            C::MoveItem(by) => self.move_item(by),
+            C::OpenItem => self.open_item(),
+            C::MoveBy(by) => self.move_by(by),
+            C::MoveInMonth(by) => self.move_in_month(by),
+            C::SelectEnd(last) => self.select_end(last),
+            C::MoveColumn(by) => self.cursor.move_column(by),
+            C::MoveCard(right) => self.move_card_along(right),
+            C::MoveDay(by) => self.move_day(by),
+            C::MoveWeek(by) => self.move_week(by),
+            C::MoveMonth(by) => self.move_month(by),
+            C::CycleFocus => self.cycle_focus(),
+            C::MoveArea(up) => self.move_area(up),
+            C::MoveSelected(up) => self.move_selected(up),
+            C::ToggleFolded => self.toggle_folded(),
+            C::AddSection => self.open_add_section(),
+            C::Add => self.open_add(),
+            C::AddSubtask => self.open_add_subtask(),
+            C::Edit => self.open_edit(),
+            C::Delete => self.delete(),
+            C::Archive => self.toggle_archived(),
+            C::Undo => self.undo(),
+            C::ToggleClosed => {
                 self.cursor.show_closed = !self.cursor.show_closed;
                 self.rebuild(true);
             }
-            KeyCode::Char('W') => self.open_work(),
-            KeyCode::Char('c') => self.open(Purpose::Capture, String::new(), 0),
-            KeyCode::Char('f') => self.open_focus(),
-            KeyCode::Char('<') => self.nudge_divider(false),
-            KeyCode::Char('>') => self.nudge_divider(true),
-            KeyCode::Char('s') => self.stop(),
-            KeyCode::Char('i') => self.detour(Detour::Interruption),
-            KeyCode::Char('b') => self.detour(Detour::Break),
-            KeyCode::Char('m') => self.detour(Detour::Meeting),
-            KeyCode::Char('r') => self.resume(),
-            KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
-            KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
-            // The rest are for tasks, in the list or its details.
-            _ if sidebar => {}
-            KeyCode::Char('w') => self.work_on_selected(),
-            KeyCode::Enter => self.open_edit(),
-            KeyCode::Char('A') => self.open_add_subtask(),
-            KeyCode::Char('n') => self.open_note(),
-            KeyCode::Char('t') => self.schedule(0),
-            KeyCode::Char('p') => self.open_project_picker(),
-            KeyCode::Char('o') => self.open_booker(),
-            KeyCode::Char('x') => self.toggle_status(Status::Done),
-            KeyCode::Char('-') => self.toggle_status(Status::Dropped),
-            _ => {}
-        }
-        false
-    }
-
-    /// The Dailies' own keys, on its list: 1–5 rate the selected daily
-    /// on the day shown (and move on to the next), h l the day, t today;
-    /// a e d J K the list itself. False for the keys it leaves to the
-    /// rest (the palette's commands go straight there, so its views
-    /// still pick views).
-    fn dailies_key(&mut self, code: KeyCode) -> bool {
-        if self.cursor.view != View::Dailies || self.focus != Pane::List {
-            return false;
-        }
-        let selected = self.cursor.selected_daily();
-        match code {
-            KeyCode::Char(c @ '0'..='5') => {
-                let Some(id) = selected else {
-                    self.error("Nothing to rate yet: a adds a daily.");
-                    return true;
-                };
-                let day = self.cursor.daily_day(&self.planner);
-                let rating = c as u8 - b'0';
-                let result = self.planner.rate_daily(id, day, rating);
-                self.act(result);
-                if self.planner.daily_rating(id, day) == Some(rating) {
-                    self.move_by(1);
-                }
+            C::WorkNew => self.open_work(),
+            C::Capture => self.open(Purpose::Capture, String::new(), 0),
+            C::FocusView => self.open_focus(),
+            C::NudgeDivider(right) => self.nudge_divider(right),
+            C::Stop => self.stop(),
+            C::Detour(detour) => self.detour(detour),
+            C::Resume => self.resume(),
+            C::ShiftStart(minutes) => self.shift_start(minutes),
+            C::WorkOnSelected => self.work_on_selected(),
+            C::Note => self.open_note(),
+            C::Schedule(days) => self.schedule(days),
+            C::ProjectPicker => self.open_project_picker(),
+            C::Book => self.open_booker(),
+            C::BookNext => self.book_next_free(),
+            C::ToggleStatus(status) => self.toggle_status(status),
+            C::Board => self.toggle_board(),
+            C::NewProject => {
+                let text = self.planner.new_project_line(self.cursor.view);
+                self.open(Purpose::AddProject, text, 0);
             }
-            KeyCode::Left | KeyCode::Char('h') => self.cursor.move_daily_day(-1),
-            KeyCode::Right | KeyCode::Char('l') => self.cursor.move_daily_day(1),
-            KeyCode::Char('t') => self.cursor.daily_offset = 0,
-            KeyCode::Char('a') => self.open(Purpose::AddDaily, String::new(), 0),
-            KeyCode::Char('e') | KeyCode::Enter => {
+            C::NewArea => self.open(Purpose::AddArea, String::new(), 0),
+            C::Hints => self.toggle_hints(),
+            C::Pomodoro => {
+                let line = self.settings.pomodoro.line();
+                let at = line.chars().count();
+                self.open(Purpose::Pomodoro, line, at);
+            }
+            C::RateDaily(rating) => self.rate_daily(rating),
+            C::DailyDay(by) => self.cursor.move_daily_day(by),
+            C::DailyToday => self.cursor.daily_offset = 0,
+            C::AddDaily => self.open(Purpose::AddDaily, String::new(), 0),
+            C::RenameDaily => {
+                let selected = self.cursor.selected_daily();
                 if let Some(daily) = selected.and_then(|id| self.planner.daily(id)) {
                     let (id, text) = (daily.id, daily.name.clone());
                     let end = text.chars().count();
                     self.open(Purpose::RenameDaily(id), text, end);
                 }
             }
-            KeyCode::Char('d') => {
-                if let Some(id) = selected {
+            C::RemoveDaily => {
+                if let Some(id) = self.cursor.selected_daily() {
                     let result = self.planner.remove_daily(id);
                     self.act(result);
                 }
             }
-            KeyCode::Char(c @ ('J' | 'K')) => {
-                if let Some(id) = selected {
-                    let result = self.planner.move_daily(id, c == 'K');
+            C::MoveDaily(up) => {
+                if let Some(id) = self.cursor.selected_daily() {
+                    let result = self.planner.move_daily(id, up);
                     self.act(result);
                     self.cursor.select(Row::Daily(id), true);
                 }
             }
-            _ => return false,
         }
-        true
+        false
+    }
+
+    /// The selected daily rated `rating` on the day shown, and on to the
+    /// next.
+    fn rate_daily(&mut self, rating: u8) {
+        let Some(id) = self.cursor.selected_daily() else {
+            return self.error("Nothing to rate yet: a adds a daily.");
+        };
+        let day = self.cursor.daily_day(&self.planner);
+        let result = self.planner.rate_daily(id, day, rating);
+        self.act(result);
+        if self.planner.daily_rating(id, day) == Some(rating) {
+            self.move_by(1);
+        }
     }
 
     /// `J` `K`: the selected task (or section) down or up.
@@ -592,27 +556,6 @@ impl App {
         match project {
             Some(project) => self.open(Purpose::AddSection(project), String::new(), 0),
             None => self.error("Sections are in a project: pick one first."),
-        }
-    }
-
-    /// A command that has no key, from the palette (or a menu), by name.
-    pub(super) fn run_named(&mut self, name: &str) {
-        match name {
-            "schedule-tomorrow" => self.schedule(1),
-            "book-next" => self.book_next_free(),
-            "board" => self.toggle_board(),
-            "new-project" => {
-                let text = self.planner.new_project_line(self.cursor.view);
-                self.open(Purpose::AddProject, text, 0);
-            }
-            "new-area" => self.open(Purpose::AddArea, String::new(), 0),
-            "pomodoro" => {
-                let line = self.settings.pomodoro.line();
-                let at = line.chars().count();
-                self.open(Purpose::Pomodoro, line, at)
-            }
-            "hints" => self.toggle_hints(),
-            _ => {}
         }
     }
 
@@ -1300,4 +1243,24 @@ impl App {
     fn select(&mut self, row: Row, keep_index: bool) {
         self.cursor.select(row, keep_index);
     }
+}
+
+/// A terminal key as core reads keys (control.rs): none for those the
+/// panes don't take.
+fn key_of(code: KeyCode) -> Option<Key> {
+    Some(match code {
+        KeyCode::Char(c) => Key::Char(c),
+        KeyCode::Enter => Key::Enter,
+        KeyCode::Esc => Key::Esc,
+        KeyCode::Up => Key::Up,
+        KeyCode::Down => Key::Down,
+        KeyCode::Left => Key::Left,
+        KeyCode::Right => Key::Right,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
+        KeyCode::Tab => Key::Tab,
+        KeyCode::BackTab => Key::BackTab,
+        KeyCode::Backspace => Key::Backspace,
+        _ => return None,
+    })
 }

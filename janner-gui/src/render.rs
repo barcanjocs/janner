@@ -724,9 +724,7 @@ impl Janner {
                                     if this.cursor.view == View::Dailies {
                                         this.pane = Pane::List;
                                     }
-                                    if !this.dailies_key(key, window, cx) {
-                                        this.list_key(key, window, cx)
-                                    }
+                                    this.list_key(key, window, cx)
                                 })),
                         )
                         .child(
@@ -739,9 +737,7 @@ impl Janner {
                                     if this.cursor.view == View::Dailies {
                                         this.pane = Pane::List;
                                     }
-                                    if !this.dailies_key(key, window, cx) {
-                                        this.list_key(key, window, cx)
-                                    }
+                                    this.list_key(key, window, cx)
                                 })),
                         )
                     })
