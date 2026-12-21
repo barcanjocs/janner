@@ -46,6 +46,32 @@ truth for state — this file plus `git log` is all that is needed to resume.
   another connection wrote, and forgets its undo then (undoing could put
   back rows written since). Agent and user don't edit at the same
   moment, so edits needn't merge. Notes from stdin can have line breaks.
+- What both front ends share lives in core, so a feature is written once
+  (refactored 2026-12-21; before, the TUI and the GUI each kept a copy):
+  - `control.rs`: `Key`, `Pane`, `Command`, and `command_for`, the one
+    key map. Each front end turns its keys into `Key` and runs the
+    `Command` (`App::run`, `Janner::run_command`), its own way (status
+    line, notifications). The palette's commands (`commands.rs`,
+    `PaletteCommand::run`) and the GUI's right-click menus are
+    `Command`s too; a test checks each palette command with a key runs
+    what that key does. The front ends keep only what's theirs: the input
+    box's and overlays' own keys, the focus view, rating focus 1–5.
+  - `input.rs`: the input box's `Purpose` (title, placeholder, hint),
+    `Planner::save_input` and `after_input` (what to select after,
+    `After`), once the change is recorded.
+  - `booker.rs`: the booking picker (`Booker`: where it opens, its keys
+    → `Step`, its rows' clicks) and `Planner::book_next`. Free time is
+    found against every booking, not the focused area's alone.
+  - `describe.rs`: what a task's details say (`field_value`,
+    `task_facts`).
+  - `planner.rs`'s `Clock`: every read of the time goes through
+    `Planner::now`/`local_now` (Views too), so tests set the time
+    (`Clock::At`); the db's timestamps, the away watch (the machine's idle
+    time) and the CLI keep the system's.
+- The GUI draws in parts, not 200–400-line functions: `details.rs`
+  (the details pane), the panel's `Shown` snapshot and its parts,
+  `render_overlay`'s `render_line`/`render_help`/`render_palette`/
+  `render_booker`, the timeline's `DayRows` and `timeline_row` cells.
 - A workspace (asked for 2026-12-19, toward a GUI, maybe GPUI): the
   `janner-core` library (`janner-core/`) has what doesn't draw or read
   keys (db, tasks, sessions, repeat, quick add, settings, files, lock,
