@@ -434,7 +434,8 @@ impl Janner {
     }
 
     /// Its description, under the title: drawn as Markdown, picked and
-    /// opened like a field; with none, a quiet line to add one (`D`).
+    /// opened like a field; with none, a quiet line to add one, always
+    /// there to click (`D` too).
     fn details_description(
         &self,
         task: &Task,
@@ -454,12 +455,14 @@ impl Janner {
                     cx,
                 )
             }
-            None if picked || self.settings.hints => div()
+            None => div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child("Add a description (D)")
+                .child(match self.settings.hints {
+                    true => "Add a description (D)",
+                    false => "Add a description",
+                })
                 .into_any_element(),
-            None => return None,
         };
         Some(
             div().child(

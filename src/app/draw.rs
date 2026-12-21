@@ -828,20 +828,18 @@ impl App {
     }
 
     /// Its description, as written (the desktop app draws its Markdown),
-    /// under the title; focused with none yet, a line to add one.
+    /// under the title; with none yet, a quiet line to add one.
     fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let item = Some(Item::Description);
         let Some(text) = &task.description else {
-            return match self.focus == Pane::Details {
-                true => vec![
-                    (
-                        Line::from(Span::styled("description —  (D adds one)", theme::NONE)),
-                        item,
-                    ),
-                    (Line::default(), None),
-                ],
-                false => Vec::new(),
+            let add = match self.settings.hints {
+                true => "Add a description (D)",
+                false => "Add a description",
             };
+            return vec![
+                (Line::from(Span::styled(add, theme::NONE)), item),
+                (Line::default(), None),
+            ];
         };
         let mut lines = text
             .lines()

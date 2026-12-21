@@ -317,7 +317,8 @@ and its notes come last.
 Under a task's title in the details, its description: what it is, what
 done looks like, links, in Markdown (the desktop app draws it; the
 terminal shows it as typed). `D` writes or changes it, as does `e` (or a
-click) on it in the details; saving it empty takes it away. Unlike notes,
+click) on it in the details; saving it empty takes it away. A task
+without one shows *Add a description* in its place, to click (or pick). Unlike notes,
 it stays at the top however many notes come after. Search finds words in
 it too.
 
