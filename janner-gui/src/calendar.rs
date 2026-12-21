@@ -629,7 +629,7 @@ impl Janner {
                 );
             timelines = timelines.child(div().flex_1().min_w_0().child(self.timeline_rows(
                 date,
-                false,
+                true,
                 None,
                 Use::Day,
                 cx,
@@ -786,14 +786,7 @@ impl Janner {
                         n => janner_core::describe::plural(n, "task"),
                     }),
             )
-            .child(self.timeline(
-                day,
-                day == self.planner.today(),
-                None,
-                Use::Day,
-                &self.details_timeline,
-                cx,
-            ))
+            .child(self.timeline(day, true, None, Use::Day, &self.details_timeline, cx))
             .child(self.day_tasks(day, cx))
             .into_any_element()
     }

@@ -546,7 +546,6 @@ impl App {
         if let Some((day, below)) = timeline {
             // Centred, as wide as it reads well; Today's with the worked
             // strip beside its bookings.
-            let lanes = self.cursor.view == View::Today;
             let width = TIMELINE_WIDTH.min(below.width);
             let below = Rect {
                 x: below.x + (below.width - width) / 2,
@@ -554,7 +553,7 @@ impl App {
                 ..below
             };
             let opens = self.views().timeline_opens(&[day], 30);
-            self.draw_timeline(frame, day, below, lanes, true, opens);
+            self.draw_timeline(frame, day, below, true, true, opens);
             self.hits.borrow_mut().list = area;
         }
         // A blank line before each heading but the first, so the groups
@@ -659,8 +658,7 @@ impl App {
         };
         frame.render_widget(Paragraph::new(Span::styled(line, theme::DETAIL)), about);
         let opens = self.views().timeline_opens(&[day], 30);
-        let worked = day == self.planner.today();
-        self.draw_timeline(frame, day, timeline, worked, true, opens);
+        self.draw_timeline(frame, day, timeline, true, true, opens);
         if room > 0 {
             let width = usize::from(list.width);
             let mut lines = vec![Line::default(), section("Tasks", &tasks.to_string(), width)];
@@ -1393,7 +1391,7 @@ impl App {
 
             // The rest: its timeline, no heading of its own (the day's is
             // it).
-            self.draw_timeline(frame, date, timeline, false, false, opens);
+            self.draw_timeline(frame, date, timeline, true, false, opens);
         }
     }
 

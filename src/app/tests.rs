@@ -1654,12 +1654,13 @@ fn the_days_booked_time_shows_under_its_tasks() {
         .keys("4");
     let screen = t.screen_at(140, 40);
     assert!(screen.contains("Booked  3h30"), "{screen}");
-    // A row a half hour, top to bottom: the hours on theirs, filled
-    // where booked, the task's name where a booking starts.
+    // A row a half hour, top to bottom: the hours on theirs, the worked
+    // strip (nothing worked yet), filled where booked, the task's name
+    // where a booking starts.
     let on_row = |hour: &str, name: &str| {
         [" ", "▶"]
             .iter()
-            .any(|mark| screen.contains(&format!("{hour}{mark}█ {name}")))
+            .any(|mark| screen.contains(&format!("{hour}{mark} █ {name}")))
     };
     assert!(on_row("09", "review"), "{screen}");
     assert!(on_row("14", "write"), "{screen}");
@@ -1815,7 +1816,7 @@ fn the_timeline_shows_the_whole_day_from_the_morning() {
     // It opens on the early one, and runs on to the late one.
     assert!(screen.contains("06"), "{screen}");
     assert!(!screen.contains("05"), "{screen}");
-    assert!(screen.contains("21 █ call home"), "{screen}");
+    assert!(screen.contains("21  █ call home"), "{screen}");
 }
 
 #[test]
@@ -2023,7 +2024,7 @@ fn tomorrow_plans_the_next_day() {
     );
     // Tomorrow's timeline beside it.
     let screen = t.screen_at(140, 40);
-    assert!(screen.contains("09 █ standup"), "{screen}");
+    assert!(screen.contains("09  █ standup"), "{screen}");
     // a adds for tomorrow; o and O book tomorrow.
     t.keys("a");
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");

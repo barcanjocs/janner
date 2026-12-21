@@ -111,7 +111,8 @@ Today, and how it's going:
   starts; beside them, a thin strip shows what you worked, when: work on
   a task booked today solid (`█`), unplanned work shaded (`▓`), breaks
   and meetings faint (`░`), an interruption red (`!`). A click on the
-  strip shows that task. Then the time booked at no set time.
+  strip shows that task. Every day's timeline has the strip: the
+  week's, Tomorrow's, and a day's in the details. Then the time booked at no set time.
 
 The timeline takes about half the pane; the tasks above it scroll to
 keep the selected one in view. Each task shows its project after its
@@ -164,8 +165,8 @@ fit. It opens on this month, on the selected task's day (or today's).
 - `a` adds a task for the selected day. A click picks a day or a task.
 
 As in the Week, the details pane shows the selected task, or, with the
-day itself selected, that day: how many tasks, its timeline (the worked
-strip on today), where dragging books a slot as anywhere, and its tasks under
+day itself selected, that day: how many tasks, its timeline (with its
+worked strip), where dragging books a slot as anywhere, and its tasks under
 it, a click on one showing it.
 
 The boxes are narrow with the details beside them: `>` (from the list)

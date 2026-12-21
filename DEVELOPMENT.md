@@ -449,7 +449,9 @@ to work on it, as a task may take several sittings before it's done.
   what was worked shown as a thin strip beside the bookings in its
   timeline (`worked_spans`; a Worked lane until 2026-12-21, when it went:
   it halved the timeline and was mostly empty while planning; the full
-  worked picture is for a review view, to come). Today's and Tomorrow's
+  worked picture is for a review view, to come). The strip is on every
+  day's timeline (the week's columns, a day's in the details), not
+  Today's alone; the booking picker's has none. Today's and Tomorrow's
   timelines sit under their tasks, centred (40 wide in the TUI), the
   tasks above scrolling on their own.
   This is the "how the day is going" view; there's no separate Day.

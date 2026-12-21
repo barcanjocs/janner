@@ -830,7 +830,7 @@ impl Janner {
                             .pb_2()
                             .child(self.timeline(
                                 day,
-                                view == View::Today,
+                                true,
                                 None,
                                 crate::calendar::Use::Day,
                                 &self.list_timeline,
