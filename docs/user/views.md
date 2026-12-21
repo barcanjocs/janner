@@ -69,7 +69,23 @@ others.
 ## Overview
 
 What needs a decision, so the other views can stay about what they
-show. At the top, a line with how many of each
+show; and, first thing, the start of the day.
+
+At the very top, a short header, each line left out when it has nothing
+to say:
+
+- **Yesterday**: what you worked against what was booked, how many tasks
+  you finished, and how many bookings went untouched
+  (`worked 5h20 of 6h booked · 3 done · 1 missed`).
+- **Today**: what's booked, and the free time left before 22:00 (counted
+  from now, or from 07:00), the next booking and how many tasks are due
+  today (`4h30 booked · 6h free till 22:00 · next 14:00 release notes ·
+  2 due`). When what's booked and still ahead won't fit before 22:00, it
+  says by how much, in a warning colour.
+- **Soon**: open tasks due in the next three days, soonest first.
+- **Dailies**: how many of yesterday's dailies aren't rated.
+
+Under it, a line with how many of each
 (`2 overdue · 1 missed · 3 to book · 4 in the Inbox`), or that nothing
 needs one; then the groups that have something:
 

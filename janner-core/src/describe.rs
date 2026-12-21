@@ -40,7 +40,7 @@ pub struct Said {
 }
 
 impl Said {
-    fn new(text: impl Into<String>, tone: Tone) -> Self {
+    pub(crate) fn new(text: impl Into<String>, tone: Tone) -> Self {
         Self {
             text: text.into(),
             tone,

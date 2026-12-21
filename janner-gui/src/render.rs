@@ -480,6 +480,10 @@ impl Janner {
     fn list_top(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
         let views = self.views();
+        let morning = match self.cursor.view {
+            View::Overview => views.morning(),
+            _ => Vec::new(),
+        };
         let lines: Vec<(String, Hsla)> = match self.cursor.view {
             View::Overview => vec![match views.attention().summary() {
                 Some(summary) => (summary, theme.foreground),
@@ -499,6 +503,42 @@ impl Janner {
                 .px_4()
                 .pb_2()
                 .text_sm()
+                // The Overview's morning header: label, then what it says.
+                .when(!morning.is_empty(), |top| {
+                    top.child(
+                        div()
+                            .v_flex()
+                            .gap_0p5()
+                            .pb_2()
+                            .mb_1()
+                            .border_b_1()
+                            .border_color(theme.border.opacity(0.6))
+                            .children(morning.into_iter().map(|line| {
+                                let color = match line.said.tone {
+                                    janner_core::describe::Tone::Plain => theme.foreground,
+                                    tone => style::tone(tone, cx),
+                                };
+                                div()
+                                    .h_flex()
+                                    .items_start()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .w(px(76.))
+                                            .flex_none()
+                                            .text_color(theme.muted_foreground)
+                                            .child(line.label),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_color(color)
+                                            .child(line.said.text),
+                                    )
+                            })),
+                    )
+                })
                 .children(
                     lines
                         .into_iter()

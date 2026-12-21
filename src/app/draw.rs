@@ -1766,6 +1766,17 @@ impl App {
         let mut lines = Vec::new();
         match self.cursor.view {
             View::Overview => {
+                // The morning header: a label column, then what it says.
+                let morning = self.views().morning();
+                for line in &morning {
+                    lines.push(Line::from(vec![
+                        Span::styled(format!("{:<11}", line.label), theme::DETAIL),
+                        Span::styled(line.said.text.clone(), tone_style(line.said.tone)),
+                    ]));
+                }
+                if !morning.is_empty() {
+                    lines.push(Line::default());
+                }
                 let line = match self.views().attention().summary() {
                     Some(summary) => Span::styled(summary, theme::VALUE),
                     None => Span::styled("Nothing needs a decision.", theme::NOTICE),

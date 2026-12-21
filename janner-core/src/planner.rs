@@ -689,6 +689,84 @@ mod tests {
     }
 
     #[test]
+    fn the_morning_header_says_yesterday_today_and_whats_soon() {
+        use chrono::TimeZone;
+        let mut tmp = Tmp::new();
+        let today = tmp.planner.today();
+        let at = |day: NaiveDate, h, m| {
+            Clock::At(
+                Local
+                    .from_local_datetime(&day.and_hms_opt(h, m, 0).unwrap())
+                    .single()
+                    .unwrap()
+                    .with_timezone(&Utc),
+            )
+        };
+        let yesterday = today - chrono::Days::new(1);
+        let lines = |p: &Planner| {
+            crate::views::Views::new(p, false)
+                .morning()
+                .into_iter()
+                .map(|l| format!("{}: {}", l.label, l.said.text))
+                .collect::<Vec<_>>()
+        };
+        tmp.planner.set_clock(at(today, 9, 0)).unwrap();
+        // Nothing at all: just how today stands.
+        assert_eq!(
+            lines(&tmp.planner),
+            ["Today: nothing booked · 13h free till 22:00"]
+        );
+        // Yesterday, a booking missed.
+        let bank = tmp.add("call the bank");
+        let done = tmp.planner.book(bank, yesterday, 10 * 60, 60).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        // Today, two hours from 14:00 and one due.
+        let notes = tmp.add("release notes");
+        let done = tmp.planner.book(notes, today, 14 * 60, 120).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let done = tmp
+            .planner
+            .capture(&format!("pay rent due:{today}"))
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        // Soon: due the day after tomorrow.
+        let lamp = today + chrono::Days::new(2);
+        let done = tmp
+            .planner
+            .capture(&format!("buy a lamp due:{lamp}"))
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let said = lines(&tmp.planner);
+        assert_eq!(said[0], "Yesterday: nothing worked of 1h booked · 1 missed");
+        assert_eq!(
+            said[1],
+            "Today: 2h booked · 11h free till 22:00 · next 14:00 release notes · 1 due"
+        );
+        assert_eq!(
+            said[2],
+            format!("Soon: buy a lamp due {}", lamp.format("%a"))
+        );
+        // Late, more booked than fits: said as a warning.
+        tmp.planner.set_clock(at(today, 21, 0)).unwrap();
+        for title in ["late thing", "another"] {
+            let late = tmp.add(title);
+            let done = tmp.planner.book(late, today, 21 * 60, 60).unwrap();
+            tmp.planner.record(done.change).unwrap();
+        }
+        let today_line = crate::views::Views::new(&tmp.planner, false)
+            .morning()
+            .into_iter()
+            .find(|l| l.label == "Today")
+            .unwrap();
+        assert!(
+            today_line.said.text.contains("more than fits before 22:00"),
+            "{}",
+            today_line.said.text
+        );
+        assert_eq!(today_line.said.tone, crate::describe::Tone::Warn);
+    }
+
+    #[test]
     fn a_new_day_is_caught_up_with_undo_kept() {
         let mut tmp = Tmp::new();
         tmp.add("call the bank");
