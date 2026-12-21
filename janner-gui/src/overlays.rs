@@ -20,7 +20,25 @@ use crate::app::{Booker, Editor, Janner, LineBox, Overlay, PALETTE_TOTAL, Run, p
 use crate::calendar::Use;
 
 /// The note box's height, and its preview's most.
+/// The note box's most: past it, it scrolls.
 const NOTE_EDITOR_HEIGHT: f32 = 300.;
+/// A line of the box's (monospace) text, and how many characters fit on
+/// one, for the box's height as it's typed.
+const NOTE_LINE: f32 = 20.;
+const NOTE_LINE_CHARS: usize = 76;
+
+/// The note box as tall as its text, three lines at least, then growing
+/// as it's typed up to `NOTE_EDITOR_HEIGHT`: a one-line note isn't a big
+/// empty box. Long lines count as the rows they wrap to.
+fn note_editor_height(text: &str) -> f32 {
+    let rows: usize = text
+        .split('\n')
+        .map(|line| line.chars().count().div_ceil(NOTE_LINE_CHARS).max(1))
+        .sum();
+    // One to spare below the cursor, so a new line has room.
+    let rows = (rows + 1).max(3) as f32;
+    (rows * NOTE_LINE + 12.).min(NOTE_EDITOR_HEIGHT)
+}
 const NOTE_PREVIEW_HEIGHT: f32 = 260.;
 
 impl Janner {
@@ -162,18 +180,21 @@ impl Janner {
             Editor::Line(state) => Input::new(state).into_any_element(),
             // Its own background off (white in light mode): a quiet tint
             // and a border instead, as the panel's.
-            Editor::Text(state) => div()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.muted.opacity(0.35))
-                .px_1()
-                .child(
-                    gpui_kit::component::input::Editor::new(state)
-                        .appearance(false)
-                        .h(px(NOTE_EDITOR_HEIGHT)),
-                )
-                .into_any_element(),
+            Editor::Text(state) => {
+                let text = state.read(cx).value().to_string();
+                div()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.muted.opacity(0.35))
+                    .px_1()
+                    .child(
+                        gpui_kit::component::input::Editor::new(state)
+                            .appearance(false)
+                            .h(px(note_editor_height(&text))),
+                    )
+                    .into_any_element()
+            }
         };
         // A note: drawn as it will show, under the box, as it's typed.
         let preview = match &line.editor {

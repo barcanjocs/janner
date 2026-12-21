@@ -109,6 +109,10 @@ pub enum Overlay {
 
 pub use janner_core::control::{self, Command, Key, Pane};
 
+/// The notifications' kind, for their ids: a notice and an error each
+/// replace the last of theirs.
+pub struct Toast;
+
 /// A selection's place: view, week day, row, week and month shown.
 pub type Spot = (View, usize, usize, i64, i64);
 
@@ -347,12 +351,15 @@ impl Janner {
         }
     }
 
+    /// What an action says. One at a time: a new one takes the place of
+    /// the last, rather than piling up over the details.
     pub fn notice(&self, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-        window.push_notification(Notification::info(text), cx);
+        window.push_notification(Notification::info(text).id1::<Toast>("notice"), cx);
     }
 
+    /// What went wrong; one at a time too, beside the notice.
     pub fn error(&self, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-        window.push_notification(Notification::error(text), cx);
+        window.push_notification(Notification::error(text).id1::<Toast>("error"), cx);
     }
 
     /// An action's outcome: recorded and said, its task selected; work

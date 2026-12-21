@@ -121,5 +121,7 @@ pub fn apply(family: &Family, appearance: Appearance, window: &mut Window, cx: &
     Theme::update(cx, |theme| {
         theme.notification.placement = Anchor::BottomRight;
         theme.notification.margins.bottom = px(28. + 12.);
+        // A notice and an error at most: never a stack over the details.
+        theme.notification.max_items = 2;
     });
 }

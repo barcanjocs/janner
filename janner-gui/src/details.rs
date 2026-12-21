@@ -89,10 +89,18 @@ impl Janner {
             .children(self.details_description(task, &picking, cx))
             .children(self.details_fields(task, &picking, cx))
             .children(self.details_facts(task, cx))
-            .children(self.details_subtasks(task, cx))
-            .children(self.details_bookings(task, cx))
-            .children(self.details_sessions(task, cx))
-            .children(self.details_notes(task, &picking, cx))
+            // The sections, inset as the rows above are (theirs is the
+            // padding their highlight needs), so every text lines up.
+            .child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .px_1()
+                    .children(self.details_subtasks(task, cx))
+                    .children(self.details_bookings(task, cx))
+                    .children(self.details_sessions(task, cx))
+                    .children(self.details_notes(task, &picking, cx)),
+            )
             .into_any_element()
     }
 
@@ -148,12 +156,14 @@ impl Janner {
                     .child("\u{a0}·\u{a0}")
             })
             .child(task.status.label());
-        // The buttons wrap onto a second line when the pane is narrow.
+        // The buttons wrap onto a second line when the pane is narrow;
+        // a little apart from the title above and what follows.
         let buttons = div()
             .h_flex()
             .flex_wrap()
             .gap_2()
-            .py_2()
+            .pt_2()
+            .pb_3()
             .child(
                 Button::new("work")
                     .small()
@@ -466,8 +476,10 @@ impl Janner {
                 })
                 .into_any_element(),
         };
+        // Its own group, with the same gap before the fields as the
+        // buttons leave before it.
         Some(
-            div().child(
+            div().pb_3().child(
                 div()
                     .id("description")
                     .px_1()
@@ -522,6 +534,8 @@ impl Janner {
                         .h_flex()
                         .items_start()
                         .gap_3()
+                        // Its highlight reaches the edge; its text lines up.
+                        .mx_neg_1()
                         .px_1()
                         .rounded_sm()
                         .text_sm()
