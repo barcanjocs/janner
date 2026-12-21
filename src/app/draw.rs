@@ -1862,14 +1862,19 @@ impl App {
                         Span::styled(line.said.text.clone(), tone_style(line.said.tone)),
                     ]));
                 }
-                if !morning.is_empty() {
-                    lines.push(Line::default());
+                // The groups say what needs a decision; with none, that.
+                if self.views().attention().summary().is_none() {
+                    if !morning.is_empty() {
+                        lines.push(Line::default());
+                    }
+                    lines.push(Line::from(Span::styled(
+                        "Nothing needs a decision.",
+                        theme::NOTICE,
+                    )));
                 }
-                let line = match self.views().attention().summary() {
-                    Some(summary) => Span::styled(summary, theme::VALUE),
-                    None => Span::styled("Nothing needs a decision.", theme::NOTICE),
-                };
-                lines.push(Line::from(line));
+                if lines.is_empty() {
+                    return lines;
+                }
             }
             // Today is about today: how it's going (what needs a decision
             // elsewhere is the Overview's, its count red in the sidebar).

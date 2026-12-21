@@ -506,10 +506,18 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [~] someday",
         ]
     );
+    // The groups say it; no count line repeating them over them.
     let screen = t.screen_at(120, 20);
+    assert!(!screen.contains("1 overdue ·"), "{screen}");
+    // With nothing to decide, that's said.
+    let mut fresh = TestApp::on_today();
+    fresh.keys("1");
     assert!(
-        screen.contains("1 overdue · 1 in progress · 1 in the Inbox"),
-        "{screen}"
+        fresh
+            .screen_at(120, 20)
+            .contains("Nothing needs a decision."),
+        "{}",
+        fresh.screen_at(120, 20)
     );
 }
 

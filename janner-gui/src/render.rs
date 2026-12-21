@@ -485,10 +485,11 @@ impl Janner {
             _ => Vec::new(),
         };
         let lines: Vec<(String, Hsla)> = match self.cursor.view {
-            View::Overview => vec![match views.attention().summary() {
-                Some(summary) => (summary, theme.foreground),
-                None => ("Nothing needs a decision.".to_string(), theme.primary),
-            }],
+            // The groups say what needs a decision; with none, that.
+            View::Overview => match views.attention().summary() {
+                Some(_) => Vec::new(),
+                None => vec![("Nothing needs a decision.".to_string(), theme.primary)],
+            },
             // Today is about today: how it's going (what needs a decision
             // elsewhere is the Overview's, its count red in the sidebar).
             View::Today => vec![(

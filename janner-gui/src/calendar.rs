@@ -686,10 +686,12 @@ impl Janner {
                 .map(|b| b.minutes)
                 .sum();
             let selected = self.cursor.week_day == index && self.cursor.selected == 0;
+            // The date, and under it the day's booked total (a line kept
+            // even with none, so every column's tasks start level, at any
+            // width).
             let head = div()
                 .id(ElementId::named_usize("week-day", index))
-                .h_flex()
-                .justify_between()
+                .v_flex()
                 .px_1()
                 .rounded_sm()
                 .text_sm()
@@ -699,16 +701,22 @@ impl Janner {
                 })
                 .when(selected, |head| head.bg(theme.list_active))
                 .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(index), 0, cx)))
-                .child(date.format("%a %-d").to_string())
-                .when(booked > 0, |head| {
-                    head.child(
-                        div()
-                            .text_xs()
-                            .font_normal()
-                            .text_color(theme.muted_foreground)
-                            .child(quick_add::format_estimate(booked)),
-                    )
-                });
+                .child(
+                    div()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(date.format("%a %-d").to_string()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_normal()
+                        .text_color(theme.muted_foreground)
+                        .child(match booked {
+                            0 => "\u{a0}".to_string(),
+                            n => quick_add::format_estimate(n),
+                        }),
+                );
             let tasks = column
                 .iter()
                 .enumerate()
@@ -862,11 +870,22 @@ impl Janner {
                         )
                         .children(meeting_rows)
                         .children(tasks)
+                        // The day's box takes the click: it picks the day,
+                        // whose details list every task.
                         .when(hidden > 0, |cell| {
                             cell.child(
                                 div()
+                                    .id(ElementId::named_usize("month-more", index))
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
+                                    .cursor_pointer()
+                                    .hover(|more| more.underline())
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "All of them in the details",
+                                        )
+                                        .build(window, cx)
+                                    })
                                     .child(format!("+{hidden} more")),
                             )
                         }),
