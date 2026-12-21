@@ -377,14 +377,28 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
             vec![Effect::Act(result)]
         }
         C::Delete => delete(planner, cursor, pane),
-        C::Undo => match planner.undo() {
-            Ok(true) => {
-                cursor.rebuild(planner, true);
-                vec![Effect::Undone, Effect::Notice("Undone.".to_string())]
+        C::Undo => {
+            // What it takes back, as that change said it ("Finished x.").
+            let said = planner
+                .undo_said()
+                .map(|s| s.trim_end_matches('.').to_string());
+            match planner.undo() {
+                Ok(true) => {
+                    cursor.rebuild(planner, true);
+                    let more = match planner.undo_depth() {
+                        0 => String::new(),
+                        n => format!(" u again for the one before ({n} left)."),
+                    };
+                    let text = match said {
+                        Some(said) => format!("Undid: {said}.{more}"),
+                        None => format!("Undone.{more}"),
+                    };
+                    vec![Effect::Undone, Effect::Notice(text)]
+                }
+                Ok(false) => notice("Nothing to undo."),
+                Err(e) => error(e.to_string()),
             }
-            Ok(false) => notice("Nothing to undo."),
-            Err(e) => error(e.to_string()),
-        },
+        }
         C::Board => {
             if !cursor.toggle_board(planner) {
                 return error("A board is a project's: pick one in the sidebar.");

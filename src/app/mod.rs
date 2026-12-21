@@ -794,7 +794,7 @@ impl App {
             return;
         }
         let was = self.planner.running().cloned();
-        if let Err(e) = self.planner.record(change) {
+        if let Err(e) = self.planner.record_as(change, &notice) {
             return self.error(e.to_string());
         }
         self.rebuild(true);

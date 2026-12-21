@@ -382,7 +382,7 @@ impl Janner {
         }
         let was = self.planner.running().cloned();
         let (task, note, summary) = (done.task, done.note, done.summary);
-        if let Err(e) = self.planner.record(done.change) {
+        if let Err(e) = self.planner.record_as(done.change, &summary) {
             return self.error(e.to_string(), window, cx);
         }
         self.cursor.rebuild(&self.planner, true);

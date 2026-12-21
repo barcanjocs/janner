@@ -32,6 +32,9 @@ impl Clock {
     }
 }
 
+/// How many changes undo keeps: past them, the oldest go.
+pub const UNDO_DEPTH: usize = 100;
+
 pub struct Planner {
     /// Where changes are made; `record` each one after.
     pub db: Db,
@@ -58,8 +61,9 @@ pub struct Planner {
     /// `Db::data_version` as of the last reload, to see writes from
     /// outside.
     db_version: i64,
-    /// The last change, for `undo`.
-    undo: Option<Change>,
+    /// The changes made here, newest last, each with what it said: `undo`
+    /// takes them back one by one, newest first (`UNDO_DEPTH` at most).
+    undo: Vec<(Change, String)>,
 }
 
 impl Planner {
@@ -80,7 +84,7 @@ impl Planner {
             events: Vec::new(),
             today: Clock::System.now().with_timezone(&Local).date_naive(),
             db_version: 0,
-            undo: None,
+            undo: Vec::new(),
         };
         planner.reload()?;
         Ok(planner)
@@ -163,7 +167,7 @@ impl Planner {
             return Ok(false);
         }
         if written {
-            self.undo = None;
+            self.undo.clear();
         }
         self.reload()?;
         Ok(true)
@@ -172,10 +176,19 @@ impl Planner {
     /// After a change through `db`: kept for undo, and reloaded. False
     /// when nothing changed (nothing to undo then, nor to reload).
     pub fn record(&mut self, change: Change) -> Result<bool, DbError> {
+        self.record_as(change, "")
+    }
+
+    /// `record`, keeping what the change said (`Finished x.`), so undoing
+    /// it can say what it took back.
+    pub fn record_as(&mut self, change: Change, said: &str) -> Result<bool, DbError> {
         if change.is_empty() {
             return Ok(false);
         }
-        self.undo = Some(change);
+        self.undo.push((change, said.to_string()));
+        if self.undo.len() > UNDO_DEPTH {
+            self.undo.remove(0);
+        }
         self.reload()?;
         Ok(true)
     }
@@ -183,25 +196,38 @@ impl Planner {
     /// As `record`, but undone together with the last change (a focus
     /// rating with the stop that asked for it).
     pub fn record_with_last(&mut self, change: Change) -> Result<(), DbError> {
-        match &mut self.undo {
-            Some(undo) => undo.absorb(change),
-            None => self.undo = Some(change),
+        match self.undo.last_mut() {
+            Some((undo, _)) => undo.absorb(change),
+            None => self.undo.push((change, String::new())),
         }
         self.reload()
     }
 
     pub fn can_undo(&self) -> bool {
-        self.undo.is_some()
+        !self.undo.is_empty()
     }
 
-    /// Undoes the last change; false when there's none. On an error it's
-    /// kept, to try again.
+    /// What the change `undo` takes back next said, if it said anything.
+    pub fn undo_said(&self) -> Option<&str> {
+        self.undo
+            .last()
+            .map(|(_, said)| said.as_str())
+            .filter(|said| !said.is_empty())
+    }
+
+    /// How many changes `undo` can still take back.
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Undoes the newest change kept; false when there's none. On an
+    /// error it's kept, to try again.
     pub fn undo(&mut self) -> Result<bool, DbError> {
-        let Some(change) = self.undo.take() else {
+        let Some((change, said)) = self.undo.pop() else {
             return Ok(false);
         };
         if let Err(e) = self.db.undo(&change) {
-            self.undo = Some(change);
+            self.undo.push((change, said));
             return Err(e);
         }
         self.reload()?;
@@ -602,6 +628,38 @@ mod tests {
         assert!(!tmp.planner.undo().unwrap());
         // An empty change isn't kept.
         assert!(!tmp.planner.record(Change::default()).unwrap());
+    }
+
+    #[test]
+    fn undo_takes_back_one_change_at_a_time_newest_first() {
+        let mut tmp = Tmp::new();
+        let id = tmp.add("call the bank");
+        let done = tmp
+            .planner
+            .toggle_status(id, crate::task::Status::Done)
+            .unwrap();
+        tmp.planner.record_as(done.change, &done.summary).unwrap();
+        let done = tmp.planner.note(id, "rate's 4.1%").unwrap();
+        tmp.planner.record_as(done.change, &done.summary).unwrap();
+        assert_eq!(tmp.planner.undo_depth(), 3);
+        // The note first, then the finishing, then the adding.
+        assert_eq!(tmp.planner.undo_said(), Some("Noted on call the bank."));
+        assert!(tmp.planner.undo().unwrap());
+        assert_eq!(tmp.planner.task_notes(id).count(), 0);
+        assert_eq!(tmp.planner.undo_said(), Some("Finished call the bank."));
+        assert!(tmp.planner.undo().unwrap());
+        assert_eq!(
+            tmp.planner.task(id).unwrap().status,
+            crate::task::Status::Todo
+        );
+        assert!(tmp.planner.undo().unwrap());
+        assert!(tmp.planner.task(id).is_none());
+        assert!(!tmp.planner.undo().unwrap());
+        // Only so many are kept.
+        for i in 0..UNDO_DEPTH + 5 {
+            tmp.add(&format!("task {i}"));
+        }
+        assert_eq!(tmp.planner.undo_depth(), UNDO_DEPTH);
     }
 
     #[test]

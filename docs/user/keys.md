@@ -40,7 +40,7 @@ See [Tracking time](time.md).
 | `F` | Focus the Overview and the days on an area (the next; after the last, none) |
 | `H` / `L` | On a board: move the card a column left / right (its status follows) |
 | `Enter` | On a section's heading: fold / unfold it (`e` renames, `d` deletes, `J` `K` move it) |
-| `u` | Undo the last change |
+| `u` | Undo the last change; again, the one before (the last 100) |
 
 See [Tasks and projects](tasks.md).
 

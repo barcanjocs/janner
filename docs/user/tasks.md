@@ -308,4 +308,9 @@ red once it's past.
 
 `u` undoes the last change: an add, an edit, a status change (with the
 next repeat it made), a delete (with its subtasks), a project change, or
-starting and stopping work. Only the last one.
+starting and stopping work. Again, it undoes the one before, and so on
+back through the last 100 changes, newest first; it says what it took
+back (`Undid: Finished call the bank.`) and how many are left.
+
+A change made from outside the open Janner (`janner add` in a terminal,
+say) clears what there is to undo: undoing past it could undo it too.

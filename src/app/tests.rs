@@ -281,8 +281,20 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
     t.keys(".");
     assert_eq!(t.rows(), ["  [ ] b", "  [x] a"]);
     t.keys(".u");
-    assert_eq!(t.status(), "Undone.");
+    assert_eq!(
+        t.status(),
+        "Undid: Finished a. u again for the one before (2 left)."
+    );
     assert_eq!(t.rows().len(), 2);
+    // And on back, one change at a time, to before there was any.
+    t.keys("u");
+    assert_eq!(
+        t.status(),
+        "Undid: Added b. u again for the one before (1 left)."
+    );
+    t.keys("u");
+    assert_eq!(t.status(), "Undid: Added a.");
+    assert!(t.rows().is_empty());
     t.keys("u");
     assert_eq!(t.status(), "Nothing to undo.");
 }
