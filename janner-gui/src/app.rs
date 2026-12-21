@@ -1886,6 +1886,11 @@ impl Janner {
 
     /// The meeting `event` in the details.
     pub fn show_meeting(&mut self, event: janner_core::calendar::Event, cx: &mut Context<Self>) {
+        // From the list's timeline, so the list is focused, as a click on
+        // a task there makes it (the sidebar's summary would show instead).
+        if self.pane == Pane::Sidebar {
+            self.pane = Pane::List;
+        }
         self.meeting = Some((event, self.spot()));
         cx.notify();
     }
