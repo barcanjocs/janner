@@ -98,8 +98,8 @@ needs one; then the groups that have something:
   not booked again (`t` books today, `z` lets it go).
 - **Needs booking**: tasks with a due date and less booked than they
   still need (`2h to book`; `o` books a slot).
-- **In progress**: tasks you've worked on (`w`) and not finished, with
-  no day ahead.
+- **In progress**: every task you've worked on (`w`) and not finished,
+  whatever day it's on (one overdue is under Overdue instead).
 - **Inbox**: all of it, what isn't filed yet.
 - **On a day, no project**: tasks with a day or a due date but no project.
 

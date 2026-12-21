@@ -783,6 +783,33 @@ mod tests {
     }
 
     #[test]
+    fn a_task_in_progress_is_in_progress_whatever_its_day() {
+        let mut tmp = Tmp::new();
+        let done = tmp
+            .planner
+            .capture("check the bank accounts on:today")
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let id = tmp.planner.tasks()[0].id;
+        let done = tmp.planner.work_on(id).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let done = tmp.planner.stop().unwrap();
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(
+            tmp.planner.task(id).unwrap().status,
+            crate::task::Status::Doing
+        );
+        let views = crate::views::Views::new(&tmp.planner, false);
+        let doing = views
+            .attention()
+            .doing
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
+        assert_eq!(doing, [id]);
+    }
+
+    #[test]
     fn catch_up_takes_in_other_writes_and_forgets_undo() {
         let mut tmp = Tmp::new();
         let id = tmp.add("call the bank");

@@ -481,7 +481,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
     );
     let screen = t.screen_at(120, 20);
     assert!(
-        screen.contains("1 overdue · 1 in progress, no day · 1 in the Inbox"),
+        screen.contains("1 overdue · 1 in progress · 1 in the Inbox"),
         "{screen}"
     );
 }

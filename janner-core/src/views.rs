@@ -130,7 +130,7 @@ impl Attention<'_> {
             "overdue",
             "missed",
             "to book",
-            "in progress, no day",
+            "in progress",
             "in the Inbox",
         ];
         let parts = [
@@ -505,7 +505,6 @@ impl<'a> Views<'a> {
             .filter(|t| !t.status.is_closed())
             .collect::<Vec<_>>();
         let now = self.local_now().naive_local();
-        let today = self.planner.today();
         let mut overdue_tasks = top
             .iter()
             .copied()
@@ -528,9 +527,10 @@ impl<'a> Views<'a> {
             doing: top
                 .iter()
                 .copied()
-                .filter(|t| {
-                    t.status == Status::Doing && self.planner.soonest(t).is_none_or(|d| d < today)
-                })
+                // Every task in progress, whatever day it's on (asked for
+                // 2026-12-21: one booked today went missing from here);
+                // overdue ones are flagged already.
+                .filter(|t| t.status == Status::Doing)
                 .filter(|t| !overdue(t, now))
                 .collect(),
             // The Inbox whatever area's in focus: its tasks are in none.
