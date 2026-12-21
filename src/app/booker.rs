@@ -71,7 +71,7 @@ impl App {
         }));
     }
 
-    /// `/book-next`: books the selected task at the soonest free time on
+    /// `:book-next`: books the selected task at the soonest free time on
     /// the day the view plans (today, or tomorrow in Tomorrow), as long as
     /// the picker would start it.
     pub(super) fn book_next_free(&mut self) {

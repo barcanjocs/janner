@@ -54,8 +54,23 @@ pub(super) fn modal_layout(content: Rect, width: u16, height: u16) -> (Rect, Rec
 /// keeps its room. Shared by the renderer and `cursor_position` so the
 /// two can never disagree.
 pub(super) fn palette_layout(content: Rect, input_rows: u16) -> (Rect, Rect, Rect, Rect) {
-    let height = PALETTE_HEIGHT + input_rows.saturating_sub(1);
-    let (modal, inner) = modal_layout(content, MODAL_WIDTH, height);
+    picker_layout(content, MODAL_WIDTH, PALETTE_HEIGHT, input_rows)
+}
+
+/// Search's box: wider and taller than the palette's, for titles and
+/// notes' snippets.
+pub(super) const SEARCH_WIDTH: u16 = 76;
+pub(super) const SEARCH_HEIGHT: u16 = 22;
+
+/// `palette_layout` for a box `width` by `height` (plus extra input rows).
+pub(super) fn picker_layout(
+    content: Rect,
+    width: u16,
+    height: u16,
+    input_rows: u16,
+) -> (Rect, Rect, Rect, Rect) {
+    let height = height + input_rows.saturating_sub(1);
+    let (modal, inner) = modal_layout(content, width, height);
     let [count_area, input_area, list_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(input_rows),
@@ -68,7 +83,12 @@ pub(super) fn palette_layout(content: Rect, input_rows: u16) -> (Rect, Rect, Rec
 /// Text width inside a modal on `content` (border plus padding on each
 /// side), accounting for `centered_rect` shrinking narrow terminals.
 pub(super) fn modal_inner_width(content: Rect) -> u16 {
-    MODAL_WIDTH.min(content.width).saturating_sub(4)
+    modal_inner_width_at(content, MODAL_WIDTH)
+}
+
+/// `modal_inner_width` for a box `width` wide.
+pub(super) fn modal_inner_width_at(content: Rect, width: u16) -> u16 {
+    width.min(content.width).saturating_sub(4)
 }
 
 /// What starts an input's first row.

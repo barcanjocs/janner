@@ -126,6 +126,8 @@ pub enum Command {
     ProjectColor,
     /// The calendars' links, to set.
     Calendars,
+    /// The search box (`/`).
+    Search,
     /// The Dailies' list: the selected daily rated 0–5 on the day shown.
     RateDaily(u8),
     DailyDay(i64),
@@ -173,7 +175,8 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::CtrlD => C::ScrollDetails(1),
         K::CtrlU => C::ScrollDetails(-1),
         K::Char('?') => C::Help,
-        K::Char('/') => C::Palette,
+        K::Char('/') => C::Search,
+        K::Char(':') => C::Palette,
         K::Char(c @ '1'..='8') => C::ShowView(View::FIXED[c as usize - '1' as usize]),
         K::Tab => C::NextPane,
         K::BackTab => C::PreviousPane,

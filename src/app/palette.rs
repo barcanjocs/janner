@@ -1,4 +1,4 @@
-//! The command palette (`/`): the commands it offers, its fuzzy matching,
+//! The command palette (`:`): the commands it offers, its fuzzy matching,
 //! its keys and its modal. Jiary's, with Janner's commands.
 
 use crossterm::event::KeyCode;
@@ -16,7 +16,7 @@ use super::modal::{WrappedInput, palette_layout, picker_list};
 use super::text::plural;
 use super::{App, Overlay};
 
-/// The palette's state: what was typed (always starting with the `/` that
+/// The palette's state: what was typed (always starting with the `:` that
 /// opened it) and the highlighted match.
 pub(super) struct PaletteForm {
     pub(super) input: String,
@@ -52,7 +52,7 @@ pub(super) fn draw_palette(
     frame.render_widget(input.paragraph(), input_area);
 
     // Indented two columns so names line up under the typed name (after
-    // "› /"), with the highlight symbol under the "/".
+    // "› :"), with the highlight symbol under the ":".
     let list_area = Rect {
         x: list_area.x + 2,
         width: list_area.width.saturating_sub(2),
@@ -85,13 +85,13 @@ pub(super) fn draw_palette(
 impl App {
     pub(super) fn open_palette(&mut self) {
         self.overlay = Some(Overlay::Palette(PaletteForm {
-            input: "/".to_string(),
+            input: ":".to_string(),
             selection: 0,
         }));
     }
 
     /// Keys in the palette: typing filters, ↑↓ pick, Tab completes the
-    /// pick's name, Enter runs it, Esc (or Backspace on the bare `/`)
+    /// pick's name, Enter runs it, Esc (or Backspace on the bare `:`)
     /// closes. Returns true if the command quits the app.
     pub(super) fn palette_key(&mut self, key: KeyCode) -> bool {
         let Some(Overlay::Palette(form)) = &mut self.overlay else {
@@ -100,7 +100,7 @@ impl App {
         let matches = palette_matches(&form.input[1..]);
         match key {
             KeyCode::Esc => self.overlay = None,
-            KeyCode::Backspace if form.input == "/" => self.overlay = None,
+            KeyCode::Backspace if form.input == ":" => self.overlay = None,
             KeyCode::Backspace => {
                 form.input.pop();
                 form.selection = 0;
@@ -115,7 +115,7 @@ impl App {
             }
             KeyCode::Tab => {
                 if let Some(command) = matches.get(form.selection) {
-                    form.input = format!("/{}", command.name);
+                    form.input = format!(":{}", command.name);
                     form.selection = 0;
                 }
             }

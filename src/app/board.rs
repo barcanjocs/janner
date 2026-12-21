@@ -43,9 +43,9 @@ impl App {
         }
         match self.cursor.is_board() {
             true => {
-                self.notice("A board: H L move a card along, J K up and down. /board for the list.")
+                self.notice("A board: H L move a card along, J K up and down. :board for the list.")
             }
-            false => self.notice("The list. /board for the board."),
+            false => self.notice("The list. :board for the board."),
         }
     }
 

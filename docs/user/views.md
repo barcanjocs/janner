@@ -41,7 +41,7 @@ sit on the right, so titles line up on the left and details on the
 right. Only tasks are picked: `j` `k` step over the headings. Projects
 are renamed, archived and deleted from their entries in the sidebar.
 
-`/hints` turns the explanations off (what headings mean, the key hints on
+`:hints` turns the explanations off (what headings mean, the key hints on
 the status line, the hints in boxes) and on again; Janner remembers.
 With them off, `?` still shows every key.
 
@@ -144,12 +144,12 @@ For planning the next day the evening before:
 - **Tomorrow**: what's booked or due then, those with a time first, with
   tomorrow's timeline under them, as Today's.
 - **Left from today**: tasks booked today that are still open and not
-  booked tomorrow, to carry over (`t` books today, `/schedule-tomorrow` tomorrow
+  booked tomorrow, to carry over (`t` books today, `:schedule-tomorrow` tomorrow
   as anywhere; `o` here opens on tomorrow).
 - **Needs booking**: as in Today.
 
 Here `a` adds a task for tomorrow, `o` opens the booking picker on
-tomorrow, and `/book-next` books tomorrow's first free time.
+tomorrow, and `:book-next` books tomorrow's first free time.
 
 ## Week
 
@@ -217,7 +217,7 @@ Going through it is a key or two a task:
 - `p` moves the selected task to a project: type part of its name (`hm`
   finds *home*), `↑` `↓` to pick, `Enter`. A name no project has makes a
   new one; *Inbox* puts it back. A subtask moves with its task.
-- `t` books it for today and `/schedule-tomorrow` for tomorrow; again takes
+- `t` books it for today and `:schedule-tomorrow` for tomorrow; again takes
   that day's booking off.
 
 Once it's filed, it leaves the Inbox, and the next task is selected.
@@ -236,11 +236,11 @@ project.
 
 ## Boards
 
-`/board` shows a project's list (or the Inbox's) as a board: three columns,
+`:board` shows a project's list (or the Inbox's) as a board: three columns,
 **To do**, **Doing** and **Done**, its cards the project's tasks. Its
 sections run across as bands, each with its heading, so a column shows
 where every part of the project stands. Janner remembers which projects
-are boards; `/board` again goes back to the list. In the desktop app, the
+are boards; `:board` again goes back to the list. In the desktop app, the
 **Board** button in the list's header does the same.
 
 - `h` `l` (or `←` `→`) go to the column before or after, in the same band;
@@ -342,10 +342,24 @@ under their sections' headings. In the other views, within a group:
 tasks being done, then to do, then closed; the soonest first. Done and dropped tasks, and archived projects, are shown; `.`
 hides them in every view, and shows them again.
 
+## Search
+
+`/` searches every task, closed ones too: its title, its project's name
+and its notes. Each word typed must be in one of them, in any order and
+case (`release notes`, `bank mortgage`). The results update as you type:
+open tasks first, then closed ones, those matched by title or project
+before those found in a note, which shows the part of the note that
+matched.
+
+`↑` `↓` pick, `Enter` goes to the task, selected in its project (or in
+the view that shows it), and `Esc` closes. In the desktop app a click on
+a result goes there too.
+
 ## The palette and help
 
-`/` opens the command palette: type part of a command's name (`/proj`,
-`/done`), pick with `↑` `↓`, and `Enter` runs it. `Tab` completes the
-name; `Esc` closes. Every command also has a key, shown beside it.
+`:` opens the command palette, as in Vim (in the desktop app, `⌘K`
+too): type part of a command's name (`:proj`, `:done`), pick with `↑`
+`↓`, and `Enter` runs it. `Tab` completes the name; `Esc` closes. Every
+command also has a key, shown beside it.
 
 `?` shows every key. Any key closes it.

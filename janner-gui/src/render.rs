@@ -1084,6 +1084,9 @@ impl Janner {
             (None, Some(Overlay::Palette { .. })) => {
                 "↑↓ pick · Tab completes · Enter runs · Esc closes"
             }
+            (None, Some(Overlay::Search { .. })) => {
+                "type words to find · ↑↓ pick · Enter goes to it · Esc closes"
+            }
             (None, None) if self.focus_shown() => {
                 "n note · i b m step away · r back · s stop · x done · { } start · Esc leave"
             }
@@ -1184,6 +1187,13 @@ impl Render for Janner {
             .id("janner")
             .key_context(crate::app::CONTEXT)
             .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|this, _: &crate::app::OpenPalette, window, cx| {
+                    if this.overlay.is_none() && this.line.is_none() {
+                        this.open_palette(window, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &crate::app::NextPane, window, cx| {
                 this.key_down(&Keystroke::parse("tab").unwrap_or_default(), window, cx);
             }))

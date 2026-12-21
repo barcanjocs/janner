@@ -110,6 +110,7 @@ impl Janner {
                 self.picker("Theme", input, *selection, names, cx)
             }
             Overlay::Palette { input, selection } => self.render_palette(input, *selection, cx),
+            Overlay::Search { input, selection } => self.render_search(input, *selection, cx),
             Overlay::Projects {
                 input, selection, ..
             } => {
@@ -303,6 +304,116 @@ impl Janner {
             )
             .child(div().v_flex().children(rows));
         self.panel(560., content, cx)
+    }
+
+    /// Search: what's typed, how many found, then each task: its mark,
+    /// title and project (with its dot), and under a note's find, the
+    /// part that matched. A click goes to it.
+    fn render_search(
+        &self,
+        input: &Entity<InputState>,
+        selection: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let query = input.read(cx).value().to_string();
+        let hits = self.planner.search(&query);
+        let count = match (query.trim().is_empty(), hits.len()) {
+            (true, _) => "Each word must be in its title, its project or a note.".to_string(),
+            (false, 0) => "Nothing found.".to_string(),
+            (false, 1) => "1 task".to_string(),
+            (false, n) if n == janner_core::search::MAX_HITS => format!("The first {n} tasks"),
+            (false, n) => format!("{n} tasks"),
+        };
+        let rows = hits.iter().enumerate().map(|(i, hit)| {
+            let id = hit.task.id;
+            let closed = hit.task.status.is_closed();
+            let mark = match hit.task.status {
+                janner_core::task::Status::Todo => "○",
+                janner_core::task::Status::Doing => "◐",
+                janner_core::task::Status::Done => "✓",
+                janner_core::task::Status::Dropped => "–",
+            };
+            let project = hit.project.map(|p| (p.name.clone(), p.color));
+            div()
+                .id(ElementId::named_usize("found", i))
+                .v_flex()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .when(i == selection, |row| row.bg(theme.list_active))
+                .hover(|row| row.bg(theme.list_hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.close_overlay(window, cx);
+                    this.go_to_found(id, window, cx);
+                }))
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.muted_foreground)
+                                .child(mark),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .when(closed, |t| {
+                                    t.text_color(theme.muted_foreground).line_through()
+                                })
+                                .child(hit.task.title.clone()),
+                        )
+                        .child(match project {
+                            Some((name, color)) => div()
+                                .flex_none()
+                                .h_flex()
+                                .gap_1()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(crate::style::project_dot(color, cx))
+                                .child(name),
+                            None => div()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Inbox"),
+                        }),
+                )
+                .when_some(hit.note.clone(), |row, note| {
+                    row.child(
+                        div()
+                            .pl_5()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(note),
+                    )
+                })
+        });
+        let content = div()
+            .v_flex()
+            .gap_2()
+            .child(Input::new(input))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(count),
+            )
+            .child(
+                div()
+                    .id("found-list")
+                    .v_flex()
+                    .max_h(px(420.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            );
+        self.panel(620., content, cx)
     }
 
     /// The booking picker: the task, the slot (the day a click either

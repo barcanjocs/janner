@@ -31,7 +31,7 @@ use crate::themes::Family;
 use janner_core::task::{BOOKING_STEP, Status, Task};
 use janner_core::views::{Heading, Row, View, Views};
 
-actions!(janner, [NextPane, PreviousPane, Quit]);
+actions!(janner, [NextPane, PreviousPane, Quit, OpenPalette]);
 
 /// The key context the window's keys work in: Tab and Shift+Tab are
 /// bound in it, over GPUI Kit's moving focus, so they go round the panes
@@ -43,6 +43,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("tab", NextPane, Some(CONTEXT)),
         KeyBinding::new("shift-tab", PreviousPane, Some(CONTEXT)),
         KeyBinding::new("cmd-q", Quit, None),
+        // The palette, as Mac apps have it (`:` too).
+        KeyBinding::new("cmd-k", OpenPalette, Some(CONTEXT)),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
 }
@@ -177,6 +179,11 @@ pub use janner_core::booker::{Booker, Step};
 pub enum Overlay {
     Help,
     Palette {
+        input: Entity<InputState>,
+        selection: usize,
+    },
+    /// Search (`/`): tasks by title, project or note.
+    Search {
         input: Entity<InputState>,
         selection: usize,
     },
@@ -802,7 +809,7 @@ impl Janner {
         }
     }
 
-    /// `/pomodoro`'s line saved: the settings as it says, or the box
+    /// `:pomodoro`'s line saved: the settings as it says, or the box
     /// kept open saying what's wrong.
     fn set_pomodoro(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.settings.pomodoro.parse(text, self.planner.now()) {
@@ -848,7 +855,7 @@ impl Janner {
         }
     }
 
-    /// `/calendars`' line saved: the links kept, and read at once.
+    /// `:calendars`' line saved: the links kept, and read at once.
     fn set_calendars(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_line(window, cx);
         let links = janner_core::calendar::links(text);
@@ -873,9 +880,9 @@ impl Janner {
         self.settings.hints = !self.settings.hints;
         self.save_settings(window, cx);
         match self.settings.hints {
-            true => self.notice("Hints on. /hints hides them.", window, cx),
+            true => self.notice("Hints on. :hints hides them.", window, cx),
             false => self.notice(
-                "Hints off. /hints shows them; ? shows every key.",
+                "Hints off. :hints shows them; ? shows every key.",
                 window,
                 cx,
             ),
@@ -1143,6 +1150,7 @@ impl Janner {
                 self.overlay = Some(Overlay::Help);
             }
             C::Palette => self.open_palette(window, cx),
+            C::Search => self.open_search(window, cx),
             C::ShowView(view) => self.show_view(view, cx),
             C::NextPane => {
                 self.pane = match self.pane {
@@ -1483,11 +1491,38 @@ impl Janner {
     fn reset_selection(&mut self) {
         match &mut self.overlay {
             Some(Overlay::Palette { selection, .. })
+            | Some(Overlay::Search { selection, .. })
             | Some(Overlay::Projects { selection, .. })
             | Some(Overlay::Slot { selection, .. })
             | Some(Overlay::Themes { selection, .. }) => *selection = 0,
             _ => {}
         }
+    }
+
+    pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.picker_input("words in a task's title, project or notes", window, cx);
+        self.overlay = Some(Overlay::Search {
+            input,
+            selection: 0,
+        });
+        cx.notify();
+    }
+
+    /// Task `id`, found: selected where it shows (closed tasks shown, if
+    /// they were hidden and it's one).
+    pub fn go_to_found(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.cursor.go_to(&self.planner, id) {
+            self.cursor.show_closed = true;
+            self.cursor.rebuild(&self.planner, true);
+            if !self.cursor.go_to(&self.planner, id) {
+                return self.error("It's in no view shown.", window, cx);
+            }
+            self.notice("Closed tasks are shown now; . hides them.", window, cx);
+        }
+        self.pane = Pane::List;
+        self.detail_item = 0;
+        self.scroll_to_selection();
+        cx.notify();
     }
 
     pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1550,6 +1585,9 @@ impl Janner {
     pub fn choice_count(&self, cx: &App) -> usize {
         match &self.overlay {
             Some(Overlay::Palette { input, .. }) => palette_entries(&input.read(cx).value()).len(),
+            Some(Overlay::Search { input, .. }) => {
+                self.planner.search(&input.read(cx).value()).len()
+            }
             Some(Overlay::Themes { input, .. }) => {
                 self.theme_choices(&input.read(cx).value()).len()
             }
@@ -1570,6 +1608,7 @@ impl Janner {
         let last = self.choice_count(cx).saturating_sub(1);
         match &mut self.overlay {
             Some(Overlay::Palette { selection, .. })
+            | Some(Overlay::Search { selection, .. })
             | Some(Overlay::Projects { selection, .. })
             | Some(Overlay::Slot { selection, .. })
             | Some(Overlay::Themes { selection, .. }) => {
@@ -1592,6 +1631,19 @@ impl Janner {
                 };
                 self.close_overlay(window, cx);
                 self.run(run, window, cx);
+            }
+            Overlay::Search { input, selection } => {
+                let query = input.read(cx).value().to_string();
+                let Some(id) = self
+                    .planner
+                    .search(&query)
+                    .get(*selection)
+                    .map(|h| h.task.id)
+                else {
+                    return;
+                };
+                self.close_overlay(window, cx);
+                self.go_to_found(id, window, cx);
             }
             Overlay::Projects {
                 task,
@@ -1729,7 +1781,7 @@ impl Janner {
         cx.notify();
     }
 
-    /// `/book-next`: books the selected task at the soonest free time on
+    /// `:book-next`: books the selected task at the soonest free time on
     /// the day the view plans.
     fn book_next_free(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.selected_task() else {
@@ -1986,6 +2038,7 @@ impl Janner {
             }
             Some(
                 Overlay::Palette { .. }
+                | Overlay::Search { .. }
                 | Overlay::Projects { .. }
                 | Overlay::Slot { .. }
                 | Overlay::Themes { .. },

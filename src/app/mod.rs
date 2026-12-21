@@ -40,6 +40,7 @@ mod modal;
 mod mouse;
 mod palette;
 mod picker;
+mod search;
 mod slotpick;
 #[cfg(test)]
 mod tests;
@@ -150,6 +151,7 @@ pub use janner_core::input::{After, Purpose};
 enum Overlay {
     Help,
     Palette(PaletteForm),
+    Search(search::SearchForm),
     Projects(picker::ProjectPicker),
     /// The booking picker (`o`).
     Book(booker::Booker),
@@ -226,7 +228,7 @@ impl App {
         }
     }
 
-    /// `/calendars`' line saved: the links kept, and read at once.
+    /// `:calendars`' line saved: the links kept, and read at once.
     fn set_calendars(&mut self, text: &str) {
         self.input = None;
         self.settings.calendars = janner_core::calendar::links(text).join(" ");
@@ -261,7 +263,7 @@ impl App {
     }
 
     /// `H`: the explanations on or off, remembered.
-    /// `/pomodoro`'s line saved: the settings as it says, or the line
+    /// `:pomodoro`'s line saved: the settings as it says, or the line
     /// kept open with what's wrong.
     fn set_pomodoro(&mut self, text: &str) {
         let pomodoro = match self.settings.pomodoro.parse(text, self.planner.now()) {
@@ -286,8 +288,8 @@ impl App {
             return self.error(format!("Couldn't save the settings: {e}"));
         }
         match self.settings.hints {
-            true => self.notice("Hints on. /hints hides them."),
-            false => self.notice("Hints off. /hints shows them; ? shows every key."),
+            true => self.notice("Hints on. :hints hides them."),
+            false => self.notice("Hints off. :hints shows them; ? shows every key."),
         }
     }
 
@@ -328,7 +330,9 @@ impl App {
         // The pickers' search lines take it as typed.
         if matches!(
             self.overlay,
-            Some(Overlay::Palette(_) | Overlay::Projects(_) | Overlay::Slot(_))
+            Some(
+                Overlay::Palette(_) | Overlay::Search(_) | Overlay::Projects(_) | Overlay::Slot(_)
+            )
         ) {
             for c in text.chars() {
                 self.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
@@ -407,6 +411,10 @@ impl App {
                 false
             }
             Some(Overlay::Palette(_)) => self.palette_key(key.code),
+            Some(Overlay::Search(_)) => {
+                self.search_key(key.code);
+                false
+            }
             Some(Overlay::Projects(_)) => {
                 self.project_picker_key(key.code);
                 false
@@ -435,6 +443,7 @@ impl App {
             C::Quit => return true,
             C::Help => self.overlay = Some(Overlay::Help),
             C::Palette => self.open_palette(),
+            C::Search => self.open_search(),
             C::ShowView(view) => self.show_view(view),
             // Sidebar → list → details (when shown), and round.
             C::NextPane => match self.focus {

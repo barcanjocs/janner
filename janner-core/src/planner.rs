@@ -935,6 +935,56 @@ mod tests {
     }
 
     #[test]
+    fn search_finds_by_title_project_and_notes() {
+        let mut tmp = Tmp::new();
+        for line in [
+            "write the release notes p:janner",
+            "buy milk",
+            "call the bank",
+        ] {
+            let done = tmp.planner.capture(line).unwrap();
+            tmp.planner.record(done.change).unwrap();
+        }
+        let id = |p: &Planner, t: &str| p.tasks().iter().find(|x| x.title == t).unwrap().id;
+        let bank = id(&tmp.planner, "call the bank");
+        let done = tmp
+            .planner
+            .note(bank, "ask about the mortgage rate")
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let titles = |p: &Planner, q: &str| {
+            p.search(q)
+                .iter()
+                .map(|h| h.task.title.clone())
+                .collect::<Vec<_>>()
+        };
+        // Title words in any order and case; a project's name.
+        assert_eq!(
+            titles(&tmp.planner, "NOTES release"),
+            ["write the release notes"]
+        );
+        assert_eq!(titles(&tmp.planner, "janner"), ["write the release notes"]);
+        // In a note, with the snippet.
+        let hits = tmp.planner.search("mortgage");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].note.as_deref(), Some("ask about the mortgage rate"));
+        // Every word must be somewhere: title and note together count.
+        assert_eq!(titles(&tmp.planner, "bank mortgage"), ["call the bank"]);
+        assert!(titles(&tmp.planner, "bank milk").is_empty());
+        assert!(tmp.planner.search("  ").is_empty());
+        // Closed ones last.
+        let milk = id(&tmp.planner, "buy milk");
+        let done = tmp
+            .planner
+            .toggle_status(milk, crate::task::Status::Done)
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let done = tmp.planner.capture("milk the cows").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(titles(&tmp.planner, "milk"), ["milk the cows", "buy milk"]);
+    }
+
+    #[test]
     fn a_new_day_is_caught_up_with_undo_kept() {
         let mut tmp = Tmp::new();
         tmp.add("call the bank");

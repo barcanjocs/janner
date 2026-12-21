@@ -12,7 +12,7 @@ use crate::session::Detour;
 use crate::task::Status;
 use crate::views::View;
 
-/// A command in the palette: its name (typed after `/`), what it does,
+/// A command in the palette: its name (typed after `:`), what it does,
 /// the `Command` it runs, and the key that runs the same (shown beside
 /// it; none for the rare ones, found by name alone).
 pub struct PaletteCommand {
@@ -187,6 +187,7 @@ pub const COMMANDS: &[PaletteCommand] = &[
         C::Pomodoro,
     ),
     named("color", "the project's colour", C::ProjectColor),
+    command("search", "tasks by title, project or note", '/', C::Search),
     named(
         "calendars",
         "calendars shown as busy time (ICS links)",
@@ -245,8 +246,8 @@ pub const HELP_LEFT: &[Group] = &[
             ("c", "capture to the Inbox"),
             ("e  Enter", "edit; rename a project"),
             ("n", "write a note"),
-            ("t", "for today (/schedule-tomorrow)"),
-            ("o", "book a slot (/book-next)"),
+            ("t", "for today (:schedule-tomorrow)"),
+            ("o", "book a slot (:book-next)"),
             ("p", "move to a project"),
             ("x", "done, or reopen"),
             ("-", "drop, or reopen"),
@@ -303,7 +304,8 @@ pub const HELP_RIGHT: &[Group] = &[
     (
         "Janner",
         &[
-            ("/", "command palette; and only there:"),
+            ("/", "search tasks and notes"),
+            (":", "command palette; and only there:"),
             ("", "board, new-project, new-area,"),
             ("", "book-next, schedule-tomorrow, hints,"),
             ("", "pomodoro, color, calendars"),

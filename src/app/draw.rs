@@ -21,7 +21,10 @@ use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::task::{Booking, Status, Task};
 
 use super::help::draw_help;
-use super::modal::{self, PALETTE_HEIGHT, WrappedInput, modal_inner_width, palette_layout};
+use super::modal::{
+    self, PALETTE_HEIGHT, SEARCH_HEIGHT, SEARCH_WIDTH, WrappedInput, modal_inner_width,
+    modal_inner_width_at, palette_layout, picker_layout,
+};
 use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{plural, truncate, wrap_text};
@@ -256,6 +259,11 @@ impl App {
             Some(Overlay::Palette(form)) => {
                 if let Some(input) = self.palette_input(body) {
                     draw_palette(frame, body, form, &input);
+                }
+            }
+            Some(Overlay::Search(form)) => {
+                if let Some(input) = self.palette_input(body) {
+                    self.draw_search(frame, body, form, &input);
                 }
             }
             Some(Overlay::Projects(picker)) => self.draw_project_picker(frame, body, picker),
@@ -1903,17 +1911,20 @@ impl App {
                     (None, Some(Overlay::Palette(_)), _) => {
                         "↑↓ pick · Tab completes · Enter runs · Esc closes"
                     }
+                    (None, Some(Overlay::Search(_)), _) => {
+                        "type words to find · ↑↓ pick · Enter goes to it · Esc closes"
+                    }
                     (None, None, Pane::Sidebar) if project => {
                         "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
                     }
                     (None, None, Pane::Sidebar) => {
-                        "j k pick · Enter its tasks · a add a task · /new-project · /new-area · ? help"
+                        "j k pick · Enter its tasks · a add a task · :new-project · :new-area · ? help"
                     }
                     (None, None, Pane::Details) => {
                         "j k pick · e edit · n note · Ctrl+D Ctrl+U scroll · x done · w work · Esc list · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.is_board() => {
-                        "h l column · H L move it along · J K up/down · a add · e edit · /board · ? help"
+                        "h l column · H L move it along · J K up/down · a add · e edit · :board · ? help"
                     }
                     (None, None, Pane::List) if self.cursor.view == View::Dailies => {
                         "1–5 rate · 0 not done · h l day · t today · a add · e rename · J K move · d remove"
@@ -1951,16 +1962,27 @@ impl App {
     /// The palette's input, wrapped to its modal on `content`. Shared by
     /// `draw` and `cursor_position` so the two always agree.
     fn palette_input(&self, content: Rect) -> Option<WrappedInput> {
-        let Some(Overlay::Palette(form)) = &self.overlay else {
-            return None;
+        let (input, width, height) = match &self.overlay {
+            Some(Overlay::Palette(form)) => {
+                (&form.input, modal_inner_width(content), PALETTE_HEIGHT)
+            }
+            Some(Overlay::Search(form)) => (
+                &form.input,
+                modal_inner_width_at(content, SEARCH_WIDTH),
+                SEARCH_HEIGHT,
+            ),
+            _ => return None,
         };
-        let max_rows = content.height.saturating_sub(PALETTE_HEIGHT - 1).max(1);
-        Some(WrappedInput::new(
-            &form.input,
-            "",
-            modal_inner_width(content),
-            max_rows,
-        ))
+        let max_rows = content.height.saturating_sub(height - 1).max(1);
+        Some(WrappedInput::new(input, "", width, max_rows))
+    }
+
+    /// The box the palette's or search's input is in, as laid out.
+    fn input_box_layout(&self, body: Rect, rows: u16) -> (Rect, Rect, Rect, Rect) {
+        match &self.overlay {
+            Some(Overlay::Search(_)) => picker_layout(body, SEARCH_WIDTH, SEARCH_HEIGHT, rows),
+            _ => palette_layout(body, rows),
+        }
     }
 
     /// Where the terminal cursor belongs, if anywhere: the palette's input
@@ -1968,7 +1990,7 @@ impl App {
     pub fn cursor_position(&self, area: Rect) -> Option<Position> {
         let [strip, body, _] = chrome(area);
         if let Some(input) = self.palette_input(body) {
-            let (_, _, input_area, _) = palette_layout(body, input.height());
+            let (_, _, input_area, _) = self.input_box_layout(body, input.height());
             let (x, y) = input.cursor_in(input_area);
             return Some(Position::new(x, y));
         }
@@ -2070,6 +2092,10 @@ fn project_dot(color: Option<janner_core::color::ProjectColor>) -> Span<'static>
 }
 
 /// A task's status as `[ ] `, `[~] `, `[x] ` or `[-] `.
+pub(super) fn mark_of(task: &Task) -> &'static str {
+    mark(task)
+}
+
 fn mark(task: &Task) -> &'static str {
     describe::mark(task.status)
 }

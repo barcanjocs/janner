@@ -6,7 +6,7 @@
 //!
 //! The shortcut's through the system's hotkeys (global-hotkey: Carbon's
 //! on macOS, no permission asked); one that's taken or can't be read is
-//! said, and the box is still `/capture`'s `c` away in the window.
+//! said, and the box is still `:capture`'s `c` away in the window.
 
 use std::str::FromStr;
 

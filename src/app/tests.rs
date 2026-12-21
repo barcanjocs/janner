@@ -94,7 +94,7 @@ impl TestApp {
 
     /// A command by name, from the palette (`/`): for those with no key.
     fn command(&mut self, name: &str) -> &mut Self {
-        self.keys("/").keys(name).key(KeyCode::Enter)
+        self.keys(":").keys(name).key(KeyCode::Enter)
     }
 
     fn ctrl_u(&mut self) -> &mut Self {
@@ -764,9 +764,9 @@ fn the_details_show_the_selected_task_on_a_wide_screen() {
 #[test]
 fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
-    t.keys("/");
+    t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("47 commands"),
+        t.screen_at(80, 24).contains("48 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -775,11 +775,11 @@ fn the_palette_runs_commands_by_name() {
     assert_eq!(t.app.cursor.view, View::Projects);
     assert!(t.app.overlay.is_none());
     // Esc closes it without running anything.
-    t.keys("/up").key(KeyCode::Esc);
+    t.keys(":up").key(KeyCode::Esc);
     assert_eq!(t.app.cursor.view, View::Projects);
     assert!(t.app.overlay.is_none());
-    // Backspace on the bare / closes it too.
-    t.keys("/").key(KeyCode::Backspace);
+    // Backspace on the bare : closes it too.
+    t.keys(":").key(KeyCode::Backspace);
     assert!(t.app.overlay.is_none());
 }
 
@@ -2000,7 +2000,7 @@ fn behind_a_box_or_a_picker_it_fades() {
     assert_ne!(inbox_fg(&t), faded);
     t.keys("a");
     assert_eq!(inbox_fg(&t), faded);
-    t.key(KeyCode::Esc).keys("/");
+    t.key(KeyCode::Esc).keys(":");
     assert_eq!(inbox_fg(&t), faded);
     t.key(KeyCode::Esc).keys("o");
     assert_eq!(inbox_fg(&t), faded);
@@ -2098,7 +2098,7 @@ fn h_turns_the_hints_off_and_on() {
     t.command("hints");
     assert_eq!(
         t.status(),
-        "Hints off. /hints shows them; ? shows every key."
+        "Hints off. :hints shows them; ? shows every key."
     );
     t.keys("j");
     assert_eq!(t.status(), "? keys");
@@ -2474,12 +2474,12 @@ fn a_paste_goes_in_whole() {
     t.key(KeyCode::Esc);
 
     // The palette takes it as typed.
-    t.keys("/");
+    t.keys(":");
     t.app.paste("hel\np");
     let Some(Overlay::Palette(form)) = &t.app.overlay else {
         panic!("no palette");
     };
-    assert_eq!(form.input, "/hel p");
+    assert_eq!(form.input, ":hel p");
 }
 
 #[test]
@@ -2822,4 +2822,27 @@ fn meetings_show_in_the_months_boxes() {
     t.keys("6");
     let screen = t.screen_at(160, 50);
     assert!(screen.contains("▌15:00 D"), "{screen}");
+}
+
+#[test]
+fn slash_searches_and_enter_goes_to_the_task() {
+    let mut t = TestApp::on_today();
+    t.add("write the release notes p:janner");
+    t.add("call the bank");
+    t.keys("/release");
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("1 task"), "{screen}");
+    assert!(
+        screen.contains("write the release notes  janner"),
+        "{screen}"
+    );
+    t.key(KeyCode::Enter);
+    assert!(t.app.overlay.is_none());
+    let picked = t.app.selected_task().map(|task| task.title.clone());
+    assert_eq!(picked.as_deref(), Some("write the release notes"));
+    // Esc closes it; nothing found says so.
+    t.keys("/zebra");
+    assert!(t.screen_at(120, 30).contains("nothing found"));
+    t.key(KeyCode::Esc);
+    assert!(t.app.overlay.is_none());
 }

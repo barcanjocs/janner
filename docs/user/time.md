@@ -26,7 +26,7 @@ back.
 
 ## Pomodoros
 
-Work in set stretches with a break after each. `/pomodoro` opens a line
+Work in set stretches with a break after each. `:pomodoro` opens a line
 with what's set (`off 25/5`); type the mode, the minutes of work and
 break, or both:
 

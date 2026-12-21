@@ -19,6 +19,7 @@ pub mod days;
 pub mod db;
 pub mod describe;
 pub mod morning;
+pub mod search;
 // Made-up data to try a front end on; not in a release build.
 #[cfg(debug_assertions)]
 pub mod demo;

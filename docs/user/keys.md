@@ -1,6 +1,6 @@
 # Keys
 
-Press `?` in Janner to see these keys, or `/` to find an action by name.
+Press `?` in Janner to see these keys, `/` to search your tasks, or `:` to find an action by name.
 The mouse works too: see [Views](views.md#the-mouse).
 
 ## Time
@@ -27,7 +27,7 @@ See [Tracking time](time.md).
 | `c` | Capture a task to the Inbox, from anywhere, without leaving where you are |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
-| `t` | Book it for today; again takes the day off (`/schedule-tomorrow` for tomorrow) |
+| `t` | Book it for today; again takes the day off (`:schedule-tomorrow` for tomorrow) |
 | `o` | Book a time slot, on the day's timeline (see [Bookings](tasks.md#bookings)) |
 | `p` | Move it to a project (or a new one, or the Inbox) |
 | `x` | Mark done, or back to to do |
@@ -61,7 +61,8 @@ the other task keys need the list.
 | `[` / `]` | Previous / next week (Week) or month (Month) |
 | `.` | Show or hide done and dropped tasks and archived projects |
 | `<` / `>` | Move the focused pane's border left / right (remembered) |
-| `/` | Command palette |
+| `/` | Search tasks: titles, projects and notes (see [Search](views.md#search)) |
+| `:` | Command palette (in the desktop app, `⌘K` too) |
 | `?` | All keys (`j` `k` or `Space` scroll them in the desktop app) |
 | `q` or `Ctrl+C` | Quit (in the desktop app, `⌘Q` alone) |
 
@@ -110,18 +111,18 @@ does nothing.
 
 ## In the palette only
 
-Some commands are used too rarely to take a key. `/` and their name run
-them (a few letters do: `/boa`):
+Some commands are used too rarely to take a key. `:` and their name run
+them (a few letters do: `:boa`):
 
 | Command | Action |
 |---------|--------|
-| `/board` | The project as a board (To do, Doing, Done), or back to its list |
-| `/new-project` | Add a project (in the area you're in) |
-| `/new-area` | Add an area |
-| `/book-next` | Book the soonest free slot today (tomorrow, in Tomorrow) |
-| `/schedule-tomorrow` | Book it for tomorrow; again takes the day off |
-| `/hints` | Explanations and key hints on or off, remembered |
-| `/pomodoro` | Pomodoros off, hard or soft, and their minutes (`soft 25/5`); see [Pomodoros](time.md#pomodoros) |
+| `:board` | The project as a board (To do, Doing, Done), or back to its list |
+| `:new-project` | Add a project (in the area you're in) |
+| `:new-area` | Add an area |
+| `:book-next` | Book the soonest free slot today (tomorrow, in Tomorrow) |
+| `:schedule-tomorrow` | Book it for tomorrow; again takes the day off |
+| `:hints` | Explanations and key hints on or off, remembered |
+| `:pomodoro` | Pomodoros off, hard or soft, and their minutes (`soft 25/5`); see [Pomodoros](time.md#pomodoros) |
 
 ## Right-click menus (desktop app)
 

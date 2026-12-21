@@ -69,7 +69,7 @@ Run `janner` in a terminal. Your planner is created on first run.
    due date, a time booked to work on it, the estimate; the rest is the
    title. `A` adds a subtask, and `c` captures a task to the Inbox from
    anywhere.
-2. **Plan the days**: `t` books a task for today (`/schedule-tomorrow` for tomorrow), and
+2. **Plan the days**: `t` books a task for today (`:schedule-tomorrow` for tomorrow), and
    `o` books a time slot on the day's timeline. Today, Tomorrow, Week and
    Month show what's booked and due.
 3. **`w` to work on a task.** The strip at the top shows what's running
@@ -79,7 +79,7 @@ Run `janner` in a terminal. Your planner is created on first run.
 4. **`n` to write a note** on a task, and **`x` to mark it done**. `u`
    undoes the last change.
 
-Press `/` for the command palette, `?` for every key, and `q` to quit.
+Press `/` to search, `:` for the command palette, `?` for every key, and `q` to quit.
 
 ## With an AI agent
 

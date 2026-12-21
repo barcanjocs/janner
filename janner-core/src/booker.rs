@@ -172,7 +172,7 @@ impl Booker {
 }
 
 impl Planner {
-    /// `/book-next`: task `id` booked at the soonest free time on `day`,
+    /// `:book-next`: task `id` booked at the soonest free time on `day`,
     /// as long as the picker would start it; else why not.
     pub fn book_next(&mut self, id: i64, day: NaiveDate) -> Result<Done, DbError> {
         let minutes = self.slot_length(id);

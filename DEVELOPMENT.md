@@ -28,7 +28,7 @@ truth for state — this file plus `git log` is all that is needed to resume.
   `janner-core/src/session.rs`; quick add is `janner-core/src/quick_add.rs`. The TUI
   (`src/app/`) is three panes, foldly's way (see *Views*): core's
   `views.rs` decides what the sidebar and each view list, `draw.rs` draws, and the
-  `/` palette and `?` help are copied from Jiary. User docs in
+  `:` palette (once `/`; `/` is search now) and `?` help are copied from Jiary. User docs in
   `docs/user/`.
 - `cargo run -- --demo` (debug builds only, `janner-core/src/demo.rs`) fills an
   empty db with made-up projects, tasks, bookings, sessions and notes,
@@ -322,7 +322,7 @@ What Janner takes from Jiary, adapted to sessions that belong to tasks
 
 - Asked for 2026-12-20 (`janner-core/src/pomodoro.rs`): off, hard or
   soft, with work and break minutes, in settings.conf and set by
-  `/pomodoro`'s line (`soft 25/5`, `hard`, `50/10`). Nothing is kept
+  `:pomodoro`'s line (`soft 25/5`, `hard`, `50/10`). Nothing is kept
   but the settings: the phase is read off the sessions
   (`Planner::pomodoro`), a stretch counting from its work session's
   start, a break being the pomodoro's when it began as a stretch ended.
@@ -499,7 +499,7 @@ to work on it, as a task may take several sittings before it's done.
   due date makes a task overdue (`views::overdue`).
 - The running session, once there is time tracking, in a strip above
   the panes, as on Jiary's main screen.
-- Jiary's look and keys where they fit: the theme, the `/` palette,
+- Jiary's look and keys where they fit: the theme, the palette (`:`),
   modals, status-line hints, `?` help. Copied, not shared (see *What it
   is*).
 

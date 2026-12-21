@@ -225,7 +225,7 @@ impl Settings {
              boards={}\n\
              # the area in focus (F), by id; 0 is none\n\
              focus_area={}\n\
-             # pomodoros (/pomodoro): off, hard (work stops for a break) or\n\
+             # pomodoros (:pomodoro): off, hard (work stops for a break) or\n\
              # soft (a break shows as earned); work and break, in minutes\n\
              pomodoro={}\n\
              pomodoro_work={}\n\
@@ -238,7 +238,7 @@ impl Settings {
              # ctrl+alt+space or cmd+shift+k; empty for none\n\
              capture_shortcut={}\n\
              # calendars shown as busy time: their ICS (iCal) links, space\n\
-             # separated; /calendars sets them\n\
+             # separated; :calendars sets them\n\
              calendars={}\n",
             self.sidebar_percent,
             self.details_percent,
