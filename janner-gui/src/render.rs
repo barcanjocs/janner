@@ -633,15 +633,21 @@ impl Janner {
                     this.open_edit(window, cx);
                 }
             }))
-            // In a project's list, dragged into order.
+            // Picked up: onto a project in the sidebar, it goes there (the
+            // Overview's way of filing); in a project's list, into order.
+            .when(
+                self.orderable() || self.cursor.view == View::Overview,
+                |row| {
+                    let dragged = crate::drag::DraggedTask {
+                        id,
+                        title: task.title.clone().into(),
+                    };
+                    row.on_drag(dragged, Self::drag_ghost)
+                },
+            )
             .when(self.orderable(), |row| {
                 let over = theme.primary.opacity(0.18);
-                let dragged = crate::drag::DraggedTask {
-                    id,
-                    title: task.title.clone().into(),
-                };
-                row.on_drag(dragged, Self::drag_ghost)
-                    .drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
+                row.drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
                     .on_drop(cx.listener(
                         move |this, dragged: &crate::drag::DraggedTask, window, cx| {
                             this.dropped_on_task(dragged.id, id, window, cx)

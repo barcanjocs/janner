@@ -38,9 +38,10 @@ impl TestApp {
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open_at(&dir.join("janner.db")).unwrap();
         let mut app = App::new(Planner::new(db).unwrap());
-        // Most tests are about tasks and projects, which the Projects view
-        // shows all of; the views' own tests switch to theirs.
-        app.show_view(View::Projects);
+        // Most tests are about tasks, added plain: the Inbox has them (a
+        // project's in Projects, a day's in the Overview; `select` looks
+        // there too). The views' own tests switch to theirs.
+        app.show_view(View::INBOX);
         Self { app, dir }
     }
 
@@ -99,11 +100,26 @@ impl TestApp {
         self
     }
 
-    /// Selects the first row containing `text`.
+    /// Selects the first row containing `text`: in the view shown, or,
+    /// from the Inbox or Projects, in Projects (projects' tasks) or the
+    /// Overview (those with a day and no project).
     fn select(&mut self, text: &str) -> &mut Self {
-        let index = (0..self.app.cursor.rows.len())
-            .find(|&i| line_text(&self.app.list_line(i)).contains(text))
-            .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen()));
+        let find = |t: &Self| {
+            (0..t.app.cursor.rows.len()).find(|&i| line_text(&t.app.list_line(i)).contains(text))
+        };
+        let index = match find(self) {
+            Some(index) => index,
+            None if matches!(self.app.cursor.view, View::Projects | View::INBOX) => {
+                [View::Projects, View::Overview]
+                    .into_iter()
+                    .find_map(|view| {
+                        self.app.show_view(view);
+                        find(self)
+                    })
+                    .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen()))
+            }
+            None => panic!("no row with {text:?} in\n{}", self.screen()),
+        };
         self.app.cursor.selected = index;
         self
     }
@@ -174,18 +190,18 @@ fn quick_add_groups_tasks_by_project() {
     let mut t = TestApp::new();
     t.add("buy milk")
         .add("write release notes p:jiary est:1h30");
+    // The Inbox has what has no project; Projects the projects alone.
+    assert_eq!(t.rows(), ["  [ ] buy milk"]);
+    t.app.show_view(View::Projects);
     assert_eq!(
         t.rows(),
-        [
-            "Inbox  1 open",
-            "  [ ] buy milk",
-            "jiary  1 open",
-            "  [ ] write release notes  1h30",
-        ]
+        ["jiary  1 open", "  [ ] write release notes  1h30",]
     );
-    assert_eq!(t.status(), "Added write release notes. u undoes.");
-    // The new task is selected.
-    assert_eq!(t.app.cursor.selected, 3);
+    // Added from the Inbox, it says where it went.
+    assert_eq!(
+        t.status(),
+        "Added write release notes. It's with no day, in jiary. u undoes."
+    );
 }
 
 #[test]
@@ -242,12 +258,12 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
     let mut t = TestApp::new();
     t.add("a").add("b").select("a").keys("x");
     assert_eq!(t.status(), "Done: a. u undoes.");
-    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] b"]);
+    assert_eq!(t.rows(), ["  [ ] b"]);
     t.keys(".");
-    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] b", "  [x] a"]);
+    assert_eq!(t.rows(), ["  [ ] b", "  [x] a"]);
     t.keys(".u");
     assert_eq!(t.status(), "Undone.");
-    assert_eq!(t.rows().len(), 3);
+    assert_eq!(t.rows().len(), 2);
     t.keys("u");
     assert_eq!(t.status(), "Nothing to undo.");
 }
@@ -256,14 +272,14 @@ fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
 fn working_marks_doing_and_dropping_toggles_back() {
     let mut t = TestApp::new();
     t.add("a").select("a").keys("w");
-    assert_eq!(t.rows()[1], "  [●] a  0m");
+    assert_eq!(t.rows()[0], "  [●] a  0m");
     // Stopped, it's still being done.
     t.keys("s");
-    assert_eq!(t.rows()[1], "  [~] a");
+    assert_eq!(t.rows()[0], "  [~] a");
     t.keys(".-");
-    assert_eq!(t.rows()[1], "  [-] a");
+    assert_eq!(t.rows()[0], "  [-] a");
     t.keys("-");
-    assert_eq!(t.rows()[1], "  [ ] a");
+    assert_eq!(t.rows()[0], "  [ ] a");
 }
 
 #[test]
@@ -341,8 +357,10 @@ fn projects_rename_archive_and_delete() {
     t.select("Jiary").keys("z");
     assert_eq!(t.rows()[0], "Jiary  1 open");
 
+    // Deleted, its task goes to the Inbox, not a project.
     t.select("Jiary").keys("d");
-    assert_eq!(t.rows(), ["Inbox  1 open", "  [ ] a"]);
+    assert!(t.rows().is_empty());
+    assert_eq!(t.app.planner.tasks()[0].project_id, None);
     t.keys("u");
     assert_eq!(t.rows()[0], "Jiary  1 open");
 }
@@ -410,6 +428,16 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             // Only what's not filed: the two on a day are out of it.
             "Inbox  1 open",
             "  [~] someday",
+            // Every task without a project is here: those a day filed too.
+            "No project  on a day or due, so out of the Inbox; p gives a project",
+            "  [ ] water plants  on today",
+            &format!(
+                "  [ ] later  on {}",
+                janner_core::days::fmt_day(
+                    t.app.planner.today() + chrono::Days::new(9),
+                    t.app.planner.today()
+                )
+            ) as &str,
         ]
     );
     let screen = t.screen_at(120, 20);
@@ -446,8 +474,9 @@ fn adding_under_a_day_schedules_it_there() {
 #[test]
 fn headings_arent_picked() {
     let mut t = TestApp::new();
-    t.add("a").add("b p:home").add("c p:home");
-    // Projects: Inbox, a, home, b, c.
+    t.add("a p:home").add("b p:home").add("c p:work");
+    // Projects: home, a, b, work, c.
+    t.app.show_view(View::Projects);
     t.keys("g");
     assert_eq!(t.app.selected_task().unwrap().title, "a");
     t.keys("j");
@@ -483,7 +512,8 @@ fn the_week_is_a_column_a_day() {
     let mut t = TestApp::new();
     let monday = week_start(t.app.planner.today(), 0);
     t.add(&format!("plan on:{monday}"))
-        .add(&format!("review on:{}", monday + chrono::Days::new(4)));
+        .add(&format!("review on:{}", monday + chrono::Days::new(4)))
+        .select("review");
     t.keys("5");
     assert_eq!(t.app.cursor.view, View::Week);
     // Opens on the selected task's day (the one just added); with no
@@ -548,7 +578,8 @@ fn the_sidebar_picks_what_the_list_shows() {
             "Tomorrow 1",
             "Week 1",
             "Month 1",
-            "Projects 4",
+            // Projects' tasks alone.
+            "Projects 2",
             "jiary 1",
             "home 1",
         ]
@@ -588,8 +619,15 @@ fn the_sidebar_picks_what_the_list_shows() {
     t.keys("2");
     assert_eq!(t.app.cursor.view, View::INBOX);
     assert_eq!(t.rows(), ["  [ ] someday"]);
-    // All of them in Projects: the one on a day under No project.
+    // Projects has the projects alone; the one on a day with no project
+    // is in the Overview, under No project.
     t.keys("7");
+    assert!(
+        !t.rows().iter().any(|r| r.contains("water")),
+        "{:?}",
+        t.rows()
+    );
+    t.keys("1");
     let rows = t.rows();
     let at = rows
         .iter()
@@ -638,7 +676,7 @@ fn the_sidebar_renames_archives_and_deletes_projects() {
 #[test]
 fn switching_views_keeps_the_task() {
     let mut t = TestApp::on_today();
-    t.add("water plants on:today");
+    t.add("water plants on:today p:home");
     t.select("water");
     t.keys("7");
     assert_eq!(t.app.cursor.view, View::Projects);
@@ -802,7 +840,7 @@ fn w_works_switches_and_stops() {
     // 1–5 rate it rather than pick a view, then pick views again.
     t.keys("4");
     assert_eq!(t.status(), "Focus: good. u undoes.");
-    assert_eq!(t.app.cursor.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::INBOX);
     assert_eq!(t.app.planner.sessions()[0].focus, Some(4));
     // w on the task that runs stops it.
     t.keys("w");
@@ -879,7 +917,7 @@ fn detours_and_back() {
 fn done_stops_the_work_and_time_is_kept() {
     let mut t = TestApp::new();
     t.add("a est:1h").select("a").keys("w");
-    assert_eq!(t.rows()[1], "  [●] a  0m/1h");
+    assert_eq!(t.rows()[0], "  [●] a  0m/1h");
     t.keys("x");
     assert!(t.app.planner.running().is_none());
     assert!(t.app.rating.is_some());
@@ -1201,6 +1239,8 @@ fn t_and_capital_t_schedule_and_unschedule() {
     t.add("an idea").select("an idea").keys("t");
     assert_eq!(t.status(), "an idea is booked for today. u undoes.");
     assert_eq!(days(&t), [t.app.planner.today()]);
+    // Booked, it left the Inbox: picked again where it is now.
+    t.select("an idea");
     // T books tomorrow too: a task can be booked for many days.
     t.command("schedule-tomorrow");
     assert_eq!(days(&t), [t.app.planner.today(), tomorrow]);
@@ -1377,7 +1417,7 @@ fn the_wheel_moves_through_what_its_over() {
     let (x, y) = find(&t, "Tomorrow");
     wheel(&mut t, x, y, true);
     assert_eq!(t.app.focus, Pane::List);
-    assert_eq!(t.app.cursor.view, View::Projects);
+    assert_eq!(t.app.cursor.view, View::Today);
 }
 
 #[test]
@@ -2004,9 +2044,10 @@ fn tomorrow_plans_the_next_day() {
 #[test]
 fn the_list_sets_details_right_and_groups_apart() {
     let mut t = TestApp::new();
-    t.add("a short one p:home est:1h")
-        .add("a much longer title here p:home est:30m")
-        .add("loose");
+    t.add("loose p:work")
+        .add("a short one p:home est:1h")
+        .add("a much longer title here p:home est:30m");
+    t.app.show_view(View::Projects);
     let screen = t.screen_at(140, 20);
     // The details end at the same column, whatever the title.
     let ends = screen
@@ -2193,7 +2234,7 @@ fn a_dragged_slot_takes_a_task_or_makes_one() {
 #[test]
 fn the_calendars_details_are_the_task_or_the_day() {
     let mut t = TestApp::new();
-    t.add("review on:today 9:00 1h est:1h");
+    t.add("review on:today 9:00 1h est:1h").select("review");
     t.keys("5");
     // The week: on the task, its details (focusable, to edit).
     t.app.cursor.week_day =
@@ -2233,7 +2274,8 @@ fn the_weeks_hours_line_up() {
     for i in 0..4 {
         t.add(&format!("busy {i} on:{monday}"));
     }
-    t.keys("5");
+    // On a task, so the details are it, not a day with its timeline.
+    t.select("busy 0").keys("5");
     t.screen_at(160, 40);
     let hits = t.app.hits.borrow();
     let tops = hits

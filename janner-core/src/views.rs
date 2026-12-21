@@ -111,9 +111,6 @@ pub fn board_status(column: usize) -> Status {
     }
 }
 
-/// How many Inbox tasks the Overview lists (the Inbox has them all).
-pub const OVERVIEW_INBOX: usize = 5;
-
 /// What the Overview gathers, each group's top-level tasks.
 pub struct Attention<'a> {
     pub overdue: Vec<&'a Task>,
@@ -214,7 +211,7 @@ pub enum Heading {
     LeftFromToday,
     Day(NaiveDate),
     /// Tasks with no project, out of the Inbox for a day or a due date
-    /// (Projects).
+    /// (the Overview).
     NoProject,
 }
 
@@ -590,9 +587,20 @@ impl<'a> Views<'a> {
                         self.push_group(&mut rows, heading, tasks);
                     }
                 }
+                // Everything with no project is here (and only here, with
+                // the Inbox's own list), to file (asked for 2026-12-21):
+                // the Inbox, then those a day took out of it.
                 if !attention.inbox.is_empty() {
-                    let first = attention.inbox.into_iter().take(OVERVIEW_INBOX);
-                    self.push_group(&mut rows, Heading::Project(None), first);
+                    self.push_group(&mut rows, Heading::Project(None), attention.inbox);
+                }
+                let no_project = top
+                    .iter()
+                    .copied()
+                    .filter(|t| t.project_id.is_none() && !t.status.is_closed())
+                    .filter(|t| !self.planner.in_inbox(t))
+                    .collect::<Vec<_>>();
+                if !no_project.is_empty() {
+                    self.push_group(&mut rows, Heading::NoProject, no_project);
                 }
             }
             // Just today: what's booked or due, timed first.
@@ -624,41 +632,19 @@ impl<'a> Views<'a> {
             }
             View::Week | View::Month => {}
             View::Dailies => rows.extend(self.planner.dailies().map(|d| Row::Daily(d.id))),
+            // Projects alone: the Inbox isn't one, nor are tasks with
+            // none (the Overview has those).
             View::Projects => {
-                let groups = std::iter::once(None).chain(
-                    self.planner
-                        .projects()
-                        .iter()
-                        .filter(|p| self.show_closed || p.archived_at.is_none())
-                        .map(|p| Some(p.id)),
-                );
-                for group in groups {
-                    // The tasks without a project only head the list when
-                    // there are some.
-                    if group.is_none() && !top.iter().any(|t| self.planner.in_inbox(t)) {
-                        continue;
-                    }
+                let projects = self
+                    .planner
+                    .projects()
+                    .iter()
+                    .filter(|p| self.show_closed || p.archived_at.is_none())
+                    .map(|p| Some(p.id))
+                    .collect::<Vec<_>>();
+                for group in projects {
                     rows.push(Row::Heading(Heading::Project(group)));
                     self.push_project(&mut rows, group, &top);
-                }
-                // After the Inbox, so every task is somewhere here: those
-                // with no project that a day or a due date took out of it.
-                let mut filed = top
-                    .iter()
-                    .copied()
-                    .filter(|t| t.project_id.is_none() && !self.planner.in_inbox(t))
-                    .collect::<Vec<_>>();
-                if !filed.is_empty() {
-                    filed.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
-                    let at = rows
-                        .iter()
-                        .position(|r| matches!(r, Row::Heading(Heading::Project(Some(_)))))
-                        .unwrap_or(rows.len());
-                    let mut group = vec![Row::Heading(Heading::NoProject)];
-                    for task in filed {
-                        self.push_task(&mut group, task);
-                    }
-                    rows.splice(at..at, group);
                 }
             }
             // The list's title names the project: no heading.

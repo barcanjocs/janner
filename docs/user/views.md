@@ -81,8 +81,11 @@ needs one; then the groups that have something:
   still need (`2h to book`; `o` books a slot).
 - **In progress**: tasks you've worked on (`w`) and not finished, with
   no day ahead.
-- **Inbox**: its first few tasks (the Inbox has them all; `p` gives one
-  a project).
+- **Inbox**: all of it, what isn't filed yet.
+- **No project**: tasks with a day or a due date but no project.
+
+So every task without a project is here. To file one, `p` gives it a
+project, or, in the desktop app, drag it onto a project in the sidebar.
 
 A task leaves its group once it's dealt with. Its count in the sidebar is
 red while something's overdue. Janner opens here.
@@ -174,7 +177,7 @@ Where a task goes when you're not sure where it belongs: one added with
 neither `p:` nor `on:`/`due:` lands here, and the Overview shows its
 first few. Giving it a project, a day or a due date files it, and it
 leaves; one with a day but no project shows on its day (Today, Week,
-Month) and under *No project* in Projects.
+Month) and under *No project* in the Overview.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,
@@ -192,9 +195,10 @@ Once it's filed, it leaves the Inbox, and the next task is selected.
 
 ## Projects
 
-The Projects entry lists every task, by project: the Inbox's first, then
-*No project* (tasks with a day or a due date but no project), then each
-project in its order, with how many open tasks it has. Each project under it in the sidebar lists only its own tasks.
+The Projects entry lists every project's tasks, by project, in their
+order, with how many open tasks each has. The Inbox isn't a project and
+isn't here, nor are tasks with no project: the Overview has those. Each
+project under it in the sidebar lists only its own tasks.
 
 Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
 sidebar, or from a project's heading in Projects; see
