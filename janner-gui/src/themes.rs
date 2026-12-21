@@ -15,6 +15,7 @@ use janner_core::settings::Appearance;
 const BUILT_IN: &[&str] = &[
     include_str!("../themes/arcanjo.json"),
     include_str!("../themes/pastel-pink.json"),
+    include_str!("../themes/burgundy.json"),
 ];
 
 /// A theme by name: its light and its dark.
