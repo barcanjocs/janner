@@ -56,6 +56,16 @@ truth for state — this file plus `git log` is all that is needed to resume.
     `Command`s too; a test checks each palette command with a key runs
     what that key does. The front ends keep only what's theirs: the input
     box's and overlays' own keys, the focus view, rating focus 1–5.
+  - `handle.rs` (2026-12-21): what each command does, once. `handle`
+    takes a `Command` where the selection is (`Here`: planner, cursor,
+    settings, focused pane) and returns `Effect`s for the front end to
+    carry out in order: `Act` (record and say a change: its own `act`),
+    `Open` the box, `Notice`/`Error`, `SaveSettings`, `Select` a row,
+    `Undone`, `Then` (more, on the planner after the change), and
+    `Front` for what only it does (panes, overlays, scrolling, its
+    pickers). Each front end's `run` is `handle` plus an `apply` and a
+    `front`; a new shared command goes in `handle`, not in both apps.
+    `Cursor::selected_project`/`selected_area`/`add_context` live there.
   - `input.rs`: the input box's `Purpose` (title, placeholder, hint),
     `Planner::save_input` and `after_input` (what to select after,
     `After`), once the change is recorded.
@@ -100,8 +110,14 @@ truth for state — this file plus `git log` is all that is needed to resume.
   janner-core. Everything it shows and does is core's (`Cursor` for
   where it is, `actions`, `describe`, `booking`, `choices`, `commands`),
   so it and the TUI can't drift; it holds only what a window has:
-  `app.rs` (state, the TUI's keys as one `list_key`, the boxes and
-  pickers), `render.rs` (strip, sidebar, list, details, hints),
+  `app.rs` (state, startup, saying things, recording changes, running
+  commands through core's `handle`), `keys.rs` (a keystroke to a key,
+  where it goes: `list_key`, `key_down`), `line.rs` (the input box:
+  open, submit, completion, the settings' lines), `pickers.rs` (palette,
+  search, project, slot and theme pickers), `timeline_mouse.rs` (the
+  booking picker, slots dragged out, bookings moved, a meeting clicked),
+  `ticking.rs` (the tick: catch up, pomodoros, calendars, focus rating,
+  starting and stopping work), `render.rs` (strip, sidebar, list, details, hints),
   `calendar.rs` (timelines, week, month; dragging books a slot),
   `overlays.rs` (boxes, palette, help, pickers, booking picker, focus
   view), `style.rs` (core's tones in the theme's colours). Typing is

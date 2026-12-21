@@ -9,26 +9,28 @@ use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{EditorState, InputEvent, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 
 use janner_core::actions::Done;
-use janner_core::booking::DAY_MINUTES;
-use janner_core::choices::{ProjectChoice, SlotChoice};
-use janner_core::commands::{COMMANDS, palette_matches};
+use janner_core::commands::COMMANDS;
 use janner_core::cursor::Cursor;
 use janner_core::db::DbError;
 use janner_core::details::Item;
 use janner_core::planner::Planner;
-use janner_core::quick_add;
 use janner_core::settings::{Appearance, Divider, Settings};
 
 use crate::away::{Away, Watch};
 use crate::menubar::MenuBar;
 use crate::themes::Family;
-use janner_core::task::{BOOKING_STEP, Status, Task};
+use janner_core::task::Task;
 use janner_core::views::{Row, View, Views};
+
+pub use crate::line::*;
+pub use crate::pickers::*;
+pub use crate::ticking::*;
+pub use crate::timeline_mouse::*;
 
 actions!(janner, [NextPane, PreviousPane, Quit, OpenPalette]);
 
@@ -48,29 +50,8 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
 }
 
-/// What a palette entry does: a key's work (the TUI's commands), or one of
-/// the window's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Run {
-    /// One of core's commands (control.rs), and the key that does the
-    /// same, shown beside it.
-    Command(Command, Option<char>),
-    /// Pick a theme.
-    Theme,
-    /// Light, dark, or as the system is, round.
-    Appearance,
-    /// Quit: ⌘Q here, not the TUI's `q`, which the window leaves alone.
-    Quit,
-}
-
-pub struct PaletteEntry {
-    pub name: &'static str,
-    pub description: &'static str,
-    pub run: Run,
-}
-
 /// The window's own commands, after the TUI's.
-const WINDOW_COMMANDS: [(&str, &str, Run); 2] = [
+pub(crate) const WINDOW_COMMANDS: [(&str, &str, Run); 2] = [
     ("theme", "pick a theme", Run::Theme),
     (
         "appearance",
@@ -82,43 +63,6 @@ const WINDOW_COMMANDS: [(&str, &str, Run); 2] = [
 /// How many commands the palette has in all.
 pub const PALETTE_TOTAL: usize = COMMANDS.len() + WINDOW_COMMANDS.len();
 
-/// Whether `query`'s letters are in `name`, in order (any case).
-pub fn subsequence(name: &str, query: &str) -> bool {
-    let mut chars = name.chars().flat_map(char::to_lowercase);
-    query
-        .chars()
-        .flat_map(char::to_lowercase)
-        .filter(|c| !c.is_whitespace())
-        .all(|q| chars.any(|c| c == q))
-}
-
-/// The palette's entries for `query`: the TUI's commands that match, best
-/// first, then the window's own.
-pub fn palette_entries(query: &str) -> Vec<PaletteEntry> {
-    let mut entries = palette_matches(query)
-        .into_iter()
-        .map(|c| PaletteEntry {
-            name: c.name,
-            description: c.description,
-            run: match c.run {
-                Command::Quit => Run::Quit,
-                command => Run::Command(command, c.key),
-            },
-        })
-        .collect::<Vec<_>>();
-    entries.extend(
-        WINDOW_COMMANDS
-            .iter()
-            .filter(|(name, ..)| subsequence(name, query.trim()))
-            .map(|&(name, description, run)| PaletteEntry {
-                name,
-                description,
-                run,
-            }),
-    );
-    entries
-}
-
 /// How long the focus rating waits after work ends: short on purpose, so
 /// the rating is the one you'd give right away (the TUI's).
 const FOCUS_WINDOW: Duration = Duration::from_secs(5);
@@ -128,52 +72,6 @@ const FOCUS_WINDOW: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(250);
 
 pub use janner_core::input::{After, Purpose};
-
-/// The text of the open box: a line, or a note's text.
-pub enum Editor {
-    Line(Entity<InputState>),
-    /// A note's: several lines, its Markdown highlighted as it's typed,
-    /// and drawn as it will show under it (overlays.rs).
-    Text(Entity<EditorState>),
-}
-
-pub struct LineBox {
-    pub purpose: Purpose,
-    pub editor: Editor,
-    /// What was wrong with the last try; the box stays open.
-    pub error: Option<String>,
-    /// The `@` word Tab last completed, so the next Tab cycles on.
-    completion: Option<Completion>,
-}
-
-struct Completion {
-    /// Where its `@` is, in chars.
-    start: usize,
-    typed: String,
-    next: usize,
-    /// Where the cursor was left, in chars: a Tab anywhere else starts over.
-    end: usize,
-}
-
-/// The booking picker: which task, and the slot as it stands.
-/// A booking grabbed on a timeline: where it is as it's dragged.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Moving {
-    pub booking: i64,
-    pub day: NaiveDate,
-    /// Minutes from midnight, and how long.
-    pub start: i64,
-    pub minutes: i64,
-    /// Where in it it was grabbed (minutes from its start), to move it by
-    /// that point; or, `resize`, its end follows the mouse.
-    grab: i64,
-    resize: bool,
-    /// Where it was pressed, down the window: it moves once the pointer
-    /// has, a few points (a shaky click doesn't).
-    pressed_y: f32,
-    /// Whether it's left where it was (else a click: its task's picked).
-    moved: bool,
-}
 
 pub use janner_core::booker::{Booker, Step};
 
@@ -209,54 +107,7 @@ pub enum Overlay {
     },
 }
 
-pub struct Rating {
-    pub session: i64,
-    pub until: Instant,
-}
-
 pub use janner_core::control::{self, Command, Key, Pane};
-
-/// The window's key for `keystroke`, as core reads keys (control.rs),
-/// if it has one: with Cmd or Alt held, none (those are the system's and
-/// the inputs').
-pub fn key_of(keystroke: &Keystroke) -> Option<Key> {
-    let m = keystroke.modifiers;
-    if m.platform || m.alt || m.function {
-        return None;
-    }
-    if m.control {
-        return match keystroke.key.as_str() {
-            "h" => Some(Key::CtrlH),
-            "l" => Some(Key::CtrlL),
-            "d" => Some(Key::CtrlD),
-            "u" => Some(Key::CtrlU),
-            "c" => Some(Key::CtrlC),
-            _ => None,
-        };
-    }
-    Some(match keystroke.key.as_str() {
-        "enter" => Key::Enter,
-        "escape" => Key::Esc,
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        "home" => Key::Home,
-        "end" => Key::End,
-        "tab" if m.shift => Key::BackTab,
-        "tab" => Key::Tab,
-        "backspace" => Key::Backspace,
-        _ => {
-            let typed = keystroke.key_char.as_deref()?;
-            let mut chars = typed.chars();
-            let c = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Char(c)
-        }
-    })
-}
 
 /// A selection's place: view, week day, row, week and month shown.
 pub type Spot = (View, usize, usize, i64, i64);
@@ -265,21 +116,21 @@ pub struct Janner {
     pub planner: Planner,
     pub cursor: Cursor,
     pub settings: Settings,
-    settings_path: Option<PathBuf>,
+    pub(crate) settings_path: Option<PathBuf>,
     /// When the last use with work running was noted (away.rs).
     pub noted_active: Option<chrono::DateTime<chrono::Utc>>,
     /// What to say once there's a window to say it in (the tick, and
     /// opening, have none): a hard pomodoro's step, a shortcut not had.
     pub to_say: Option<String>,
     /// The system's notifications (notify.rs): none outside an app bundle.
-    notifier: Option<crate::notify::Notifier>,
+    pub(crate) notifier: Option<crate::notify::Notifier>,
     /// The pomodoro's phase at the last tick, with its session: a turn is
     /// told when it changes, not on opening.
-    last_phase: Option<(i64, std::mem::Discriminant<janner_core::pomodoro::Phase>)>,
+    pub(crate) last_phase: Option<(i64, std::mem::Discriminant<janner_core::pomodoro::Phase>)>,
     /// The day the planner was last backed up (opening backs it up).
-    backed_up: NaiveDate,
+    pub(crate) backed_up: NaiveDate,
     /// The calendars kept fresh (calendar.rs), made at the first tick.
-    calendars: Option<janner_core::calendar::Sync>,
+    pub(crate) calendars: Option<janner_core::calendar::Sync>,
     pub pane: Pane,
     /// The details' selected item, an index into the task's items.
     pub detail_item: usize,
@@ -298,7 +149,7 @@ pub struct Janner {
     /// selected stays as it was then.
     pub meeting: Option<(janner_core::calendar::Event, Spot)>,
     /// The note box's text as of its last change (markdown_edit.rs).
-    note_text: String,
+    pub(crate) note_text: String,
     /// A pane border being dragged.
     pub dragging: Option<Divider>,
     pub focus: FocusHandle,
@@ -313,19 +164,19 @@ pub struct Janner {
     pub list_timeline: crate::calendar::TimelineScroll,
     pub details_timeline: crate::calendar::TimelineScroll,
     pub booker_timeline: crate::calendar::TimelineScroll,
-    _subscriptions: Vec<Subscription>,
+    pub(crate) _subscriptions: Vec<Subscription>,
     /// Follows the system between light and dark, when the settings say.
-    _appearance: Subscription,
-    _tick: gpui_kit::Task<()>,
+    pub(crate) _appearance: Subscription,
+    pub(crate) _tick: gpui_kit::Task<()>,
     /// The menu bar item (macOS; status.rs), the task its clicks come in
     /// by, and the panel a click opens (panel.rs), while it's open.
     pub menu_bar: Option<MenuBar>,
-    _menu_clicks: Option<gpui_kit::Task<()>>,
+    pub(crate) _menu_clicks: Option<gpui_kit::Task<()>>,
     pub panel: Option<AnyWindowHandle>,
     /// The capture box, while it's open (capture.rs).
     pub capture: Option<AnyWindowHandle>,
     /// The shortcut from any app to it, listened for while this lives.
-    _capture_shortcut: Option<crate::capture::Shortcut>,
+    pub(crate) _capture_shortcut: Option<crate::capture::Shortcut>,
     /// Time away from the running task, asked about (away.rs), and what
     /// watches for it.
     pub away: Option<Away>,
@@ -473,128 +324,6 @@ impl Janner {
         janner
     }
 
-    /// What the CLI wrote; the clock and the rating's bar move on.
-    fn tick(&mut self, cx: &mut Context<Self>) {
-        match self.planner.catch_up() {
-            Ok(true) => self.cursor.rebuild(&self.planner, true),
-            Ok(false) => {}
-            Err(e) => eprintln!("janner: {e}"),
-        }
-        if self
-            .rating
-            .as_ref()
-            .is_some_and(|r| r.until <= Instant::now())
-        {
-            self.rating = None;
-        }
-        if self.focus_view && !self.focus_shown() {
-            self.focus_view = false;
-        }
-        self.pomodoro_tick();
-        self.calendars_tick();
-        self.watch_away();
-        // Open past midnight: the new day's backup (backup.rs; opening
-        // made the first).
-        let today = self.planner.local_now().date_naive();
-        if self.backed_up != today {
-            self.backed_up = today;
-            if let Err(e) = self.planner.backup_daily() {
-                eprintln!("janner: {e}");
-            }
-        }
-        self.refresh_menu_bar();
-        cx.notify();
-    }
-
-    /// Hard pomodoros' steps (work stopped for its break, the break
-    /// ended), and each turn told by a notification: those, and soft
-    /// ones' break earned and break over. Not on opening, nor for a step
-    /// long past (a Janner closed meanwhile catching up).
-    fn pomodoro_tick(&mut self) {
-        use janner_core::pomodoro::Phase;
-        let pomodoro = self.settings.pomodoro;
-        let now = self.planner.now();
-        let fresh = chrono::TimeDelta::minutes(2);
-        let before = self.planner.pomodoro(&pomodoro, now);
-        let name = self
-            .planner
-            .running()
-            .map(|s| self.planner.session_name(s))
-            .unwrap_or_default();
-        match self.planner.pomodoro_step(&pomodoro, now) {
-            Ok(Some(done)) => {
-                if let Err(e) = self.planner.record(done.change) {
-                    eprintln!("janner: {e}");
-                }
-                self.cursor.rebuild(&self.planner, true);
-                let told = match before {
-                    Some(Phase::Earned { over }) if over < fresh => Some((
-                        "Pomodoro done: break time",
-                        done.summary
-                            .trim_start_matches("Pomodoro done: ")
-                            .to_string(),
-                    )),
-                    Some(Phase::Rested { over }) if over < fresh => Some((
-                        "Break's over",
-                        match self.planner.last_work_task() {
-                            Some(task) => format!(
-                                "Back to {}? r gets back to it, w on something else.",
-                                task.title
-                            ),
-                            None => "w starts on something.".to_string(),
-                        },
-                    )),
-                    _ => None,
-                };
-                if let Some((title, body)) = told {
-                    self.notify(title, &body);
-                }
-                self.to_say = Some(done.summary);
-            }
-            Ok(None) => {}
-            Err(e) => eprintln!("janner: {e}"),
-        }
-        // Soft ones' turns: the phase changing under the same session.
-        let after = self.planner.pomodoro(&pomodoro, now);
-        let session = self.planner.running().map(|s| s.id);
-        let seen = session
-            .zip(after)
-            .map(|(id, p)| (id, std::mem::discriminant(&p)));
-        let last = std::mem::replace(&mut self.last_phase, seen);
-        let same_session = last.zip(seen).is_some_and(|(a, b)| a.0 == b.0);
-        if pomodoro.mode == janner_core::pomodoro::Mode::Soft && same_session && last != seen {
-            match after {
-                Some(Phase::Earned { .. }) => self.notify(
-                    "Break earned",
-                    &format!(
-                        "{} on {name}. b takes the break.",
-                        janner_core::quick_add::format_estimate(i64::from(pomodoro.work))
-                    ),
-                ),
-                Some(Phase::Rested { .. }) => {
-                    let body = match self.planner.last_work_task() {
-                        Some(task) => {
-                            format!(
-                                "Back to {}? r gets back to it, w on something else.",
-                                task.title
-                            )
-                        }
-                        None => "w starts on something.".to_string(),
-                    };
-                    self.notify("Break's over", &body)
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// A notification, with the pomodoros' sound setting.
-    fn notify(&self, title: &str, body: &str) {
-        if let Some(notifier) = &self.notifier {
-            notifier.send(title, body, self.settings.pomodoro.sound);
-        }
-    }
-
     /// Janner's data dir: where the settings are.
     pub fn data_dir(&self) -> Option<PathBuf> {
         Some(self.settings_path.as_ref()?.parent()?.to_path_buf())
@@ -616,19 +345,6 @@ impl Janner {
             _ if self.cursor.shows_day() => None,
             _ => self.selected_task(),
         }
-    }
-
-    /// Project `id`'s dot coloured (from its sidebar menu).
-    pub fn set_project_color(
-        &mut self,
-        id: i64,
-        color: Option<janner_core::color::ProjectColor>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let result = self.planner.set_project_color(id, color);
-        self.act(result, window, cx);
-        cx.notify();
     }
 
     pub fn notice(&self, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
@@ -653,7 +369,7 @@ impl Janner {
         }
     }
 
-    fn done(&mut self, done: Done, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn done(&mut self, done: Done, window: &mut Window, cx: &mut Context<Self>) {
         if done.change.is_empty() {
             return;
         }
@@ -708,37 +424,6 @@ impl Janner {
         }
     }
 
-    /// The running session's rating window, while it's open.
-    pub fn rating_open(&self) -> Option<i64> {
-        let rating = self.rating.as_ref()?;
-        (rating.until > Instant::now()).then_some(rating.session)
-    }
-
-    /// The focus view shows while something runs, or while focus is asked.
-    pub fn focus_shown(&self) -> bool {
-        self.focus_view && (self.planner.running().is_some() || self.rating_open().is_some())
-    }
-
-    fn rate(&mut self, session: i64, focus: u8, window: &mut Window, cx: &mut Context<Self>) {
-        self.rating = None;
-        let done = match self.planner.rate(session, focus) {
-            Ok(done) => done,
-            Err(e) => return self.error(e.to_string(), window, cx),
-        };
-        if let Err(e) = self.planner.record_with_last(done.change) {
-            self.error(e.to_string(), window, cx);
-        }
-        self.cursor.rebuild(&self.planner, true);
-        self.notice(format!("{} u undoes.", done.summary), window, cx);
-    }
-
-    pub fn rate_now(&mut self, focus: u8, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(session) = self.rating_open() {
-            self.rate(session, focus, window, cx);
-            cx.notify();
-        }
-    }
-
     pub fn show_view(&mut self, view: View, cx: &mut Context<Self>) {
         self.cursor.show_view(&self.planner, view);
         self.scroll_to_selection();
@@ -782,7 +467,12 @@ impl Janner {
 
     /// `<` and `>`: the border to the right of the focused pane (the
     /// details': on their left) a step left or right.
-    fn nudge_divider(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn nudge_divider(
+        &mut self,
+        right: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         const STEP: i32 = 2;
         let step = if right { STEP } else { -STEP };
         match self.pane {
@@ -797,285 +487,7 @@ impl Janner {
         }
     }
 
-    /// `:pomodoro`'s line saved: the settings as it says, or the box
-    /// kept open saying what's wrong.
-    fn set_pomodoro(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.settings.pomodoro.parse(text, self.planner.now()) {
-            Ok(pomodoro) => {
-                self.close_line(window, cx);
-                if pomodoro.mode != janner_core::pomodoro::Mode::Off
-                    && let Some(notifier) = &self.notifier
-                {
-                    notifier.ask();
-                }
-                self.settings.pomodoro = pomodoro;
-                self.save_settings(window, cx);
-                self.notice(pomodoro.describe(), window, cx);
-            }
-            Err(e) => {
-                if let Some(line) = self.line.as_mut() {
-                    line.error = Some(e);
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// The calendars' meetings read again when there's something new;
-    /// what went wrong, said once.
-    fn calendars_tick(&mut self) {
-        if self.calendars.is_none() {
-            self.calendars = self
-                .data_dir()
-                .map(|d| janner_core::calendar::Sync::new(&d));
-        }
-        let today = self.planner.today();
-        let Some(fresh) = self
-            .calendars
-            .as_mut()
-            .and_then(|sync| sync.tick(&self.settings.calendars, today))
-        else {
-            return;
-        };
-        self.planner.set_events(fresh.events);
-        if let Some(error) = fresh.errors.first() {
-            self.to_say = Some(format!("Calendars: {error}"));
-        }
-    }
-
-    /// `:calendars`' line saved: the links kept, and read at once.
-    fn set_calendars(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_line(window, cx);
-        let links = janner_core::calendar::links(text);
-        self.settings.calendars = links.join(" ");
-        self.save_settings(window, cx);
-        if let Some(sync) = self.calendars.as_mut() {
-            sync.refresh();
-        }
-        self.calendars_tick();
-        let said = match links.len() {
-            0 => "No calendars.".to_string(),
-            n => format!(
-                "Reading {n} calendar{}; their meetings show as busy time in a moment.",
-                if n == 1 { "" } else { "s" }
-            ),
-        };
-        self.notice(said, window, cx);
-        cx.notify();
-    }
-
     // The boxes.
-
-    /// Opens the box for `purpose` with `text`, the cursor `cursor` chars
-    /// in.
-    pub fn open(
-        &mut self,
-        purpose: Purpose,
-        text: String,
-        cursor: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let at = text
-            .char_indices()
-            .nth(cursor)
-            .map_or(text.len(), |(i, _)| i);
-        let editor = match purpose.multiline() {
-            true => {
-                let state = cx.new(|cx| {
-                    EditorState::new(window, cx)
-                        .language("markdown")
-                        .line_number(false)
-                        .folding(false)
-                        .soft_wrap(true)
-                        .submit_on_enter(true)
-                        .placeholder(purpose.placeholder())
-                });
-                state.update(cx, |state, cx| {
-                    state.set_value(text.clone(), window, cx);
-                    state.set_selected_range(at..at, cx);
-                    state.focus(window, cx);
-                });
-                self.note_text = text.clone();
-                let sub = cx.subscribe_in(&state, window, |this, state, event, window, cx| {
-                    match event {
-                        InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-                        // Lists go on (markdown_edit.rs); the preview under
-                        // it follows.
-                        InputEvent::Change => {
-                            let (after, cursor) = {
-                                let s = state.read(cx);
-                                (s.value().to_string(), s.cursor())
-                            };
-                            let before = std::mem::replace(&mut this.note_text, after.clone());
-                            if let Some(fix) = crate::markdown_edit::fix(&before, &after, cursor) {
-                                state.update(cx, |s, cx| {
-                                    use gpui_kit::EntityInputHandler as _;
-                                    s.set_selected_range(fix.range, cx);
-                                    s.replace_text_in_range(None, &fix.text, window, cx);
-                                    s.set_selected_range(fix.cursor..fix.cursor, cx);
-                                });
-                            }
-                            cx.notify();
-                        }
-                        _ => {}
-                    }
-                });
-                self._subscriptions.push(sub);
-                Editor::Text(state)
-            }
-            false => {
-                let state =
-                    cx.new(|cx| InputState::new(window, cx).placeholder(purpose.placeholder()));
-                state.update(cx, |state, cx| {
-                    state.set_value(text.clone(), window, cx);
-                    state.set_selected_range(at..at, cx);
-                    state.focus(window, cx);
-                });
-                let sub = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        this.submit(window, cx);
-                    }
-                });
-                self._subscriptions.push(sub);
-                Editor::Line(state)
-            }
-        };
-        self.line = Some(LineBox {
-            purpose,
-            editor,
-            error: None,
-            completion: None,
-        });
-        cx.notify();
-    }
-
-    pub fn close_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.line = None;
-        self._subscriptions.clear();
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn line_text(&self, cx: &App) -> String {
-        match self.line.as_ref().map(|l| &l.editor) {
-            Some(Editor::Line(state)) => state.read(cx).value().to_string(),
-            Some(Editor::Text(state)) => state.read(cx).value().to_string(),
-            None => String::new(),
-        }
-    }
-
-    /// Saves the box; on a mistake it stays open, saying what's wrong.
-    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(line) = self.line.as_ref() else {
-            return;
-        };
-        let purpose = line.purpose;
-        let text = self.line_text(cx);
-        if purpose == Purpose::Pomodoro {
-            return self.set_pomodoro(&text, window, cx);
-        }
-        if purpose == Purpose::Calendars {
-            return self.set_calendars(&text, window, cx);
-        }
-        let done = match self.planner.save_input(purpose, &text) {
-            Ok(done) => done,
-            Err(e) => {
-                if let Some(line) = self.line.as_mut() {
-                    line.error = Some(e.to_string());
-                }
-                return cx.notify();
-            }
-        };
-        self.close_line(window, cx);
-        let selected = (self.cursor.week_day, self.cursor.selected);
-        let (task, note) = (done.task, done.note);
-        // Recorded and said, its task selected (`done`); then what the
-        // box says to select (core's `after_input`).
-        self.done(done, window, cx);
-        match self.planner.after_input(purpose, task, note) {
-            After::Keep => (self.cursor.week_day, self.cursor.selected) = selected,
-            After::LastRow => self.cursor.select_end(true),
-            After::Show(view) => {
-                self.show_view(view, cx);
-                self.pane = Pane::Sidebar;
-            }
-            After::Select(row) => self.cursor.select(row, true),
-            After::Task { .. } | After::Nothing => {}
-        }
-    }
-
-    /// Tab on an `@` word: the activities used before that start with
-    /// what's typed (in any case), the most recent first, then those that
-    /// only contain it; each Tab the next.
-    fn complete_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let activities = self.planner.activities();
-        let Some(line) = self.line.as_mut() else {
-            return;
-        };
-        let Editor::Line(state) = &line.editor else {
-            return;
-        };
-        let text = state.read(cx).value().to_string();
-        let byte = state.read(cx).cursor();
-        let cursor = text[..byte.min(text.len())].chars().count();
-        let (start, typed, next) = match &line.completion {
-            Some(c) if c.end == cursor => (c.start, c.typed.clone(), c.next),
-            _ => match quick_add::activity_at(&text, cursor) {
-                Some((start, typed)) => (start, typed, 0),
-                None => return,
-            },
-        };
-        let lower = typed.to_lowercase();
-        let starts = activities
-            .iter()
-            .filter(|a| a.to_lowercase().starts_with(&lower));
-        let contains = activities.iter().filter(|a| {
-            let a = a.to_lowercase();
-            !a.starts_with(&lower) && a.contains(&lower)
-        });
-        let matches = starts.chain(contains).collect::<Vec<_>>();
-        if matches.is_empty() {
-            let error = format!("No activity used yet matches @{typed}.");
-            line.error = Some(error);
-            cx.notify();
-            return;
-        }
-        let word = quick_add::format_activity(matches[next % matches.len()]);
-        let chars = text.chars().collect::<Vec<_>>();
-        let mut new: String = chars[..start].iter().collect();
-        new.push_str(&word);
-        new.extend(&chars[cursor.min(chars.len())..]);
-        let end = start + word.chars().count();
-        let at = new.char_indices().nth(end).map_or(new.len(), |(i, _)| i);
-        line.completion = Some(Completion {
-            start,
-            typed,
-            next: next + 1,
-            end,
-        });
-        state.update(cx, |state, cx| {
-            state.set_value(new, window, cx);
-            state.set_selected_range(at..at, cx);
-        });
-        cx.notify();
-    }
-
-    /// `P`: a new project's line: in the area the view is in, or (from a
-    /// sidebar group's `+`, `Some`) in that group's area, or none.
-    pub fn open_add_project(
-        &mut self,
-        group: Option<Option<i64>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text = match group {
-            None => self.planner.new_project_line(self.cursor.view),
-            Some(Some(area)) => self.planner.new_project_line(View::Area(area)),
-            Some(None) => String::new(),
-        };
-        self.open(Purpose::AddProject, text, 0, window, cx);
-    }
 
     /// Runs `command` (a key's, the palette's, a menu's): what the keys
     /// do, the window's way.
@@ -1094,7 +506,7 @@ impl Janner {
     }
 
     /// One of core's effects (handle.rs) carried out.
-    fn apply(
+    pub(crate) fn apply(
         &mut self,
         effect: janner_core::handle::Effect,
         window: &mut Window,
@@ -1121,7 +533,7 @@ impl Janner {
 
     /// The commands that are the window's own: panes, overlays,
     /// scrolling, its pickers.
-    fn front(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn front(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         use Command as C;
         match command {
             // ⌘Q alone quits the window (the palette's quit, through Run).
@@ -1182,41 +594,8 @@ impl Janner {
         }
     }
 
-    /// The details' item `index` on its own line, as it's written in quick
-    /// add, or the note.
-    pub fn open_item(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.details_task().cloned() else {
-            return;
-        };
-        let task = &task;
-        let items = self.planner.items(task);
-        let Some(item) = items.get(index.min(items.len().saturating_sub(1))).copied() else {
-            return;
-        };
-        self.detail_item = index;
-        let (purpose, text) = match item {
-            Item::Field(field) => (
-                Purpose::Field(task.id, field),
-                self.planner.field_text(task, field),
-            ),
-            Item::Note(id) => {
-                let note = self.planner.notes().iter().find(|n| n.id == id);
-                (
-                    Purpose::EditNote(id),
-                    note.map(|n| n.text.clone()).unwrap_or_default(),
-                )
-            }
-            Item::Description => (
-                Purpose::Describe(task.id),
-                task.description.clone().unwrap_or_default(),
-            ),
-        };
-        let cursor = text.chars().count();
-        self.open(purpose, text, cursor, window, cx);
-    }
-
     /// Ctrl+D and Ctrl+U: the details half a page down or up.
-    fn scroll_details(&self, direction: f32) {
+    pub(crate) fn scroll_details(&self, direction: f32) {
         let half = self.details_scroll.bounds().size.height / 2.;
         let offset = self.details_scroll.offset();
         let max = self.details_scroll.max_offset();
@@ -1224,7 +603,7 @@ impl Janner {
         self.details_scroll.set_offset(point(offset.x, y));
     }
 
-    fn move_item(&mut self, delta: isize) {
+    pub(crate) fn move_item(&mut self, delta: isize) {
         let Some(task) = self.details_task() else {
             return;
         };
@@ -1238,666 +617,11 @@ impl Janner {
 
     // The pickers.
 
-    fn picker_input(
-        &mut self,
-        placeholder: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        let placeholder = placeholder.to_string();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        input.update(cx, |state, cx| state.focus(window, cx));
-        let sub = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
-            InputEvent::Change => {
-                this.reset_selection();
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } => this.pick(window, cx),
-            _ => {}
-        });
-        self._subscriptions.push(sub);
-        input
-    }
-
-    fn reset_selection(&mut self) {
-        match &mut self.overlay {
-            Some(Overlay::Palette { selection, .. })
-            | Some(Overlay::Search { selection, .. })
-            | Some(Overlay::Projects { selection, .. })
-            | Some(Overlay::Slot { selection, .. })
-            | Some(Overlay::Themes { selection, .. }) => *selection = 0,
-            _ => {}
-        }
-    }
-
-    pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.picker_input("words in a task's title, project or notes", window, cx);
-        self.overlay = Some(Overlay::Search {
-            input,
-            selection: 0,
-        });
-        cx.notify();
-    }
-
-    /// Task `id`, found: selected where it shows (closed tasks shown, if
-    /// they were hidden and it's one).
-    pub fn go_to_found(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.cursor.go_to(&self.planner, id) {
-            self.cursor.show_closed = true;
-            self.cursor.rebuild(&self.planner, true);
-            if !self.cursor.go_to(&self.planner, id) {
-                return self.error("It's in no view shown.", window, cx);
-            }
-            self.notice("Closed tasks are shown now; . hides them.", window, cx);
-        }
-        self.pane = Pane::List;
-        self.detail_item = 0;
-        self.scroll_to_selection();
-        cx.notify();
-    }
-
-    pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.picker_input("a command", window, cx);
-        self.overlay = Some(Overlay::Palette {
-            input,
-            selection: 0,
-        });
-        cx.notify();
-    }
-
-    pub fn open_project_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.selected_task() else {
-            return self.error("Select a task to move to a project.", window, cx);
-        };
-        if task.parent_id.is_some() {
-            return self.error(
-                "A subtask is in its task's project; p on the task moves both.",
-                window,
-                cx,
-            );
-        }
-        let task = task.id;
-        let input = self.picker_input("a project, or a new one's name", window, cx);
-        self.overlay = Some(Overlay::Projects {
-            task,
-            input,
-            selection: 0,
-        });
-        cx.notify();
-    }
-
-    pub fn open_slot_picker(
-        &mut self,
-        day: NaiveDate,
-        start: i64,
-        minutes: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let input = self.picker_input("a task, or a new one to make", window, cx);
-        self.overlay = Some(Overlay::Slot {
-            day,
-            start,
-            minutes,
-            input,
-            selection: 0,
-        });
-        cx.notify();
-    }
-
-    pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.overlay = None;
-        self._subscriptions.clear();
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
-    /// How many choices the open picker has.
-    pub fn choice_count(&self, cx: &App) -> usize {
-        match &self.overlay {
-            Some(Overlay::Palette { input, .. }) => palette_entries(&input.read(cx).value()).len(),
-            Some(Overlay::Search { input, .. }) => {
-                self.planner.search(&input.read(cx).value()).len()
-            }
-            Some(Overlay::Themes { input, .. }) => {
-                self.theme_choices(&input.read(cx).value()).len()
-            }
-            Some(Overlay::Projects { input, .. }) => {
-                self.planner.project_choices(&input.read(cx).value()).len()
-            }
-            Some(Overlay::Slot { input, .. }) => self.slot_choices(&input.read(cx).value()).len(),
-            _ => 0,
-        }
-    }
-
-    pub fn slot_choices(&self, query: &str) -> Vec<(SlotChoice, String)> {
-        let selected = self.selected_task().map(|t| t.id);
-        self.views().slot_choices(query, selected)
-    }
-
-    fn move_choice(&mut self, delta: isize, cx: &App) {
-        let last = self.choice_count(cx).saturating_sub(1);
-        match &mut self.overlay {
-            Some(Overlay::Palette { selection, .. })
-            | Some(Overlay::Search { selection, .. })
-            | Some(Overlay::Projects { selection, .. })
-            | Some(Overlay::Slot { selection, .. })
-            | Some(Overlay::Themes { selection, .. }) => {
-                *selection = selection.saturating_add_signed(delta).min(last);
-            }
-            _ => {}
-        }
-    }
-
-    /// Enter in a picker: what it's on.
-    pub fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(overlay) = self.overlay.as_ref() else {
-            return;
-        };
-        match overlay {
-            Overlay::Palette { input, selection } => {
-                let query = input.read(cx).value().to_string();
-                let Some(run) = palette_entries(&query).get(*selection).map(|e| e.run) else {
-                    return;
-                };
-                self.close_overlay(window, cx);
-                self.run(run, window, cx);
-            }
-            Overlay::Search { input, selection } => {
-                let query = input.read(cx).value().to_string();
-                let Some(id) = self
-                    .planner
-                    .search(&query)
-                    .get(*selection)
-                    .map(|h| h.task.id)
-                else {
-                    return;
-                };
-                self.close_overlay(window, cx);
-                self.go_to_found(id, window, cx);
-            }
-            Overlay::Projects {
-                task,
-                input,
-                selection,
-            } => {
-                let task = *task;
-                let choices = self.planner.project_choices(&input.read(cx).value());
-                let Some((choice, _)) = choices.get(*selection).cloned() else {
-                    return;
-                };
-                self.close_overlay(window, cx);
-                let name = match choice {
-                    ProjectChoice::Inbox => None,
-                    ProjectChoice::Project(p) => {
-                        self.planner.project(Some(p)).map(|p| p.name.clone())
-                    }
-                    ProjectChoice::New(name) => Some(name),
-                };
-                let result = self.planner.move_to(task, name.as_deref());
-                self.act(result, window, cx);
-            }
-            Overlay::Slot {
-                day,
-                start,
-                minutes,
-                input,
-                selection,
-            } => {
-                let (day, start, minutes) = (*day, *start, *minutes);
-                let choices = self.slot_choices(&input.read(cx).value());
-                let Some((choice, _)) = choices.get(*selection).cloned() else {
-                    return;
-                };
-                self.close_overlay(window, cx);
-                let result = match choice {
-                    SlotChoice::Task(id) => self.planner.book(id, day, start, minutes),
-                    SlotChoice::New(line) => self.planner.add_in_slot(&line, day, start, minutes),
-                };
-                self.act(result, window, cx);
-            }
-            Overlay::Themes { input, selection } => {
-                let choices = self.theme_choices(&input.read(cx).value());
-                let Some(name) = choices.get(*selection).cloned() else {
-                    return;
-                };
-                self.close_overlay(window, cx);
-                self.choose_theme(name, window, cx);
-            }
-            Overlay::Book(_) | Overlay::Help => {}
-        }
-    }
-
     // Themes.
-
-    /// A palette entry's work.
-    pub fn run(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
-        match run {
-            Run::Command(command, _) => {
-                self.run_command(command, window, cx);
-                self.scroll_to_selection();
-            }
-            Run::Theme => self.open_themes(window, cx),
-            Run::Appearance => self.cycle_appearance(window, cx),
-            Run::Quit => cx.quit(),
-        }
-    }
-
-    /// The themes' names for what's typed, the one in use first.
-    pub fn theme_choices(&self, query: &str) -> Vec<SharedString> {
-        let mut names = self
-            .families
-            .iter()
-            .map(|f| f.name.clone())
-            .filter(|name| subsequence(name, query.trim()))
-            .collect::<Vec<_>>();
-        names.sort_by_key(|name| name.as_ref() != self.settings.theme);
-        names
-    }
-
-    fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.picker_input("a theme", window, cx);
-        self.overlay = Some(Overlay::Themes {
-            input,
-            selection: 0,
-        });
-        cx.notify();
-    }
-
-    /// Shows the theme in the settings, light or dark as they say; the
-    /// Default when there's none by its name.
-    pub fn apply_theme(&self, window: &mut Window, cx: &mut App) {
-        let family = self
-            .families
-            .iter()
-            .find(|f| f.name.as_ref() == self.settings.theme)
-            .or(self.families.first());
-        if let Some(family) = family {
-            crate::themes::apply(family, self.settings.appearance, window, cx);
-        }
-    }
-
-    fn choose_theme(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.theme = name.to_string();
-        self.save_settings(window, cx);
-        self.apply_theme(window, cx);
-        self.notice(format!("Theme: {name}."), window, cx);
-        cx.notify();
-    }
-
-    fn cycle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.appearance = self.settings.appearance.next();
-        self.save_settings(window, cx);
-        self.apply_theme(window, cx);
-        let said = match self.settings.appearance {
-            Appearance::System => "Light or dark as the system is.",
-            Appearance::Light => "Light.",
-            Appearance::Dark => "Dark.",
-        };
-        self.notice(said, window, cx);
-        cx.notify();
-    }
 
     // Booking.
 
-    /// `o`: the booking picker for the selected task, on the day the view
-    /// plans (the next once it has no room left), at the next free time
-    /// it fits.
-    pub fn open_booker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.selected_task() else {
-            return self.error("Select a task to book.", window, cx);
-        };
-        let day = self.cursor.planned_day(&self.planner);
-        self.overlay = Some(Overlay::Book(Booker::for_task(&self.planner, task.id, day)));
-        cx.notify();
-    }
-
-    fn booker_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Overlay::Book(booker)) = &mut self.overlay else {
-            return;
-        };
-        match booker.key(key, &self.planner) {
-            Step::Stay => {}
-            Step::Tell(what) => self.notice(what, window, cx),
-            Step::Cancel => return self.close_overlay(window, cx),
-            Step::Book => {
-                let result = booker.book(&mut self.planner);
-                self.close_overlay(window, cx);
-                return self.act(result, window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    /// A click on the booking picker's row starting at `row` (minutes):
-    /// the slot starts there; dragging to `row` sets where it ends.
-    pub fn booker_at(&mut self, row: i64, dragging: bool, cx: &mut Context<Self>) {
-        if let Some(Overlay::Book(booker)) = &mut self.overlay {
-            booker.at(row, dragging);
-        }
-        cx.notify();
-    }
-
-    /// A slot dragged out on a timeline, from the row starting at `from`
-    /// to the one at `to` (minutes): shaded as it goes, then what goes
-    /// in it.
-    pub fn drag_slot(&mut self, day: NaiveDate, from: i64, to: i64, cx: &mut Context<Self>) {
-        let start = match self.drag {
-            Some((on, start, _)) if on == day => start,
-            _ => from,
-        };
-        self.drag = Some((day, start, to));
-        cx.notify();
-    }
-
-    pub fn dragged(&self) -> Option<(NaiveDate, i64, i64)> {
-        let (day, start, to) = self.drag?;
-        Some((day, start.min(to), start.max(to)))
-    }
-
-    /// A booking grabbed at the row starting at `row`: to move it, or
-    /// (`resize`, its last row) make it longer or shorter.
-    #[allow(clippy::too_many_arguments)]
-    pub fn grab_booking(
-        &mut self,
-        booking: i64,
-        day: NaiveDate,
-        start: i64,
-        minutes: i64,
-        row: i64,
-        resize: bool,
-        pressed_y: f32,
-        cx: &mut Context<Self>,
-    ) {
-        self.moving = Some(Moving {
-            pressed_y,
-            booking,
-            day,
-            start,
-            minutes,
-            grab: row - start,
-            resize,
-            moved: false,
-        });
-        cx.notify();
-    }
-
-    /// The grabbed booking dragged over the row starting at `row`, on its
-    /// day: there, or ending there.
-    pub fn drag_booking(&mut self, day: NaiveDate, row: i64, y: f32, cx: &mut Context<Self>) {
-        /// How far the pointer goes before a grab's a drag.
-        const SLACK: f32 = 5.;
-        let Some(moving) = &mut self.moving else {
-            return;
-        };
-        if moving.day != day || (!moving.moved && (y - moving.pressed_y).abs() < SLACK) {
-            return;
-        }
-        let (start, minutes) = match moving.resize {
-            true => (
-                moving.start,
-                (row + crate::calendar::STEP - moving.start)
-                    .clamp(BOOKING_STEP, DAY_MINUTES - moving.start),
-            ),
-            false => (
-                (row - moving.grab).clamp(0, DAY_MINUTES - moving.minutes),
-                moving.minutes,
-            ),
-        };
-        if (start, minutes) != (moving.start, moving.minutes) {
-            (moving.start, moving.minutes, moving.moved) = (start, minutes, true);
-            cx.notify();
-        }
-    }
-
-    pub fn finish_drag(&mut self, step: i64, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(moving) = self.moving.take() {
-            let task = self
-                .planner
-                .bookings()
-                .iter()
-                .find(|b| b.id == moving.booking)
-                .map(|b| b.task_id);
-            match (moving.moved, task) {
-                (true, _) => {
-                    let done = self.planner.move_booking(
-                        moving.booking,
-                        moving.day,
-                        moving.start,
-                        moving.minutes,
-                    );
-                    self.act(done, window, cx);
-                }
-                (false, Some(task)) => self.go_to_task(task, window, cx),
-                (false, None) => {}
-            }
-            return cx.notify();
-        }
-        let Some((day, from, to)) = self.dragged() else {
-            return;
-        };
-        self.drag = None;
-        self.open_slot_picker(day, from, to + step - from, window, cx);
-    }
-
     // Keys.
 
-    /// A key while the panes have them (no box, no picker but the
-    /// booking one): the TUI's keys.
-    /// Where the selection is: a meeting shows while it stays put.
-    pub fn spot(&self) -> Spot {
-        let c = &self.cursor;
-        (
-            c.view,
-            c.week_day,
-            c.selected,
-            c.week_offset,
-            c.month_offset,
-        )
-    }
-
-    /// The meeting `event` in the details.
-    pub fn show_meeting(&mut self, event: janner_core::calendar::Event, cx: &mut Context<Self>) {
-        // From the list's timeline, so the list is focused, as a click on
-        // a task there makes it (the sidebar's summary would show instead).
-        if self.pane == Pane::Sidebar {
-            self.pane = Pane::List;
-        }
-        self.meeting = Some((event, self.spot()));
-        cx.notify();
-    }
-
-    /// The meeting shown in the details, if one's still to show.
-    pub fn shown_meeting(&self) -> Option<&janner_core::calendar::Event> {
-        self.meeting
-            .as_ref()
-            .filter(|(_, spot)| *spot == self.spot() && self.pane != Pane::Sidebar)
-            .map(|(event, _)| event)
-    }
-
-    pub fn list_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
-        // Esc lets a meeting in the details go.
-        if key == Key::Esc && self.meeting.take().is_some() {
-            return cx.notify();
-        }
-        // Just after work ends, 1–5 rate it rather than pick views.
-        if let Key::Char(c @ '1'..='5') = key
-            && let Some(session) = self.rating_open()
-        {
-            self.rate(session, c as u8 - b'0', window, cx);
-            return cx.notify();
-        }
-        if self.focus_shown() {
-            match key {
-                Key::Esc | Key::Char('f') => {
-                    self.focus_view = false;
-                    return cx.notify();
-                }
-                Key::Char('w' | 's' | 'n' | 'i' | 'b' | 'm' | 'r' | 'x' | '{' | '}') => {}
-                _ => return,
-            }
-        }
-        // The TUI's q and Ctrl+C: the window quits on ⌘Q alone.
-        if matches!(key, Key::Char('q') | Key::CtrlC) {
-            return;
-        }
-        if let Some(command) = control::command_for(key, self.pane, &self.cursor) {
-            self.run_command(command, window, cx);
-        }
-        self.scroll_to_selection();
-        cx.notify();
-    }
-
-    /// Every key down in the window: the open box's and pickers' few
-    /// (the inputs take the rest), else the panes'. True when taken.
-    pub fn key_down(
-        &mut self,
-        keystroke: &Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let key = key_of(keystroke);
-        if self.line.is_some() {
-            match key {
-                Some(Key::Esc) => self.close_line(window, cx),
-                Some(Key::Tab) => self.complete_activity(window, cx),
-                _ => return false,
-            }
-            return true;
-        }
-        // The away question takes the keys, but not Cmd's.
-        if self.away.is_some() && !keystroke.modifiers.platform {
-            self.away_key(keystroke, window, cx);
-            return true;
-        }
-        match &self.overlay {
-            // j k (or the arrows, Space) scroll it; any other key closes.
-            Some(Overlay::Help) => {
-                let by = match keystroke.key.as_str() {
-                    "j" | "down" => 60.,
-                    "k" | "up" => -60.,
-                    "space" | "pagedown" => 400.,
-                    "pageup" => -400.,
-                    _ => {
-                        self.overlay = None;
-                        return true;
-                    }
-                };
-                let handle = &self.panel_scroll;
-                let offset = handle.offset();
-                let y = (-f32::from(offset.y) + by).clamp(0., f32::from(handle.max_offset().y));
-                handle.set_offset(point(offset.x, px(-y)));
-                cx.notify();
-                return true;
-            }
-            Some(Overlay::Book(_)) => {
-                if let Some(key) = key {
-                    self.booker_key(key, window, cx);
-                }
-                return true;
-            }
-            Some(
-                Overlay::Palette { .. }
-                | Overlay::Search { .. }
-                | Overlay::Projects { .. }
-                | Overlay::Slot { .. }
-                | Overlay::Themes { .. },
-            ) => {
-                match key {
-                    Some(Key::Esc) => self.close_overlay(window, cx),
-                    Some(Key::Down) => self.move_choice(1, cx),
-                    Some(Key::Up) => self.move_choice(-1, cx),
-                    Some(Key::Tab) => self.complete_palette(window, cx),
-                    _ => return false,
-                }
-                cx.notify();
-                return true;
-            }
-            None => {}
-        }
-        match key {
-            Some(key) => {
-                self.list_key(key, window, cx);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Tab in the palette: the picked command's name.
-    fn complete_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Overlay::Palette { input, selection }) = &mut self.overlay else {
-            return;
-        };
-        let query = input.read(cx).value().to_string();
-        if let Some(entry) = palette_entries(&query).get(*selection) {
-            let name = entry.name.to_string();
-            *selection = 0;
-            input.update(cx, |state, cx| {
-                let end = name.len();
-                state.set_value(name, window, cx);
-                state.set_selected_range(end..end, cx);
-            });
-        }
-    }
-
     // What the keys do.
-
-    pub fn toggle_status_of(
-        &mut self,
-        id: i64,
-        status: Status,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let result = self.planner.toggle_status(id, status);
-        self.act(result, window, cx);
-    }
-
-    /// Work on task `id`; on the one that runs, stop.
-    pub fn toggle_work(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .planner
-            .running()
-            .is_some_and(|s| s.task_id == Some(id))
-        {
-            let result = self.planner.stop();
-            return self.act(result, window, cx);
-        }
-        let result = self.planner.work_on(id);
-        self.act(result, window, cx);
-    }
-
-    /// From the strip: the task being worked on, selected in a view that
-    /// lists it, its details beside.
-    pub fn go_to_running(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.planner.running().and_then(|s| s.task_id) {
-            self.go_to_task(id, window, cx);
-        }
-    }
-
-    /// A task's name, clicked (the strip's, a subtask's, a parent's):
-    /// selects it in the list, in this view if it's there (`Cursor::go_to`).
-    pub fn go_to_task(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.cursor.go_to(&self.planner, id) {
-            self.pane = Pane::List;
-            self.detail_item = 0;
-            self.scroll_to_selection();
-        } else {
-            self.notice("It's in no view shown; . shows closed tasks.", window, cx);
-        }
-        cx.notify();
-    }
-
-    /// `f`: the session alone, large; with nothing running, how to start.
-    fn open_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.planner.running().is_none() {
-            return self.notice(
-                "Nothing is running: w works on the selected task.",
-                window,
-                cx,
-            );
-        }
-        self.focus_view = true;
-    }
 }
