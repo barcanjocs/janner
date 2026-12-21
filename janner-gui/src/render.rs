@@ -652,7 +652,7 @@ impl Janner {
         let view = self.cursor.view;
         let names_project = (view.by_day() || view == View::Overview) && task.parent_id.is_none();
         let details = self.views().row_details(task, under, names_project);
-        let menu = self.task_menu(task);
+        let menu = self.task_menu(task, None);
         let row = div()
             .id(ElementId::named_usize("row", index))
             .h_flex()

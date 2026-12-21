@@ -810,6 +810,46 @@ mod tests {
     }
 
     #[test]
+    fn a_task_comes_off_a_day_or_one_booking_at_a_time() {
+        let mut tmp = Tmp::new();
+        let today = tmp.planner.today();
+        let thursday = today + chrono::Days::new(3);
+        let id = tmp.add("review");
+        for (start, minutes) in [(10 * 60, 60), (15 * 60, 30)] {
+            let done = tmp.planner.book(id, thursday, start, minutes).unwrap();
+            tmp.planner.record(done.change).unwrap();
+        }
+        assert_eq!(tmp.planner.bookings_of(id).count(), 2);
+        // Off a day it isn't on: said, nothing changed.
+        assert!(tmp.planner.take_off_day(id, today).is_err());
+        // Off Thursday: both of that day's go; undo brings them back.
+        let done = tmp.planner.take_off_day(id, thursday).unwrap();
+        assert!(
+            done.summary.starts_with("Took review off "),
+            "{}",
+            done.summary
+        );
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(tmp.planner.bookings_of(id).count(), 0);
+        tmp.planner.undo().unwrap();
+        assert_eq!(tmp.planner.bookings_of(id).count(), 2);
+        // One booking alone (the details' ✕).
+        let first = tmp.planner.bookings_of(id).next().unwrap().id;
+        let done = tmp.planner.remove_booking(first).unwrap();
+        assert!(done.summary.contains("10:00–11:00"), "{}", done.summary);
+        tmp.planner.record(done.change).unwrap();
+        let left = tmp
+            .planner
+            .bookings_of(id)
+            .map(|b| b.id)
+            .collect::<Vec<_>>();
+        assert_eq!(left.len(), 1);
+        assert_ne!(left[0], first);
+        tmp.planner.undo().unwrap();
+        assert_eq!(tmp.planner.bookings_of(id).count(), 2);
+    }
+
+    #[test]
     fn catch_up_takes_in_other_writes_and_forgets_undo() {
         let mut tmp = Tmp::new();
         let id = tmp.add("call the bank");

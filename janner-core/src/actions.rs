@@ -400,6 +400,40 @@ impl Planner {
         Ok(Done::new(change, summary, Some(id)))
     }
 
+    /// Task `id` taken off `day`: its bookings that day gone. Only ever
+    /// takes off (`toggle_day` books too).
+    pub fn take_off_day(&mut self, id: i64, day: NaiveDate) -> Result<Done, DbError> {
+        let task = self.task_or_err(id)?;
+        let when = fmt_day(day, self.today());
+        if !self.bookings_of(id).any(|b| b.day == day) {
+            return Err(DbError::Invalid(format!(
+                "{} isn't booked for {when}.",
+                task.title
+            )));
+        }
+        let title = task.title.clone();
+        let (_, change) = self.db.toggle_day(id, day)?;
+        Ok(Done::new(
+            change,
+            format!("Took {title} off {when}."),
+            Some(id),
+        ))
+    }
+
+    /// Booking `id` taken away (the details' ✕ on it).
+    pub fn remove_booking(&mut self, id: i64) -> Result<Done, DbError> {
+        let (booking, change) = self.db.delete_booking(id)?;
+        let title = self
+            .task(booking.task_id)
+            .map_or(String::new(), |t| t.title.clone());
+        let when = crate::describe::fmt_booked(booking.slot(), self.today());
+        Ok(Done::new(
+            change,
+            format!("Took {title} off {when}."),
+            Some(booking.task_id),
+        ))
+    }
+
     /// Books task `id` on `day` from `start` for `minutes` (minutes from
     /// midnight).
     pub fn book(

@@ -239,7 +239,9 @@ impl Janner {
 
     /// A task's menu, as it stands: its session, its status, editing,
     /// when it's for, where it goes; moving it where the list is in order.
-    pub fn task_menu(&self, task: &Task) -> Vec<Entry> {
+    /// `day`: the week's or month's day it was right-clicked on, to offer
+    /// taking it off that day.
+    pub fn task_menu(&self, task: &Task, day: Option<chrono::NaiveDate>) -> Vec<Entry> {
         let running = self
             .planner
             .running()
@@ -274,13 +276,40 @@ impl Janner {
         if task.parent_id.is_none() {
             entries.push(run("Add a subtask…", 'A'));
         }
+        // Booked then already: the same items take it off (they toggle).
+        let today = self.planner.today();
+        let tomorrow = today + chrono::Days::new(1);
+        let booked_on = |d| self.planner.bookings_of(task.id).any(|b| b.day == d);
         entries.extend([
             Entry::Separator,
-            run("For today", 't'),
-            Entry::Named("For tomorrow".to_string(), Command::Schedule(1)),
-            run("Book a slot…", 'o'),
-            run("Move to project…", 'p'),
+            run(
+                match booked_on(today) {
+                    true => "Take off today",
+                    false => "For today",
+                },
+                't',
+            ),
+            Entry::Named(
+                match booked_on(tomorrow) {
+                    true => "Take off tomorrow",
+                    false => "For tomorrow",
+                }
+                .to_string(),
+                Command::Schedule(1),
+            ),
         ]);
+        // On another day of the week or month it's booked: off that one.
+        if let Some(day) = day
+            && day != today
+            && day != tomorrow
+            && booked_on(day)
+        {
+            entries.push(Entry::Named(
+                format!("Take off {}", day.format("%a %-d %b")),
+                Command::TakeOff(day),
+            ));
+        }
+        entries.extend([run("Book a slot…", 'o'), run("Move to project…", 'p')]);
         if self.cursor.is_board() {
             entries.extend([
                 Entry::Separator,

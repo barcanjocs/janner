@@ -147,6 +147,15 @@ A task with a due date and less booked than it still needs (its estimate
 minus the work so far, or with no estimate, nothing booked at all) shows
 in Today's *Needs booking* group, so nothing slips until it's late.
 
+**Taking a task off a day:** `t` takes it off today, as it books it
+(it toggles), and `:schedule-tomorrow` tomorrow; in the desktop app's
+right-click menu they say *Take off today* and *Take off tomorrow* when
+it's booked then. On a task in a day of the week or the month, the menu
+also offers *Take off Thu 24 Dec* for that day. In the desktop app's
+details, a ✕ beside each booking from today on takes that one away;
+with the keyboard, edit the *on* field (`e` on it) and delete the day.
+`u` undoes any of them.
+
 The finished task stays in your history, without the rule, so reopening
 it doesn't make a second next one. To stop a task repeating, edit it and
 delete its `every:` word, or delete it.

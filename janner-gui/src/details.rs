@@ -332,8 +332,13 @@ impl Janner {
         let mut lines = vec![section(&theme, "Bookings", bookings.len().to_string())];
         for booking in bookings.iter().rev() {
             let outcome = self.planner.booking_outcome(task.id, booking);
+            // From today on, a ✕ takes it away (past ones are what
+            // happened; z lets go of a missed one).
+            let removable = booking.day >= today;
+            let id = booking.id;
             lines.push(
                 div()
+                    .group("booking")
                     .h_flex()
                     .gap_2()
                     .text_sm()
@@ -344,9 +349,33 @@ impl Janner {
                     )
                     .child(
                         div()
+                            .flex_1()
                             .text_color(style::tone(outcome.tone, cx))
                             .child(outcome.text),
-                    ),
+                    )
+                    .when(removable, |line| {
+                        line.child(
+                            div()
+                                .id(ElementId::named_usize("unbook", id as usize))
+                                .px_1()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .text_color(theme.muted_foreground.opacity(0.0))
+                                .group_hover("booking", |x| x.text_color(theme.muted_foreground))
+                                .hover(|x| x.text_color(theme.danger).bg(theme.list_hover))
+                                .tooltip(|window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        "Take it off this day",
+                                    )
+                                    .build(window, cx)
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let result = this.planner.remove_booking(id);
+                                    this.act(result, window, cx);
+                                }))
+                                .child("✕"),
+                        )
+                    }),
             );
         }
         lines

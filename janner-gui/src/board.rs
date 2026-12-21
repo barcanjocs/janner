@@ -177,7 +177,7 @@ impl Janner {
             id,
             title: task.title.clone().into(),
         };
-        let menu = self.task_menu(task);
+        let menu = self.task_menu(task, None);
         let element = div()
             .id(ElementId::named_usize("card", id as usize))
             .v_flex()

@@ -97,6 +97,8 @@ pub enum Command {
     Undo,
     /// What undo took back, put back (`U`).
     Redo,
+    /// The selected task taken off a day (the week's or month's menu).
+    TakeOff(chrono::NaiveDate),
     ToggleClosed,
     /// W: a box to work on something new.
     WorkNew,

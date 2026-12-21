@@ -454,11 +454,16 @@ impl Cursor {
 
     /// The day selected in the week or the month.
     pub fn selected_day(&self, planner: &Planner) -> NaiveDate {
+        self.column_day(planner, self.week_day)
+    }
+
+    /// The day the week's or the month's column `index` is.
+    pub fn column_day(&self, planner: &Planner, index: usize) -> NaiveDate {
         let first = match self.view {
             View::Month => month_grid(planner.today(), self.month_offset).1,
             _ => week_start(planner.today(), self.week_offset),
         };
-        first + Days::new(self.week_day as u64)
+        first + Days::new(index as u64)
     }
 
     /// Goes to task `id`: selected where the view lists it, else in the

@@ -247,6 +247,10 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
                 })),
             ]
         }
+        C::TakeOff(day) => match task_id {
+            Some(id) => vec![Effect::Act(planner.take_off_day(id, day))],
+            None => error("Select a task to take off a day."),
+        },
         C::Schedule(days) => match task_id {
             Some(id) => vec![Effect::Act(planner.toggle_day(id, days))],
             None => error("Select a task to book."),

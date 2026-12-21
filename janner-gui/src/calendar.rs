@@ -586,7 +586,7 @@ impl Janner {
             (_, status, false) => janner_core::describe::mark(status),
         };
         let selected = self.cursor.week_day == day_index && self.cursor.selected == index;
-        let menu = self.task_menu(task);
+        let menu = self.task_menu(task, Some(self.cursor.column_day(&self.planner, day_index)));
         // The whole title on hover, and its project: the column cuts it.
         let place = self.planner.place_name(task);
         let full = match place {

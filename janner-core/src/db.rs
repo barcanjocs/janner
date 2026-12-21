@@ -699,6 +699,24 @@ impl Db {
         Ok((booked, change))
     }
 
+    /// Booking `id` deleted; the booking it was.
+    pub fn delete_booking(&mut self, id: i64) -> Result<(Booking, Change), DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let booking = tx
+            .query_row(
+                &format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"),
+                [id],
+                read_booking,
+            )
+            .optional()?
+            .map_or_else(|| invalid(format!("There's no booking #{id}.")), Ok)?;
+        tx.execute("DELETE FROM bookings WHERE id = ?1", [id])?;
+        change.bookings_before.push(booking.clone());
+        tx.commit()?;
+        Ok((booking, change))
+    }
+
     /// Lets go of missed bookings `ids`: they stop asking to be booked
     /// again.
     pub fn dismiss_bookings(&mut self, ids: &[i64]) -> Result<Change, DbError> {
