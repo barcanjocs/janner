@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use std::time::Instant;
 
-use chrono::{Datelike, Local, Timelike, Utc};
+use chrono::{Datelike, Local, Timelike};
 
 use crate::theme;
 use janner_core::booking::{DAY_MINUTES, is_night};
@@ -26,7 +26,7 @@ use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{plural, truncate, wrap_text};
 use super::{App, Input, Message, Overlay, Pane};
-use janner_core::days::{day_heading, fmt_day};
+use janner_core::days::day_heading;
 use janner_core::describe::{self, Tone, WorkKind};
 use janner_core::details::{self, Field, Item};
 use janner_core::settings::Settings;
@@ -773,15 +773,25 @@ impl App {
         frame.render_widget(Paragraph::new(lines).scroll((first as u16, 0)), inner);
     }
 
-    /// The selected task, all of it, a line each, with the item each line
-    /// shows, if any: title, status, its fields (`—` for those it hasn't
-    /// set), the time on it, its subtasks, its sessions and its notes, the
-    /// last two by day, newest first.
+    /// The selected task, all of it, as lines: each with the item it
+    /// stands for (a field, a note), to pick and open.
     pub(super) fn task_details<'a>(
         &'a self,
         task: &'a Task,
         width: usize,
     ) -> Vec<(Line<'a>, Option<Item>)> {
+        let mut lines = self.detail_title(task, width);
+        lines.extend(self.detail_fields(task));
+        lines.extend(self.detail_subtasks(task, width));
+        lines.extend(self.detail_bookings(task, width));
+        lines.extend(self.detail_sessions(task, width));
+        lines.extend(self.detail_notes(task, width));
+        lines
+    }
+
+    /// The title, wrapped (the title field), and whose subtask it is and
+    /// its status.
+    fn detail_title<'a>(&self, task: &'a Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let title_style = match task.status.is_closed() {
             true => theme::CLOSED,
             false => theme::TITLE,
@@ -799,7 +809,12 @@ impl App {
         };
         lines.push((Line::from(Span::styled(status, theme::DETAIL)), None));
         lines.push((Line::default(), None));
+        lines
+    }
 
+    /// The fields (unfocused, only what's set; focused, every one, to
+    /// edit), then the time on it and when it was added and done.
+    fn detail_fields<'a>(&self, task: &Task) -> Vec<(Line<'a>, Option<Item>)> {
         let row = |name: &'static str, value: Option<String>| {
             Line::from(vec![
                 Span::styled(format!("{name:<10}"), theme::DETAIL),
@@ -809,123 +824,83 @@ impl App {
                 },
             ])
         };
+        let mut lines = Vec::new();
         for field in details::fields(task) {
-            let value = match field {
-                Field::Title => continue,
-                Field::Project => self
-                    .planner
-                    .project(task.project_id)
-                    .map(|p| p.name.clone()),
-                Field::Booked => {
-                    let slots = self
-                        .planner
-                        .bookings_of(task.id)
-                        .filter(|b| b.day >= self.planner.today())
-                        .map(|b| describe::fmt_booked(b.slot(), self.planner.today()))
-                        .collect::<Vec<_>>();
-                    (!slots.is_empty()).then(|| slots.join(", "))
-                }
-                Field::Due => task.due.map(|d| match task.due_time {
-                    Some(time) => format!(
-                        "{} {}",
-                        fmt_day(d, self.planner.today()),
-                        time.format("%H:%M")
-                    ),
-                    None => fmt_day(d, self.planner.today()),
-                }),
-                Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
-                Field::Repeat => task.repeat.map(|r| r.to_string()),
-                Field::Activity => task.activity.clone(),
-            };
-            // Unfocused, only what's set; focused, every field, to edit.
+            if field == Field::Title {
+                continue;
+            }
+            let value = self.planner.field_value(task, field);
             if value.is_none() && self.focus != Pane::Details {
                 continue;
             }
             lines.push((row(field.name(), value), Some(Item::Field(field))));
         }
-        let spent = self.planner.spent(task.id, self.planner.now());
-        if spent.num_minutes() > 0 {
-            let spent = quick_add::format_estimate(spent.num_minutes());
-            lines.push((row("spent", Some(spent)), None));
+        for (name, value) in self.planner.task_facts(task) {
+            lines.push((row(name, Some(value)), None));
         }
-        // Time across a repeating task's occurrences.
-        let series = task.series_id.unwrap_or(task.id);
-        let occurrences = self
-            .planner
-            .tasks()
-            .iter()
-            .filter(|t| t.series_id == Some(series))
-            .map(|t| t.id)
-            .collect::<Vec<_>>();
-        if occurrences.len() > 1 {
-            let total: chrono::TimeDelta = occurrences
-                .iter()
-                .map(|&id| self.planner.spent(id, self.planner.now()))
-                .sum();
-            let value = format!(
-                "{} over {}",
-                quick_add::format_estimate(total.num_minutes()),
-                plural(occurrences.len(), "time")
-            );
-            lines.push((row("series", Some(value)), None));
-        }
-        let day = |at: chrono::DateTime<Utc>| {
-            fmt_day(at.with_timezone(&Local).date_naive(), self.planner.today())
-        };
-        lines.push((row("added", Some(day(task.created_at))), None));
-        if let Some(done) = task.done_at {
-            let name = match task.status {
-                Status::Dropped => "dropped",
-                _ => "done",
-            };
-            lines.push((row(name, Some(day(done))), None));
-        }
+        lines
+    }
 
+    /// Its subtasks, how many done.
+    fn detail_subtasks<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let subtasks = self
             .planner
             .tasks()
             .iter()
             .filter(|t| t.parent_id == Some(task.id))
             .collect::<Vec<_>>();
-        if !subtasks.is_empty() {
-            let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
-            lines.push((Line::default(), None));
-            let count = format!("{done}/{}", subtasks.len());
-            lines.push((section("Subtasks", &count, width), None));
-            for sub in subtasks {
-                let style = match sub.status.is_closed() {
-                    true => theme::CLOSED,
-                    false => Style::new(),
-                };
-                let room = width.saturating_sub(4);
-                let line = Line::from(vec![
-                    self.mark_span(sub, theme::DETAIL),
-                    Span::styled(truncate(&sub.title, room), style),
-                ]);
-                lines.push((line, None));
-            }
+        if subtasks.is_empty() {
+            return Vec::new();
         }
+        let done = subtasks.iter().filter(|t| t.status.is_closed()).count();
+        let count = format!("{done}/{}", subtasks.len());
+        let mut lines = vec![
+            (Line::default(), None),
+            (section("Subtasks", &count, width), None),
+        ];
+        for sub in subtasks {
+            let style = match sub.status.is_closed() {
+                true => theme::CLOSED,
+                false => Style::new(),
+            };
+            let room = width.saturating_sub(4);
+            let line = Line::from(vec![
+                self.mark_span(sub, theme::DETAIL),
+                Span::styled(truncate(&sub.title, room), style),
+            ]);
+            lines.push((line, None));
+        }
+        lines
+    }
 
-        // Every booking, newest first, with how it went.
+    /// Every booking, newest first, with how it went.
+    fn detail_bookings<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let bookings = self.planner.bookings_of(task.id).collect::<Vec<_>>();
-        if !bookings.is_empty() {
-            lines.push((Line::default(), None));
-            let count = bookings.len().to_string();
-            lines.push((section("Bookings", &count, width), None));
-            for booking in bookings.iter().rev() {
-                let outcome = self.planner.booking_outcome(task.id, booking);
-                let (how, style) = (outcome.text, tone_style(outcome.tone));
-                let when = describe::fmt_booked(booking.slot(), self.planner.today());
-                lines.push((
-                    Line::from(vec![
-                        Span::styled(format!("{when}  "), theme::DETAIL),
-                        Span::styled(how, style),
-                    ]),
-                    None,
-                ));
-            }
+        if bookings.is_empty() {
+            return Vec::new();
         }
+        let count = bookings.len().to_string();
+        let mut lines = vec![
+            (Line::default(), None),
+            (section("Bookings", &count, width), None),
+        ];
+        for booking in bookings.iter().rev() {
+            let outcome = self.planner.booking_outcome(task.id, booking);
+            let (how, style) = (outcome.text, tone_style(outcome.tone));
+            let when = describe::fmt_booked(booking.slot(), self.planner.today());
+            lines.push((
+                Line::from(vec![
+                    Span::styled(format!("{when}  "), theme::DETAIL),
+                    Span::styled(how, style),
+                ]),
+                None,
+            ));
+        }
+        lines
+    }
 
+    /// Its sessions, newest first, a heading a day.
+    fn detail_sessions<'a>(&'a self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let sessions = self
             .planner
             .sessions()
@@ -933,30 +908,38 @@ impl App {
             .rev()
             .filter(|s| s.task_id == Some(task.id))
             .collect::<Vec<_>>();
-        if !sessions.is_empty() {
-            lines.push((Line::default(), None));
-            let count = sessions.len().to_string();
-            lines.push((section("Sessions", &count, width), None));
-            let mut day = None;
-            for session in sessions {
-                let on = session.started_at.with_timezone(&Local).date_naive();
-                if day != Some(on) {
-                    day = Some(on);
-                    lines.push((self.day_line(on), None));
-                }
-                lines.push((self.session_line(session), None));
-            }
+        if sessions.is_empty() {
+            return Vec::new();
         }
+        let count = sessions.len().to_string();
+        let mut lines = vec![
+            (Line::default(), None),
+            (section("Sessions", &count, width), None),
+        ];
+        let mut day = None;
+        for session in sessions {
+            let on = session.started_at.with_timezone(&Local).date_naive();
+            if day != Some(on) {
+                day = Some(on);
+                lines.push((self.day_line(on), None));
+            }
+            lines.push((self.session_line(session), None));
+        }
+        lines
+    }
 
-        // Notes last, a heading a day, each note under the time it was
-        // written, wrapped beside it.
+    /// Notes last, a heading a day, each note under the time it was
+    /// written, wrapped beside it.
+    fn detail_notes<'a>(&'a self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
-        lines.push((Line::default(), None));
         let count = match notes.len() {
             0 => String::new(),
             n => n.to_string(),
         };
-        lines.push((section("Notes", &count, width), None));
+        let mut lines = vec![
+            (Line::default(), None),
+            (section("Notes", &count, width), None),
+        ];
         if notes.is_empty() {
             let text = match self.settings.hints {
                 true => "None yet: n writes one.",

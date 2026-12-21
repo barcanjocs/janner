@@ -3,15 +3,13 @@
 //! sessions and its notes. The items (fields, notes) pick and open, as
 //! the keys do (core's `details`).
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use janner_core::days::fmt_day;
-use janner_core::describe::{fmt_booked, plural};
+use janner_core::describe::fmt_booked;
 use janner_core::details::{Field, Item, fields};
-use janner_core::quick_add;
 use janner_core::task::{Status, Task};
 
 use crate::app::{Janner, Pane};
@@ -205,33 +203,12 @@ impl Janner {
     /// under the pointer would take the click elsewhere.
     fn details_fields(&self, task: &Task, picking: &Picking, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = cx.theme().clone();
-        let today = self.planner.today();
-        let id = task.id;
         let mut lines = Vec::new();
         for field in fields(task) {
-            let value = match field {
-                Field::Title => continue,
-                Field::Project => self
-                    .planner
-                    .project(task.project_id)
-                    .map(|p| p.name.clone()),
-                Field::Booked => {
-                    let slots = self
-                        .planner
-                        .bookings_of(id)
-                        .filter(|b| b.day >= today)
-                        .map(|b| fmt_booked(b.slot(), today))
-                        .collect::<Vec<_>>();
-                    (!slots.is_empty()).then(|| slots.join(", "))
-                }
-                Field::Due => task.due.map(|d| match task.due_time {
-                    Some(time) => format!("{} {}", fmt_day(d, today), time.format("%H:%M")),
-                    None => fmt_day(d, today),
-                }),
-                Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
-                Field::Repeat => task.repeat.map(|r| r.to_string()),
-                Field::Activity => task.activity.clone(),
-            };
+            if field == Field::Title {
+                continue;
+            }
+            let value = self.planner.field_value(task, field);
             let index = picking.index(Item::Field(field));
             lines.push(
                 div().child(
@@ -262,51 +239,11 @@ impl Janner {
     /// and when it was done or dropped.
     fn details_facts(&self, task: &Task, cx: &mut Context<Self>) -> Vec<Div> {
         let theme = cx.theme().clone();
-        let today = self.planner.today();
-        let now = self.planner.now();
-        let id = task.id;
-        let mut facts = Vec::new();
-        let spent = self.planner.spent(id, now);
-        if spent.num_minutes() > 0 {
-            facts.push(row(
-                &theme,
-                "spent",
-                Some(quick_add::format_estimate(spent.num_minutes())),
-            ));
-        }
-        let series = task.series_id.unwrap_or(id);
-        let occurrences = self
-            .planner
-            .tasks()
-            .iter()
-            .filter(|t| t.series_id == Some(series))
-            .map(|t| t.id)
-            .collect::<Vec<_>>();
-        if occurrences.len() > 1 {
-            let total: chrono::TimeDelta = occurrences
-                .iter()
-                .map(|&o| self.planner.spent(o, now))
-                .sum();
-            facts.push(row(
-                &theme,
-                "series",
-                Some(format!(
-                    "{} over {}",
-                    quick_add::format_estimate(total.num_minutes()),
-                    plural(occurrences.len(), "time")
-                )),
-            ));
-        }
-        let day = |at: chrono::DateTime<Utc>| fmt_day(at.with_timezone(&Local).date_naive(), today);
-        facts.push(row(&theme, "added", Some(day(task.created_at))));
-        if let Some(done) = task.done_at {
-            let name = match task.status {
-                Status::Dropped => "dropped",
-                _ => "done",
-            };
-            facts.push(row(&theme, name, Some(day(done))));
-        }
-        facts.into_iter().map(|f| div().px_1().child(f)).collect()
+        self.planner
+            .task_facts(task)
+            .into_iter()
+            .map(|(name, value)| div().px_1().child(row(&theme, name, Some(value))))
+            .collect()
     }
 
     /// Its subtasks, how many done; each name takes you to it.

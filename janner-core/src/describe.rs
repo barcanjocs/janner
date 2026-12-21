@@ -6,6 +6,7 @@
 use chrono::{Local, NaiveDate, Timelike, Utc};
 
 use crate::days::fmt_day;
+use crate::details::Field;
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::session::Detour;
@@ -624,4 +625,69 @@ impl Planner {
 /// "1 task", "3 tasks".
 pub fn plural(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
+impl Planner {
+    /// A task's field as the details show it; `None` when it's not set.
+    pub fn field_value(&self, task: &Task, field: Field) -> Option<String> {
+        let today = self.today();
+        match field {
+            Field::Title => Some(task.title.clone()),
+            Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
+            Field::Booked => {
+                let slots = self
+                    .bookings_of(task.id)
+                    .filter(|b| b.day >= today)
+                    .map(|b| fmt_booked(b.slot(), today))
+                    .collect::<Vec<_>>();
+                (!slots.is_empty()).then(|| slots.join(", "))
+            }
+            Field::Due => task.due.map(|d| match task.due_time {
+                Some(time) => format!("{} {}", fmt_day(d, today), time.format("%H:%M")),
+                None => fmt_day(d, today),
+            }),
+            Field::Estimate => task.estimate_minutes.map(quick_add::format_estimate),
+            Field::Repeat => task.repeat.map(|r| r.to_string()),
+            Field::Activity => task.activity.clone(),
+        }
+    }
+
+    /// What the details say under a task's fields: the time on it, on its
+    /// series (repeating), when it was added, and when done or dropped.
+    pub fn task_facts(&self, task: &Task) -> Vec<(&'static str, String)> {
+        let (now, today) = (self.now(), self.today());
+        let mut facts = Vec::new();
+        let spent = self.spent(task.id, now).num_minutes();
+        if spent > 0 {
+            facts.push(("spent", quick_add::format_estimate(spent)));
+        }
+        let series = task.series_id.unwrap_or(task.id);
+        let occurrences = self
+            .tasks()
+            .iter()
+            .filter(|t| t.series_id == Some(series))
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
+        if occurrences.len() > 1 {
+            let total: chrono::TimeDelta = occurrences.iter().map(|&id| self.spent(id, now)).sum();
+            facts.push((
+                "series",
+                format!(
+                    "{} over {}",
+                    quick_add::format_estimate(total.num_minutes()),
+                    plural(occurrences.len(), "time")
+                ),
+            ));
+        }
+        let day = |at: chrono::DateTime<Utc>| fmt_day(at.with_timezone(&Local).date_naive(), today);
+        facts.push(("added", day(task.created_at)));
+        if let Some(done) = task.done_at {
+            let name = match task.status {
+                Status::Dropped => "dropped",
+                _ => "done",
+            };
+            facts.push((name, day(done)));
+        }
+        facts
+    }
 }
