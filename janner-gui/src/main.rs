@@ -14,6 +14,7 @@ mod board;
 mod calendar;
 mod context;
 mod dailies;
+mod details;
 mod drag;
 mod menubar;
 mod notify;

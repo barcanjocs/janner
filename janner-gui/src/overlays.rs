@@ -4,7 +4,7 @@
 
 use chrono::Local;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::input::{Input, InputState, Textarea};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -16,7 +16,7 @@ use janner_core::describe::plural;
 use janner_core::quick_add;
 use janner_core::session::fmt_clock;
 
-use crate::app::{Editor, Janner, Overlay, PALETTE_TOTAL, Run, palette_entries};
+use crate::app::{Booker, Editor, Janner, LineBox, Overlay, PALETTE_TOTAL, Run, palette_entries};
 use crate::calendar::Use;
 
 impl Janner {
@@ -87,26 +87,7 @@ impl Janner {
     ) -> Option<AnyElement> {
         let _ = window;
         if let Some(line) = &self.line {
-            let theme = cx.theme().clone();
-            let editor = match &line.editor {
-                Editor::Line(state) => Input::new(state).into_any_element(),
-                Editor::Text(state) => Textarea::new(state).into_any_element(),
-            };
-            let content = div()
-                .v_flex()
-                .gap_2()
-                .child(div().font_semibold().child(line.purpose.title()))
-                .child(editor)
-                .when_some(line.error.clone(), |col, error| {
-                    col.child(div().text_sm().text_color(theme.danger).child(error))
-                })
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(line.purpose.hint()),
-                );
-            return Some(self.panel(640., content, cx));
+            return Some(self.render_line(line, cx));
         }
         if let Some(away) = &self.away {
             return Some(self.render_away(away, cx));
@@ -115,55 +96,8 @@ impl Janner {
             return Some(self.render_focus(cx));
         }
         let overlay = self.overlay.as_ref()?;
-        let theme = cx.theme().clone();
         let element = match overlay {
-            Overlay::Help => {
-                let column = |groups: &[Group]| {
-                    div().v_flex().flex_1().gap_3().children(groups.iter().map(
-                        |(heading, keys)| {
-                            div()
-                                .v_flex()
-                                .gap_0p5()
-                                .child(div().font_semibold().pb_1().child(heading.to_string()))
-                                .children(keys.iter().map(|(key, what)| {
-                                    div()
-                                        .h_flex()
-                                        .gap_3()
-                                        .text_sm()
-                                        .child(
-                                            div()
-                                                .w(px(120.))
-                                                .flex_none()
-                                                .text_color(theme.primary)
-                                                // The window quits on ⌘Q alone.
-                                                .child(match *key {
-                                                    QUIT_KEYS => "⌘Q".to_string(),
-                                                    key => key.to_string(),
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_color(theme.muted_foreground)
-                                                .child(what.to_string()),
-                                        )
-                                }))
-                        },
-                    ))
-                };
-                let content = div()
-                    .v_flex()
-                    .gap_3()
-                    .child(div().text_lg().font_semibold().child("Keys"))
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_start()
-                            .gap_6()
-                            .child(column(HELP_LEFT))
-                            .child(column(HELP_RIGHT)),
-                    );
-                self.panel(860., content, cx)
-            }
+            Overlay::Help => self.render_help(cx),
             Overlay::Themes { input, selection } => {
                 let names = self
                     .theme_choices(&input.read(cx).value())
@@ -175,75 +109,7 @@ impl Janner {
                     .collect();
                 self.picker("Theme", input, *selection, names, cx)
             }
-            Overlay::Palette { input, selection } => {
-                let query = input.read(cx).value().to_string();
-                let matches = palette_entries(&query);
-                let count = match matches.len() {
-                    n if n == PALETTE_TOTAL => plural(n, "command"),
-                    n => format!("{n} of {}", plural(PALETTE_TOTAL, "command")),
-                };
-                let rows = matches.iter().enumerate().map(|(i, command)| {
-                    let run = command.run;
-                    div()
-                        .id(ElementId::named_usize("command", i))
-                        .h_flex()
-                        .gap_3()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .text_sm()
-                        .when(i == *selection, |row| row.bg(theme.list_active))
-                        .hover(|row| row.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.close_overlay(window, cx);
-                            this.run(run, window, cx);
-                        }))
-                        .child(
-                            div()
-                                .w(px(150.))
-                                .flex_none()
-                                .font_semibold()
-                                .child(command.name),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_color(theme.muted_foreground)
-                                .child(command.description),
-                        )
-                        // The key it stands for; the window's own have none.
-                        .when_some(
-                            match run {
-                                Run::Command(_, Some(key)) => Some(key.to_string()),
-                                Run::Quit => Some("⌘Q".to_string()),
-                                _ => None,
-                            },
-                            |row, key| {
-                                row.child(
-                                    div()
-                                        .px_1p5()
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(theme.border)
-                                        .text_xs()
-                                        .child(key),
-                                )
-                            },
-                        )
-                });
-                let content = div()
-                    .v_flex()
-                    .gap_2()
-                    .child(Input::new(input))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(count),
-                    )
-                    .child(div().v_flex().children(rows));
-                self.panel(560., content, cx)
-            }
+            Overlay::Palette { input, selection } => self.render_palette(input, *selection, cx),
             Overlay::Projects {
                 input, selection, ..
             } => {
@@ -278,78 +144,256 @@ impl Janner {
                     cx,
                 )
             }
-            Overlay::Book(booker) => {
-                let title = self
-                    .planner
-                    .task(booker.task)
-                    .map_or(String::new(), |t| t.title.clone());
-                let slot = format!(
-                    "{} {}–{}  ({})",
-                    day_heading(booker.day, self.planner.today()),
-                    clock(booker.start),
-                    clock(booker.start + booker.minutes),
-                    quick_add::format_estimate(booker.minutes)
-                );
-                let content = div()
-                    .v_flex()
-                    .gap_2()
-                    .child(div().text_lg().font_semibold().child(format!("Book {title}")))
-                    .child(
-                        div()
-                            .h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("day-before")
-                                    .xsmall()
-                                    .ghost()
-                                    .label("←")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.key_down(&Keystroke::parse("left").unwrap_or_default(), window, cx);
-                                    })),
-                            )
-                            .child(div().font_semibold().child(slot))
-                            .child(
-                                Button::new("day-after")
-                                    .xsmall()
-                                    .ghost()
-                                    .label("→")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.key_down(&Keystroke::parse("right").unwrap_or_default(), window, cx);
-                                    })),
-                            )
-                            .when(!booker.typed.is_empty(), |row| {
-                                row.child(div().text_color(theme.muted_foreground).child(format!("typed {}", booker.typed)))
-                            }),
-                    )
-                    .child(self.timeline(
-                        booker.day,
-                        false,
-                        Some((booker.start, booker.start + booker.minutes)),
-                        Use::Booker,
-                        &self.booker_timeline,
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("j k move · type 930 to go · J K length · h l day · g n free · Enter books · Esc"),
-                    )
-                    .child(
-                        div().h_flex().justify_end().child(
-                            Button::new("book-it")
-                                .primary()
-                                .small()
-                                .label("Book")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.key_down(&Keystroke::parse("enter").unwrap_or_default(), window, cx);
-                                })),
-                        ),
-                    );
-                self.panel(520., content, cx)
-            }
+            Overlay::Book(booker) => self.render_booker(booker, cx),
         };
         Some(element)
+    }
+
+    /// The input box: its title, the line (or, for a note, the text), what's
+    /// wrong with it, and its hint.
+    fn render_line(&self, line: &LineBox, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let editor = match &line.editor {
+            Editor::Line(state) => Input::new(state).into_any_element(),
+            Editor::Text(state) => Textarea::new(state).into_any_element(),
+        };
+        let content = div()
+            .v_flex()
+            .gap_2()
+            .child(div().font_semibold().child(line.purpose.title()))
+            .child(editor)
+            .when_some(line.error.clone(), |col, error| {
+                col.child(div().text_sm().text_color(theme.danger).child(error))
+            })
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(line.purpose.hint()),
+            );
+        self.panel(640., content, cx)
+    }
+
+    /// The help: every key, in two columns of groups.
+    fn render_help(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let column = |groups: &[Group]| {
+            div()
+                .v_flex()
+                .flex_1()
+                .gap_3()
+                .children(groups.iter().map(|(heading, keys)| {
+                    div()
+                        .v_flex()
+                        .gap_0p5()
+                        .child(div().font_semibold().pb_1().child(heading.to_string()))
+                        .children(keys.iter().map(|(key, what)| {
+                            div()
+                                .h_flex()
+                                .gap_3()
+                                .text_sm()
+                                .child(
+                                    div()
+                                        .w(px(120.))
+                                        .flex_none()
+                                        .text_color(theme.primary)
+                                        // The window quits on ⌘Q alone.
+                                        .child(match *key {
+                                            QUIT_KEYS => "⌘Q".to_string(),
+                                            key => key.to_string(),
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(what.to_string()),
+                                )
+                        }))
+                }))
+        };
+        let content = div()
+            .v_flex()
+            .gap_3()
+            .child(div().text_lg().font_semibold().child("Keys"))
+            .child(
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap_6()
+                    .child(column(HELP_LEFT))
+                    .child(column(HELP_RIGHT)),
+            );
+        self.panel(860., content, cx)
+    }
+
+    /// The palette: the line, how many commands match, and the matches,
+    /// each with the key that does the same.
+    fn render_palette(
+        &self,
+        input: &Entity<InputState>,
+        selection: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let query = input.read(cx).value().to_string();
+        let matches = palette_entries(&query);
+        let count = match matches.len() {
+            n if n == PALETTE_TOTAL => plural(n, "command"),
+            n => format!("{n} of {}", plural(PALETTE_TOTAL, "command")),
+        };
+        let rows = matches.iter().enumerate().map(|(i, command)| {
+            let run = command.run;
+            div()
+                .id(ElementId::named_usize("command", i))
+                .h_flex()
+                .gap_3()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .when(i == selection, |row| row.bg(theme.list_active))
+                .hover(|row| row.bg(theme.list_hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.close_overlay(window, cx);
+                    this.run(run, window, cx);
+                }))
+                .child(
+                    div()
+                        .w(px(150.))
+                        .flex_none()
+                        .font_semibold()
+                        .child(command.name),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(theme.muted_foreground)
+                        .child(command.description),
+                )
+                // The key it stands for; the window's own have none.
+                .when_some(
+                    match run {
+                        Run::Command(_, Some(key)) => Some(key.to_string()),
+                        Run::Quit => Some("⌘Q".to_string()),
+                        _ => None,
+                    },
+                    |row, key| {
+                        row.child(
+                            div()
+                                .px_1p5()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .child(key),
+                        )
+                    },
+                )
+        });
+        let content = div()
+            .v_flex()
+            .gap_2()
+            .child(Input::new(input))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(count),
+            )
+            .child(div().v_flex().children(rows));
+        self.panel(560., content, cx)
+    }
+
+    /// The booking picker: the task, the slot (the day a click either
+    /// side), the day's timeline with the slot on it, its keys, and Book.
+    fn render_booker(&self, booker: &Booker, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let title = self
+            .planner
+            .task(booker.task)
+            .map_or(String::new(), |t| t.title.clone());
+        let slot = format!(
+            "{} {}–{}  ({})",
+            day_heading(booker.day, self.planner.today()),
+            clock(booker.start),
+            clock(booker.start + booker.minutes),
+            quick_add::format_estimate(booker.minutes)
+        );
+        let content = div()
+            .v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_lg()
+                    .font_semibold()
+                    .child(format!("Book {title}")),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("day-before")
+                            .xsmall()
+                            .ghost()
+                            .label("←")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.key_down(
+                                    &Keystroke::parse("left").unwrap_or_default(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .child(div().font_semibold().child(slot))
+                    .child(
+                        Button::new("day-after")
+                            .xsmall()
+                            .ghost()
+                            .label("→")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.key_down(
+                                    &Keystroke::parse("right").unwrap_or_default(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .when(!booker.typed.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("typed {}", booker.typed)),
+                        )
+                    }),
+            )
+            .child(self.timeline(
+                booker.day,
+                false,
+                Some((booker.start, booker.start + booker.minutes)),
+                Use::Booker,
+                &self.booker_timeline,
+                cx,
+            ))
+            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                "j k move · type 930 to go · J K length · h l day · g n free · Enter books · Esc",
+            ))
+            .child(
+                div().h_flex().justify_end().child(
+                    Button::new("book-it")
+                        .primary()
+                        .small()
+                        .label("Book")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.key_down(
+                                &Keystroke::parse("enter").unwrap_or_default(),
+                                window,
+                                cx,
+                            );
+                        })),
+                ),
+            );
+        self.panel(520., content, cx)
     }
 
     /// A search line and its choices, the pick highlighted; a click picks.
