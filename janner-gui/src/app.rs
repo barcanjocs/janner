@@ -19,7 +19,7 @@ use janner_core::choices::{ProjectChoice, SlotChoice};
 use janner_core::commands::{COMMANDS, palette_matches};
 use janner_core::cursor::Cursor;
 use janner_core::db::{DbError, SHIFT_MINUTES};
-use janner_core::details::{Field, Item};
+use janner_core::details::Item;
 use janner_core::planner::Planner;
 use janner_core::quick_add;
 use janner_core::session::Detour;
@@ -134,119 +134,7 @@ pub enum Pane {
     Details,
 }
 
-/// What the open box is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Purpose {
-    Add {
-        parent: Option<i64>,
-    },
-    /// A new task, worked on at once.
-    Work,
-    /// A task caught on the way: into the Inbox, the view left as it is.
-    Capture,
-    Edit(i64),
-    Note(i64),
-    EditNote(i64),
-    Field(i64, Field),
-    Rename(i64),
-    /// A new daily (in the Dailies).
-    AddDaily,
-    RenameDaily(i64),
-    /// A new section, in a project.
-    AddSection(i64),
-    RenameSection(i64),
-    RenameArea(i64),
-    AddProject,
-    AddArea,
-    /// The pomodoro settings, as a line (`soft 25/5`).
-    Pomodoro,
-}
-
-impl Purpose {
-    pub fn title(self) -> String {
-        match self {
-            Purpose::Add { parent: None } => "Add a task".to_string(),
-            Purpose::Add { parent: Some(_) } => "Add a subtask".to_string(),
-            Purpose::Work => "Work on something new".to_string(),
-            Purpose::Capture => "Capture to the Inbox".to_string(),
-            Purpose::Edit(_) => "Edit the task".to_string(),
-            Purpose::Note(_) => "New note".to_string(),
-            Purpose::EditNote(_) => "Edit the note".to_string(),
-            Purpose::Field(_, field) => field.title().to_string(),
-            Purpose::Rename(_) => "Edit the project".to_string(),
-            Purpose::AddDaily => "Add a daily".to_string(),
-            Purpose::RenameDaily(_) => "Rename the daily".to_string(),
-            Purpose::AddSection(_) => "Add a section".to_string(),
-            Purpose::RenameSection(_) => "Rename the section".to_string(),
-            Purpose::RenameArea(_) => "Rename the area".to_string(),
-            Purpose::AddProject => "New project".to_string(),
-            Purpose::AddArea => "New area".to_string(),
-            Purpose::Pomodoro => "Pomodoros".to_string(),
-        }
-    }
-
-    /// A note: Enter saves, Shift+Enter breaks the line.
-    pub fn multiline(self) -> bool {
-        matches!(self, Purpose::Note(_) | Purpose::EditNote(_))
-    }
-
-    pub fn placeholder(self) -> &'static str {
-        match self {
-            Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
-            Purpose::Capture => "what came up; sort it later",
-            Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
-            Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
-            Purpose::AddProject => "garden @outdoors a:Home",
-            Purpose::AddArea => "Work, Home, Health…",
-            Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
-            Purpose::Note(_) => "what you did, tried, or learned",
-            Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
-            Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
-            Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
-            Purpose::Field(_, Field::Repeat) => "day, weekday, week, month, mon,thu, 2w",
-            _ => "",
-        }
-    }
-
-    /// What the box's foot says.
-    pub fn hint(self) -> &'static str {
-        match self {
-            Purpose::Add { .. } | Purpose::Work | Purpose::Capture | Purpose::Edit(_) => {
-                "Enter saves · Esc cancels · p: on: due: est: every: @ · Tab completes"
-            }
-            Purpose::Rename(_) => {
-                "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
-            }
-            Purpose::Note(_) => "Enter saves · Shift+Enter new line · Esc cancels",
-            Purpose::EditNote(_) => {
-                "Enter saves · Shift+Enter new line · Esc cancels · empty deletes it"
-            }
-            Purpose::Field(_, Field::Activity) => {
-                "Enter saves · Esc cancels · empty clears · Tab completes"
-            }
-            Purpose::Field(_, Field::Booked) => {
-                "Enter saves · Esc cancels · empty clears · a day, a time, a length, commas between"
-            }
-            Purpose::Field(_, Field::Due) => {
-                "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
-            }
-            Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
-            Purpose::AddDaily
-            | Purpose::RenameDaily(_)
-            | Purpose::AddSection(_)
-            | Purpose::RenameSection(_)
-            | Purpose::RenameArea(_)
-            | Purpose::AddArea => "Enter saves · Esc cancels",
-            Purpose::AddProject => {
-                "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
-            }
-            Purpose::Pomodoro => {
-                "off, hard (work stops for the break) or soft (it shows the break's earned), \
-                 then work/break minutes · Enter saves · Esc cancels"
-            }
-        }
-    }
-}
+pub use janner_core::input::{After, Purpose};
 
 /// The text of the open box: a line, or a note's text.
 pub enum Editor {
@@ -1031,81 +919,30 @@ impl Janner {
         if purpose == Purpose::Pomodoro {
             return self.set_pomodoro(&text, window, cx);
         }
-        let result = match purpose {
-            Purpose::Add { parent } => self.planner.add(&text, parent),
-            Purpose::Work => self.planner.add_and_work(&text),
-            Purpose::Edit(id) => self.planner.edit(id, &text),
-            Purpose::Note(id) => self.planner.note(id, &text),
-            Purpose::EditNote(note) => self.planner.edit_note(note, &text),
-            Purpose::Field(id, field) => self.planner.edit_field(id, field, &text),
-            Purpose::Capture => self.planner.capture(&text),
-            Purpose::Rename(id) => self.planner.rename_project(id, &text),
-            Purpose::AddDaily => self.planner.add_daily(&text),
-            Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
-            Purpose::AddSection(project) => self.planner.add_section(project, &text),
-            Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
-            Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
-            Purpose::AddProject => self.planner.add_project(&text),
-            Purpose::AddArea => self.planner.add_area(&text),
-            Purpose::Pomodoro => return,
-        };
-        match result {
-            Ok(done) if purpose == Purpose::AddDaily => {
-                self.close_line(window, cx);
-                self.done(done, window, cx);
-                // The new one is the last.
-                self.cursor.select_end(true);
-            }
-            // A new project or area is shown, its sidebar entry picked.
-            Ok(done) if matches!(purpose, Purpose::AddProject | Purpose::AddArea) => {
-                self.close_line(window, cx);
-                self.done(done, window, cx);
-                let view = match purpose {
-                    Purpose::AddProject => self
-                        .planner
-                        .projects()
-                        .iter()
-                        .max_by_key(|p| p.id)
-                        .map(|p| View::Project(Some(p.id))),
-                    _ => self
-                        .planner
-                        .areas()
-                        .iter()
-                        .max_by_key(|a| a.id)
-                        .map(|a| View::Area(a.id)),
-                };
-                if let Some(view) = view {
-                    self.show_view(view, cx);
-                    self.pane = Pane::Sidebar;
-                }
-            }
-            // A new section is its project's last: its heading selected.
-            Ok(done) if matches!(purpose, Purpose::AddSection(_)) => {
-                self.close_line(window, cx);
-                self.done(done, window, cx);
-                if let Purpose::AddSection(project) = purpose
-                    && let Some(section) = self.planner.sections_of(project).last()
-                {
-                    let row = Row::Heading(Heading::Section(section.id));
-                    self.cursor.select(row, true);
-                }
-            }
-            Ok(done) => {
-                self.close_line(window, cx);
-                // A capture leaves the view and its selection as they were.
-                let keep = matches!(purpose, Purpose::Capture);
-                let selected = (self.cursor.week_day, self.cursor.selected);
-                self.done(done, window, cx);
-                if keep {
-                    (self.cursor.week_day, self.cursor.selected) = selected;
-                }
-            }
+        let done = match self.planner.save_input(purpose, &text) {
+            Ok(done) => done,
             Err(e) => {
                 if let Some(line) = self.line.as_mut() {
                     line.error = Some(e.to_string());
                 }
-                cx.notify();
+                return cx.notify();
             }
+        };
+        self.close_line(window, cx);
+        let selected = (self.cursor.week_day, self.cursor.selected);
+        let (task, note) = (done.task, done.note);
+        // Recorded and said, its task selected (`done`); then what the
+        // box says to select (core's `after_input`).
+        self.done(done, window, cx);
+        match self.planner.after_input(purpose, task, note) {
+            After::Keep => (self.cursor.week_day, self.cursor.selected) = selected,
+            After::LastRow => self.cursor.select_end(true),
+            After::Show(view) => {
+                self.show_view(view, cx);
+                self.pane = Pane::Sidebar;
+            }
+            After::Select(row) => self.cursor.select(row, true),
+            After::Task { .. } | After::Nothing => {}
         }
     }
 

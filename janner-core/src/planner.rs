@@ -577,6 +577,32 @@ mod tests {
     }
 
     #[test]
+    fn the_input_box_saves_and_says_what_to_select() {
+        use crate::input::{After, Purpose};
+        use crate::views::View;
+        let mut tmp = Tmp::new();
+        let mut save = |purpose, text: &str| {
+            let done = tmp.planner.save_input(purpose, text).unwrap();
+            let (task, note) = (done.task, done.note);
+            tmp.planner.record(done.change).unwrap();
+            tmp.planner.after_input(purpose, task, note)
+        };
+        // A new project is shown; a task, selected; a capture, nothing moves.
+        assert!(matches!(
+            save(Purpose::AddProject, "garden"),
+            After::Show(View::Project(Some(_)))
+        ));
+        assert!(matches!(
+            save(Purpose::Add { parent: None }, "plant tulips p:garden"),
+            After::Task { .. }
+        ));
+        assert_eq!(save(Purpose::Capture, "call mum"), After::Keep);
+        assert_eq!(save(Purpose::AddDaily, "Mood"), After::LastRow);
+        // The pomodoro line isn't the planner's.
+        assert!(tmp.planner.save_input(Purpose::Pomodoro, "soft").is_err());
+    }
+
+    #[test]
     fn the_clock_can_be_set_and_what_depends_on_now_follows() {
         use chrono::TimeZone;
         let mut tmp = Tmp::new();

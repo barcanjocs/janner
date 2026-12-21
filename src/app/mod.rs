@@ -147,86 +147,7 @@ enum Pane {
     Details,
 }
 
-#[derive(Clone, Copy)]
-enum Purpose {
-    Add {
-        parent: Option<i64>,
-    },
-    /// A new task, worked on at once (`W`).
-    Work,
-    /// A task caught on the way (`c`): into the Inbox, nothing filled in,
-    /// the view left as it is.
-    Capture,
-    Edit(i64),
-    /// A new note on a task.
-    Note(i64),
-    /// A note rewritten (empty deletes it).
-    EditNote(i64),
-    /// One field of a task, from the details.
-    Field(i64, Field),
-    Rename(i64),
-    /// A new daily (in the Dailies).
-    AddDaily,
-    RenameDaily(i64),
-    /// A new section, in a project.
-    AddSection(i64),
-    RenameSection(i64),
-    RenameArea(i64),
-    AddProject,
-    AddArea,
-    /// The pomodoro settings, as a line (`soft 25/5`).
-    Pomodoro,
-}
-
-impl Purpose {
-    /// The input box's title.
-    fn title(self) -> String {
-        match self {
-            Purpose::Add { parent: None } => "Add a task".to_string(),
-            Purpose::Add { parent: Some(_) } => "Add a subtask".to_string(),
-            Purpose::Work => "Work on something new".to_string(),
-            Purpose::Capture => "Capture to the Inbox".to_string(),
-            Purpose::Edit(_) => "Edit the task".to_string(),
-            Purpose::Note(_) => "New note".to_string(),
-            Purpose::EditNote(_) => "Edit the note".to_string(),
-            Purpose::Field(_, field) => field.title().to_string(),
-            Purpose::Rename(_) => "Edit the project".to_string(),
-            Purpose::AddDaily => "Add a daily".to_string(),
-            Purpose::RenameDaily(_) => "Rename the daily".to_string(),
-            Purpose::AddSection(_) => "Add a section".to_string(),
-            Purpose::RenameSection(_) => "Rename the section".to_string(),
-            Purpose::RenameArea(_) => "Rename the area".to_string(),
-            Purpose::AddProject => "New project".to_string(),
-            Purpose::AddArea => "New area".to_string(),
-            Purpose::Pomodoro => "Pomodoros".to_string(),
-        }
-    }
-
-    /// A note: Shift+Enter breaks the line, and a paste keeps its line
-    /// breaks. Everything else is one line.
-    fn multiline(self) -> bool {
-        matches!(self, Purpose::Note(_) | Purpose::EditNote(_))
-    }
-
-    /// What the empty box suggests.
-    fn placeholder(self) -> &'static str {
-        match self {
-            Purpose::Add { .. } | Purpose::Work => "plan the week p:home on:mon est:1h @writing",
-            Purpose::Capture => "what came up; sort it later",
-            Purpose::AddDaily => "Gym, Mood, Sleep, Productivity…",
-            Purpose::AddSection(_) => "v1.0, Docs, Backlog…",
-            Purpose::AddProject => "garden @outdoors a:Home",
-            Purpose::AddArea => "Work, Home, Health…",
-            Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
-            Purpose::Note(_) => "what you did, tried, or learned",
-            Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
-            Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
-            Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
-            Purpose::Field(_, Field::Repeat) => "day, weekday, week, month, mon,thu, 2w",
-            _ => "",
-        }
-    }
-}
+pub use janner_core::input::{After, Purpose};
 
 enum Overlay {
     Help,
@@ -1096,98 +1017,47 @@ impl App {
         let Some(input) = self.input.as_ref() else {
             return;
         };
-        let text = input.text.clone();
-        if matches!(input.purpose, Purpose::Pomodoro) {
+        let (purpose, text) = (input.purpose, input.text.clone());
+        if purpose == Purpose::Pomodoro {
             return self.set_pomodoro(&text);
         }
-        let result = match input.purpose {
-            Purpose::Add { parent } => self.planner.add(&text, parent),
-            Purpose::Work => self.planner.add_and_work(&text),
-            Purpose::Edit(id) => self.planner.edit(id, &text),
-            Purpose::Note(id) => self.planner.note(id, &text),
-            Purpose::EditNote(note) => self.planner.edit_note(note, &text),
-            Purpose::Field(id, field) => self.planner.edit_field(id, field, &text),
-            // No task back: the view and its selection stay as they were.
-            Purpose::Capture => self.planner.capture(&text),
-            Purpose::Rename(id) => self.planner.rename_project(id, &text),
-            Purpose::AddDaily => self.planner.add_daily(&text),
-            Purpose::RenameDaily(id) => self.planner.rename_daily(id, &text),
-            Purpose::AddSection(project) => self.planner.add_section(project, &text),
-            Purpose::RenameSection(id) => self.planner.rename_section(id, &text),
-            Purpose::RenameArea(id) => self.planner.rename_area(id, &text),
-            Purpose::AddProject => self.planner.add_project(&text),
-            Purpose::AddArea => self.planner.add_area(&text),
-            Purpose::Pomodoro => return,
-        };
-        let made = match input.purpose {
-            Purpose::AddProject => Some(true),
-            Purpose::AddArea => Some(false),
-            _ => None,
-        };
-        let added_daily = matches!(input.purpose, Purpose::AddDaily);
-        let added_section = match input.purpose {
-            Purpose::AddSection(project) => Some(project),
-            _ => None,
-        };
-        let done = match result {
+        let done = match self.planner.save_input(purpose, &text) {
             Ok(done) => done,
             Err(e) => return self.error(e.to_string()),
         };
         self.input = None;
-        let (task, note, summary) = (done.task, done.note, done.summary.clone());
+        let (summary, task, note) = (done.summary.clone(), done.task, done.note);
         self.changed(done.change, done.summary);
-        // A new daily is the last.
-        if added_daily {
-            self.select_end(true);
-        }
-        // A new project or area is shown, its sidebar entry picked.
-        if let Some(project) = made {
-            let view = match project {
-                true => self
-                    .planner
-                    .projects()
-                    .iter()
-                    .max_by_key(|p| p.id)
-                    .map(|p| View::Project(Some(p.id))),
-                false => self
-                    .planner
-                    .areas()
-                    .iter()
-                    .max_by_key(|a| a.id)
-                    .map(|a| View::Area(a.id)),
-            };
-            if let Some(view) = view {
+        match self.planner.after_input(purpose, task, note) {
+            After::Keep | After::Nothing => {}
+            After::LastRow => self.select_end(true),
+            After::Show(view) => {
                 self.show_view(view);
                 self.focus = Pane::Sidebar;
             }
-        }
-        // A new section is its project's last: its heading selected.
-        if let Some(project) = added_section
-            && let Some(section) = self.planner.sections_of(project).last()
-        {
-            let row = Row::Heading(Heading::Section(section.id));
-            self.cursor.select(row, true);
-        }
-        let Some(id) = task else { return };
-        self.select(Row::Task(id), true);
-        // A note just written is selected in the details.
-        if let Some(note) = note
-            && let Some(task) = self.planner.task(id)
-            && let Some(at) = self
-                .planner
-                .items(task)
-                .iter()
-                .position(|i| *i == Item::Note(note))
-        {
-            self.detail_item = at;
-        }
-        // A task this view doesn't list (say, added for next week from
-        // Today): say where it went.
-        if !self.current_view_has(id)
-            && let Some(task) = self.planner.task(id)
-        {
-            let where_to = self.planner.whereabouts(task);
-            self.notice(format!("{summary} It's {where_to}. u undoes."));
+            After::Select(row) => self.cursor.select(row, true),
+            After::Task { task: id, note } => {
+                self.select(Row::Task(id), true);
+                // A note just written is selected in the details.
+                if let Some(note) = note
+                    && let Some(task) = self.planner.task(id)
+                    && let Some(at) = self
+                        .planner
+                        .items(task)
+                        .iter()
+                        .position(|i| *i == Item::Note(note))
+                {
+                    self.detail_item = at;
+                }
+                // A task this view doesn't list (say, added for next week
+                // from Today): say where it went.
+                if !self.current_view_has(id)
+                    && let Some(task) = self.planner.task(id)
+                {
+                    let where_to = self.planner.whereabouts(task);
+                    self.notice(format!("{summary} It's {where_to}. u undoes."));
+                }
+            }
         }
     }
 

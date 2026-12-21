@@ -25,7 +25,7 @@ use super::modal::{self, PALETTE_HEIGHT, WrappedInput, modal_inner_width, palett
 use super::mouse::Hits;
 use super::palette::draw_palette;
 use super::text::{plural, truncate, wrap_text};
-use super::{App, Input, Message, Overlay, Pane, Purpose};
+use super::{App, Input, Message, Overlay, Pane};
 use janner_core::days::{day_heading, fmt_day};
 use janner_core::describe::{self, Tone, WorkKind};
 use janner_core::details::{self, Field, Item};
@@ -1863,45 +1863,7 @@ impl App {
             None => {
                 let project = self.selected_project().is_some();
                 let hints = match (&self.input, &self.overlay, self.focus) {
-                    (Some(input), _, _) => match input.purpose {
-                        Purpose::Add { .. }
-                        | Purpose::Work
-                        | Purpose::Capture
-                        | Purpose::Edit(_) => {
-                            "Enter saves · Esc cancels · p: on: due: est: every: @ · Tab completes"
-                        }
-                        Purpose::Rename(_) => {
-                            "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
-                        }
-                        Purpose::AddDaily
-                        | Purpose::RenameDaily(_)
-                        | Purpose::AddSection(_)
-                        | Purpose::RenameSection(_)
-                        | Purpose::RenameArea(_)
-                        | Purpose::AddArea => "Enter saves · Esc cancels",
-                        Purpose::Pomodoro => {
-                            "off, hard or soft, then work/break minutes · Enter saves · Esc"
-                        }
-                        Purpose::AddProject => {
-                            "Enter saves · Esc cancels · @ its tasks' activity · a: its area"
-                        }
-                        Purpose::Note(_) => {
-                            "Enter saves · Shift+Enter new line · Esc cancels · Ctrl+U clears"
-                        }
-                        Purpose::EditNote(_) => {
-                            "Enter saves · Shift+Enter new line · Esc cancels · empty deletes it"
-                        }
-                        Purpose::Field(_, Field::Activity) => {
-                            "Enter saves · Esc cancels · empty clears · Tab completes"
-                        }
-                        Purpose::Field(_, Field::Booked) => {
-                            "Enter saves · Esc cancels · empty clears · a day, a time, a length, commas between"
-                        }
-                        Purpose::Field(_, Field::Due) => {
-                            "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
-                        }
-                        Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
-                    },
+                    (Some(input), _, _) => input.purpose.hint(),
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",
                     (None, Some(Overlay::Slot(_)), _) => {
                         "↑↓ pick · type to find a task or name a new one · Enter puts it there · Esc"
