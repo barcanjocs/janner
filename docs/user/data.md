@@ -13,11 +13,12 @@ In it:
   show (`hints`, `/hints`), and after how many
   minutes away the desktop app asks about it (`away_minutes`), and which
   projects show as boards (`boards`, by id), and the area in focus
-  (`focus_area`), and the pomodoros (`pomodoro`, `pomodoro_work`,
-  `pomodoro_break`, `pomodoro_since`, `pomodoro_sound`), the desktop app's capture shortcut
-  (`capture_shortcut`; see [Views](views.md#inbox); see
-  [Pomodoros](time.md#pomodoros)). Plain `key=value` lines; delete it to go back to the
-  defaults.
+  (`focus_area`), the pomodoros (`pomodoro`, `pomodoro_work`,
+  `pomodoro_break`, `pomodoro_since`, `pomodoro_sound`; see
+  [Pomodoros](time.md#pomodoros)), and the desktop app's shortcut from
+  any app to the capture box (`capture_shortcut`; see
+  [Inbox](views.md#inbox)). Plain `key=value` lines; delete it to go
+  back to the defaults.
 - `backups/`: copies of `janner.db`, made the first time Janner opens
   it each day (the last 14 days kept), and one before a newer Janner
   changes how it's stored (kept until you delete it). To go back to one,
