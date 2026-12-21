@@ -85,11 +85,21 @@ impl Planner {
     /// the db since the last reload, and forgets the last change: undoing
     /// it could put back rows written since. True when it reloaded. Cheap:
     /// a front end calls it on every tick.
+    /// Past midnight it reloads too, so `today` is the new day for a
+    /// Janner left open (the last change stays undoable then).
     pub fn catch_up(&mut self) -> Result<bool, DbError> {
-        if self.db.data_version()? == self.db_version {
+        self.catch_up_on(Local::now().date_naive())
+    }
+
+    /// `catch_up` with the date it is `day`.
+    fn catch_up_on(&mut self, day: NaiveDate) -> Result<bool, DbError> {
+        let written = self.db.data_version()? != self.db_version;
+        if !written && day == self.today {
             return Ok(false);
         }
-        self.undo = None;
+        if written {
+            self.undo = None;
+        }
         self.reload()?;
         Ok(true)
     }
@@ -517,6 +527,20 @@ mod tests {
         assert_eq!(tmp.planner.task_notes(id).count(), 1);
         assert!(!tmp.planner.can_undo());
         assert!(!tmp.planner.catch_up().unwrap());
+    }
+
+    #[test]
+    fn a_new_day_is_caught_up_with_undo_kept() {
+        let mut tmp = Tmp::new();
+        tmp.add("call the bank");
+        assert!(tmp.planner.can_undo());
+        // Open since yesterday: the next look renews today.
+        let real = tmp.planner.today;
+        tmp.planner.today = real.pred_opt().unwrap();
+        assert!(tmp.planner.catch_up_on(real).unwrap());
+        assert_eq!(tmp.planner.today(), real);
+        assert!(tmp.planner.can_undo());
+        assert!(!tmp.planner.catch_up_on(real).unwrap());
     }
 
     #[test]
