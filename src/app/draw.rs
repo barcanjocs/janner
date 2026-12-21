@@ -1815,14 +1815,9 @@ impl App {
                 };
                 lines.push(Line::from(line));
             }
+            // Today is about today: how it's going (what needs a decision
+            // elsewhere is the Overview's, its count red in the sidebar).
             View::Today => {
-                if let Some(summary) = self.views().attention().short_summary() {
-                    lines.push(Line::from(vec![
-                        Span::styled("⚠ ", Style::new().fg(theme::WARN)),
-                        Span::styled(summary, Style::new().fg(theme::WARN)),
-                        Span::styled("  → 1", theme::DETAIL),
-                    ]));
-                }
                 lines.push(Line::from(Span::styled(
                     self.day_summary(self.planner.today()),
                     theme::DETAIL,

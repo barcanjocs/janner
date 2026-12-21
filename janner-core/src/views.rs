@@ -126,21 +126,13 @@ impl Attention<'_> {
     /// `2 overdue · 1 missed · 3 to book · 4 in the Inbox`, the groups
     /// with something in them; `None` when nothing needs a decision.
     pub fn summary(&self) -> Option<String> {
-        self.summary_with([
+        let words = [
             "overdue",
             "missed",
             "to book",
             "in progress, no day",
             "in the Inbox",
-        ])
-    }
-
-    /// The same, shorter, for Today's attention line.
-    pub fn short_summary(&self) -> Option<String> {
-        self.summary_with(["overdue", "missed", "to book", "no day", "in Inbox"])
-    }
-
-    fn summary_with(&self, words: [&str; 5]) -> Option<String> {
+        ];
         let parts = [
             (self.overdue.len(), words[0]),
             (self.missed.len(), words[1]),

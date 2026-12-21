@@ -94,10 +94,9 @@ red while something's overdue. Janner opens here.
 
 Today, and how it's going:
 
-- A line of what needs attention, when something does
-  (`⚠ 1 overdue · 1 missed  → 1`, the Overview's key), and one of how the
-  day's going: `worked 3h10 of 4h30 booked · 1h05 unplanned · 2
-  interruptions · focus 3.8`.
+- How the day's going: `worked 3h10 of 4h30 booked · 1h05 unplanned · 2
+  interruptions · focus 3.8`. (What needs a decision elsewhere, overdue
+  or missed, is the Overview's; its count in the sidebar goes red.)
 - Today's tasks, booked or due today, those with a time first, in order,
   each with its slot (`14:00–16:00`).
 - Under them, centred, the day as a timeline, top to bottom, a row per

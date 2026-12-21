@@ -408,13 +408,9 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [ ] water plants",
         ]
     );
-    // What needs attention is one line above it, pointing to the
-    // Overview.
+    // What needs a decision elsewhere isn't Today's: the Overview has it.
     let screen = t.screen_at(120, 20);
-    assert!(
-        screen.contains("⚠ 1 overdue · 1 no day · 1 in Inbox  → 1"),
-        "{screen}"
-    );
+    assert!(!screen.contains("overdue"), "{screen}");
     // (The ws above opened a focus question; 1 would rate it.)
     t.app.rating = None;
     t.keys("1");

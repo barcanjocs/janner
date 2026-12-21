@@ -486,17 +486,12 @@ impl Janner {
                 Some(summary) => (summary, theme.foreground),
                 None => ("Nothing needs a decision.".to_string(), theme.primary),
             }],
-            View::Today => {
-                let mut lines = Vec::new();
-                if let Some(summary) = views.attention().short_summary() {
-                    lines.push((format!("⚠ {summary}  → 1"), theme.warning));
-                }
-                lines.push((
-                    views.day_summary(self.planner.today()),
-                    theme.muted_foreground,
-                ));
-                lines
-            }
+            // Today is about today: how it's going (what needs a decision
+            // elsewhere is the Overview's, its count red in the sidebar).
+            View::Today => vec![(
+                views.day_summary(self.planner.today()),
+                theme.muted_foreground,
+            )],
             _ => return None,
         };
         Some(
