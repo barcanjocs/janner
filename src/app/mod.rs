@@ -1247,7 +1247,7 @@ impl App {
 
 /// A terminal key as core reads keys (control.rs): none for those the
 /// panes don't take.
-fn key_of(code: KeyCode) -> Option<Key> {
+pub(super) fn key_of(code: KeyCode) -> Option<Key> {
     Some(match code {
         KeyCode::Char(c) => Key::Char(c),
         KeyCode::Enter => Key::Enter,

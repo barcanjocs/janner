@@ -603,6 +603,41 @@ mod tests {
     }
 
     #[test]
+    fn the_booking_picker_moves_by_its_keys_and_books() {
+        use crate::booker::{Booker, Step};
+        use crate::control::Key;
+        let mut tmp = Tmp::new();
+        let id = tmp.add("swim");
+        let tomorrow = tmp.planner.today().succ_opt().unwrap();
+        // Tomorrow, nothing booked: from 08:00, 30 minutes.
+        let mut picker = Booker::for_task(&tmp.planner, id, tomorrow);
+        assert_eq!(
+            (picker.day, picker.start, picker.minutes),
+            (tomorrow, 8 * 60, 30)
+        );
+        let mut press = |key| picker.key(key, &tmp.planner);
+        // j k by a step, J longer; 2200 typed jumps there.
+        assert_eq!(press(Key::Char('j')), Step::Stay);
+        press(Key::Char('J'));
+        for c in "2200".chars() {
+            press(Key::Char(c));
+        }
+        assert_eq!((picker.start, picker.minutes), (22 * 60, 45));
+        assert_eq!(picker.key(Key::Enter, &tmp.planner), Step::Book);
+        let done = picker.book(&mut tmp.planner).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let booked = &tmp.planner.bookings()[0];
+        assert_eq!((booked.day, booked.minutes), (tomorrow, 45));
+        // A full day: g says so.
+        let mut full = Booker::for_task(&tmp.planner, id, tomorrow);
+        full.minutes = 24 * 60;
+        assert!(matches!(
+            full.key(Key::Char('g'), &tmp.planner),
+            Step::Tell(_)
+        ));
+    }
+
+    #[test]
     fn the_clock_can_be_set_and_what_depends_on_now_follows() {
         use chrono::TimeZone;
         let mut tmp = Tmp::new();

@@ -7,7 +7,7 @@
 
 use std::cell::Cell;
 
-use chrono::{Days, NaiveDate};
+use chrono::NaiveDate;
 use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -16,26 +16,34 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::theme;
-use janner_core::booking::{DAY_MINUTES, clock, typed_time};
+use janner_core::booking::{DAY_MINUTES, clock};
 use janner_core::quick_add;
 use janner_core::task::BOOKING_STEP;
 
 use super::text::truncate;
 use super::{App, Overlay};
+use janner_core::booker::Step;
 use janner_core::days::fmt_day;
 
-/// The picker: which task, and the slot as it stands.
+/// The picker (core's: the slot, its keys), and how it's scrolled here.
 pub(super) struct Booker {
-    pub(super) task: i64,
-    pub(super) day: NaiveDate,
-    /// Minutes from midnight, in steps of `BOOKING_STEP`.
-    pub(super) start: i64,
-    pub(super) minutes: i64,
+    pub(super) picker: janner_core::booker::Booker,
     /// The first row on screen: it scrolls only when the slot reaches
     /// an edge, so moving the slot moves it, not the rows under it.
     pub(super) scroll: Cell<usize>,
-    /// The time being typed, digits (and a colon) so far.
-    pub(super) typed: String,
+}
+
+impl std::ops::Deref for Booker {
+    type Target = janner_core::booker::Booker;
+    fn deref(&self) -> &Self::Target {
+        &self.picker
+    }
+}
+
+impl std::ops::DerefMut for Booker {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.picker
+    }
 }
 
 /// Where the picker's rows start on screen when it opens (minutes from
@@ -55,43 +63,24 @@ impl App {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.");
         };
-        let id = task.id;
-        let minutes = self.planner.slot_length(id);
-        let mut day = self.planned_day();
-        let mut start = self.views().first_free(day, minutes);
-        if start.is_none() {
-            day = day + Days::new(1);
-            start = self.views().first_free(day, minutes);
-        }
-        let start = start.unwrap_or_else(|| self.planner.earliest(day));
+        let picker =
+            janner_core::booker::Booker::for_task(&self.planner, task.id, self.planned_day());
         self.overlay = Some(Overlay::Book(Booker {
-            task: id,
-            day,
-            start: start.min(DAY_MINUTES - minutes),
-            minutes,
+            picker,
             scroll: Cell::new(usize::MAX),
-            typed: String::new(),
         }));
     }
 
-    /// `O`: books the selected task at the soonest free time on the day
-    /// the view plans (today, or tomorrow in Tomorrow), as long as the
-    /// picker would start it.
+    /// `/book-next`: books the selected task at the soonest free time on
+    /// the day the view plans (today, or tomorrow in Tomorrow), as long as
+    /// the picker would start it.
     pub(super) fn book_next_free(&mut self) {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.");
         };
-        let id = task.id;
-        let minutes = self.planner.slot_length(id);
-        let day = self.planned_day();
-        match self.views().first_free(day, minutes) {
-            Some(start) => self.book(id, day, start, minutes),
-            None => self.error(format!(
-                "No free {} left {}; o picks another day.",
-                quick_add::format_estimate(minutes),
-                fmt_day(day, self.planner.today())
-            )),
-        }
+        let (id, day) = (task.id, self.planned_day());
+        let result = self.planner.book_next(id, day);
+        self.act(result);
     }
 
     /// Books task `id` on `day` from `start` (minutes) for `minutes`.
@@ -101,81 +90,21 @@ impl App {
     }
 
     pub(super) fn booker_key(&mut self, code: KeyCode) {
-        let Some(Overlay::Book(booker)) = &self.overlay else {
+        let Some(key) = super::key_of(code) else {
             return;
         };
-        let (task, day, start, minutes) = (booker.task, booker.day, booker.start, booker.minutes);
-        let (mut day, mut start, mut minutes) = (day, start, minutes);
-        // Typing a time: each digit goes on what's typed while that can
-        // still become a time (`93` on the way to `930`), else starts a new
-        // one; the slot jumps whenever it reads as one. Any other key
-        // clears it.
-        if let KeyCode::Char(c @ ('0'..='9' | ':')) = code {
-            let mut typed = booker.typed.clone();
-            typed.push(c);
-            let could_be = |t: &str| {
-                [t.to_string(), format!("{t}0"), format!("{t}00")]
-                    .iter()
-                    .any(|t| typed_time(t).is_some())
-            };
-            if !could_be(&typed) {
-                typed = c.to_string();
-            }
-            if let Some(at) = typed_time(&typed) {
-                start = at;
-            }
-            let minutes = minutes.clamp(BOOKING_STEP, DAY_MINUTES);
-            if let Some(Overlay::Book(booker)) = &mut self.overlay {
-                booker.typed = typed;
-                booker.start = start.clamp(0, DAY_MINUTES - minutes);
-            }
+        let Some(Overlay::Book(booker)) = &mut self.overlay else {
             return;
-        }
-        if let Some(Overlay::Book(booker)) = &mut self.overlay {
-            booker.typed.clear();
-        }
-        match code {
-            KeyCode::Esc => {
+        };
+        match booker.picker.key(key, &self.planner) {
+            Step::Stay => {}
+            Step::Tell(what) => self.notice(what),
+            Step::Cancel => self.overlay = None,
+            Step::Book => {
+                let result = booker.picker.book(&mut self.planner);
                 self.overlay = None;
-                return;
+                self.act(result);
             }
-            KeyCode::Enter => {
-                self.overlay = None;
-                return self.book(task, day, start, minutes);
-            }
-            KeyCode::Down | KeyCode::Char('j') => start += BOOKING_STEP,
-            KeyCode::Up | KeyCode::Char('k') => start -= BOOKING_STEP,
-            KeyCode::Char('J') => minutes += BOOKING_STEP,
-            KeyCode::Char('K') => minutes -= BOOKING_STEP,
-            KeyCode::Left | KeyCode::Char('h') if day > self.planner.today() => {
-                day = day - Days::new(1)
-            }
-            KeyCode::Right | KeyCode::Char('l') => day = day + Days::new(1),
-            KeyCode::Char('g') => match self.views().first_free(day, minutes) {
-                Some(free) => start = free,
-                None => self.notice(format!(
-                    "No free {} left that day.",
-                    quick_add::format_estimate(minutes)
-                )),
-            },
-            KeyCode::Char('n') => {
-                // The next free time after this one, wrapping to the day's
-                // first.
-                let after = self.views().next_free(day, start + BOOKING_STEP, minutes);
-                match after.or_else(|| self.views().first_free(day, minutes)) {
-                    Some(free) => start = free,
-                    None => self.notice(format!(
-                        "No free {} left that day.",
-                        quick_add::format_estimate(minutes)
-                    )),
-                }
-            }
-            _ => {}
-        }
-        let minutes = minutes.clamp(BOOKING_STEP, DAY_MINUTES);
-        let start = start.clamp(0, DAY_MINUTES - minutes);
-        if let Some(Overlay::Book(booker)) = &mut self.overlay {
-            (booker.day, booker.start, booker.minutes) = (day, start, minutes);
         }
     }
 
@@ -333,12 +262,8 @@ impl App {
     /// A click on the picker's row starting at `row` (minutes): the slot
     /// starts there; dragging to `row` sets where it ends.
     pub(super) fn booker_at(&mut self, row: i64, dragging: bool) {
-        let Some(Overlay::Book(booker)) = &mut self.overlay else {
-            return;
-        };
-        match dragging {
-            false => booker.start = row.clamp(0, DAY_MINUTES - booker.minutes),
-            true => booker.minutes = (row + BOOKING_STEP - booker.start).max(BOOKING_STEP),
+        if let Some(Overlay::Book(booker)) = &mut self.overlay {
+            booker.picker.at(row, dragging);
         }
     }
 }

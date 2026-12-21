@@ -14,7 +14,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 
 use janner_core::actions::Done;
-use janner_core::booking::{DAY_MINUTES, typed_time};
+use janner_core::booking::DAY_MINUTES;
 use janner_core::choices::{ProjectChoice, SlotChoice};
 use janner_core::commands::{COMMANDS, palette_matches};
 use janner_core::cursor::Cursor;
@@ -172,15 +172,7 @@ pub struct Moving {
     moved: bool,
 }
 
-pub struct Booker {
-    pub task: i64,
-    pub day: NaiveDate,
-    /// Minutes from midnight, in steps of `BOOKING_STEP`.
-    pub start: i64,
-    pub minutes: i64,
-    /// The time being typed, digits (and a colon) so far.
-    pub typed: String,
-}
+pub use janner_core::booker::{Booker, Step};
 
 pub enum Overlay {
     Help,
@@ -1606,131 +1598,35 @@ impl Janner {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.", window, cx);
         };
-        let id = task.id;
-        let minutes = self.planner.slot_length(id);
-        let mut day = self.cursor.planned_day(&self.planner);
-        let mut start = self.views().first_free(day, minutes);
-        if start.is_none() {
-            day = day + chrono::Days::new(1);
-            start = self.views().first_free(day, minutes);
-        }
-        let start = start.unwrap_or_else(|| self.planner.earliest(day));
-        self.overlay = Some(Overlay::Book(Booker {
-            task: id,
-            day,
-            start: start.min(DAY_MINUTES - minutes),
-            minutes,
-            typed: String::new(),
-        }));
+        let day = self.cursor.planned_day(&self.planner);
+        self.overlay = Some(Overlay::Book(Booker::for_task(&self.planner, task.id, day)));
         cx.notify();
     }
 
-    /// `O`: books the selected task at the soonest free time on the day
-    /// the view plans.
+    /// `/book-next`: books the selected task at the soonest free time on
+    /// the day the view plans.
     fn book_next_free(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.selected_task() else {
             return self.error("Select a task to book.", window, cx);
         };
-        let id = task.id;
-        let minutes = self.planner.slot_length(id);
-        let day = self.cursor.planned_day(&self.planner);
-        match self.views().first_free(day, minutes) {
-            Some(start) => {
-                let result = self.planner.book(id, day, start, minutes);
-                self.act(result, window, cx);
-            }
-            None => self.error(
-                format!(
-                    "No free {} left {}; o picks another day.",
-                    quick_add::format_estimate(minutes),
-                    janner_core::days::fmt_day(day, self.planner.today())
-                ),
-                window,
-                cx,
-            ),
-        }
+        let (id, day) = (task.id, self.cursor.planned_day(&self.planner));
+        let result = self.planner.book_next(id, day);
+        self.act(result, window, cx);
     }
 
     fn booker_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Overlay::Book(booker)) = &self.overlay else {
+        let Some(Overlay::Book(booker)) = &mut self.overlay else {
             return;
         };
-        let (task, mut day, mut start, mut minutes) =
-            (booker.task, booker.day, booker.start, booker.minutes);
-        if let Key::Char(c @ ('0'..='9' | ':')) = key {
-            let mut typed = booker.typed.clone();
-            typed.push(c);
-            let could_be = |t: &str| {
-                [t.to_string(), format!("{t}0"), format!("{t}00")]
-                    .iter()
-                    .any(|t| typed_time(t).is_some())
-            };
-            if !could_be(&typed) {
-                typed = c.to_string();
-            }
-            if let Some(at) = typed_time(&typed) {
-                start = at;
-            }
-            if let Some(Overlay::Book(booker)) = &mut self.overlay {
-                booker.typed = typed;
-                booker.start =
-                    start.clamp(0, DAY_MINUTES - minutes.clamp(BOOKING_STEP, DAY_MINUTES));
-            }
-            return cx.notify();
-        }
-        if let Some(Overlay::Book(booker)) = &mut self.overlay {
-            booker.typed.clear();
-        }
-        let free = |this: &Self, day, from: Option<i64>, minutes| match from {
-            Some(from) => this.views().next_free(day, from, minutes),
-            None => this.views().first_free(day, minutes),
-        };
-        match key {
-            Key::Esc => return self.close_overlay(window, cx),
-            Key::Enter => {
+        match booker.key(key, &self.planner) {
+            Step::Stay => {}
+            Step::Tell(what) => self.notice(what, window, cx),
+            Step::Cancel => return self.close_overlay(window, cx),
+            Step::Book => {
+                let result = booker.book(&mut self.planner);
                 self.close_overlay(window, cx);
-                let result = self.planner.book(task, day, start, minutes);
                 return self.act(result, window, cx);
             }
-            Key::Down | Key::Char('j') => start += BOOKING_STEP,
-            Key::Up | Key::Char('k') => start -= BOOKING_STEP,
-            Key::Char('J') => minutes += BOOKING_STEP,
-            Key::Char('K') => minutes -= BOOKING_STEP,
-            Key::Left | Key::Char('h') if day > self.planner.today() => {
-                day = day - chrono::Days::new(1)
-            }
-            Key::Right | Key::Char('l') => day = day + chrono::Days::new(1),
-            Key::Char('g') => match free(self, day, None, minutes) {
-                Some(at) => start = at,
-                None => self.notice(
-                    format!(
-                        "No free {} left that day.",
-                        quick_add::format_estimate(minutes)
-                    ),
-                    window,
-                    cx,
-                ),
-            },
-            Key::Char('n') => {
-                let after = free(self, day, Some(start + BOOKING_STEP), minutes);
-                match after.or_else(|| free(self, day, None, minutes)) {
-                    Some(at) => start = at,
-                    None => self.notice(
-                        format!(
-                            "No free {} left that day.",
-                            quick_add::format_estimate(minutes)
-                        ),
-                        window,
-                        cx,
-                    ),
-                }
-            }
-            _ => {}
-        }
-        let minutes = minutes.clamp(BOOKING_STEP, DAY_MINUTES);
-        let start = start.clamp(0, DAY_MINUTES - minutes);
-        if let Some(Overlay::Book(booker)) = &mut self.overlay {
-            (booker.day, booker.start, booker.minutes) = (day, start, minutes);
         }
         cx.notify();
     }
@@ -1738,12 +1634,8 @@ impl Janner {
     /// A click on the booking picker's row starting at `row` (minutes):
     /// the slot starts there; dragging to `row` sets where it ends.
     pub fn booker_at(&mut self, row: i64, dragging: bool, cx: &mut Context<Self>) {
-        let Some(Overlay::Book(booker)) = &mut self.overlay else {
-            return;
-        };
-        match dragging {
-            false => booker.start = row.clamp(0, DAY_MINUTES - booker.minutes),
-            true => booker.minutes = (row + BOOKING_STEP - booker.start).max(BOOKING_STEP),
+        if let Some(Overlay::Book(booker)) = &mut self.overlay {
+            booker.at(row, dragging);
         }
         cx.notify();
     }

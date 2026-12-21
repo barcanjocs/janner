@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod backup;
+pub mod booker;
 pub mod booking;
 pub mod choices;
 pub mod commands;
