@@ -1108,6 +1108,7 @@ impl App {
                     .iter()
                     .filter(|t| t.project_id == id && t.parent_id.is_none())
                     .filter(|t| !t.status.is_closed())
+                    .filter(|t| id.is_some() || self.planner.in_inbox(t))
                     .count();
                 let mut spans = match self.planner.project(id) {
                     Some(project) => vec![Span::styled(project.name.as_str(), theme::HEADING)],
@@ -1154,6 +1155,10 @@ impl App {
             Heading::NeedsBooking => self.explained(
                 Span::styled("Needs booking", theme::HEADING),
                 "due, with less booked than left to do",
+            ),
+            Heading::NoProject => self.explained(
+                Span::styled("No project", theme::HEADING),
+                "on a day or due, so out of the Inbox; p gives a project",
             ),
             Heading::Day(day) => {
                 let mut spans = vec![Span::styled(

@@ -535,6 +535,7 @@ impl Janner {
                     .filter(|t| {
                         t.project_id == id && t.parent_id.is_none() && !t.status.is_closed()
                     })
+                    .filter(|t| id.is_some() || self.planner.in_inbox(t))
                     .count();
                 parts.push((format!("{open} open"), theme.muted_foreground));
                 if self
@@ -552,6 +553,9 @@ impl Janner {
                 parts.extend(explain("booked today, still open; t books tomorrow too"))
             }
             Heading::NeedsBooking => parts.extend(explain("due, with less booked than left to do")),
+            Heading::NoProject => parts.extend(explain(
+                "on a day or due, so out of the Inbox; p gives a project",
+            )),
             Heading::Day(day) if (day - today).num_days() <= 1 => {
                 parts.push((day.format("%a %-d %b").to_string(), theme.muted_foreground));
             }

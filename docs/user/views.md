@@ -169,10 +169,12 @@ gives the month more room.
 
 ## Inbox
 
-The tasks that have no project yet: where a task goes when you're not
-sure where it belongs. Any task added without `p:` lands here; the
-Overview shows its first few. A task in the Inbox with a day also shows on that day
-in Today, Week and Month.
+The tasks not filed yet: no project, no day booked and no due date.
+Where a task goes when you're not sure where it belongs: one added with
+neither `p:` nor `on:`/`due:` lands here, and the Overview shows its
+first few. Giving it a project, a day or a due date files it, and it
+leaves; one with a day but no project shows on its day (Today, Week,
+Month) and under *No project* in Projects.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,
@@ -186,13 +188,13 @@ Going through it is a key or two a task:
 - `t` books it for today and `/schedule-tomorrow` for tomorrow; again takes
   that day's booking off.
 
-Once it has a project, it leaves the Inbox, and the next task is
-selected.
+Once it's filed, it leaves the Inbox, and the next task is selected.
 
 ## Projects
 
 The Projects entry lists every task, by project: the Inbox's first, then
-each project by name, with how many open tasks it has. Each project under it in the sidebar lists only its own tasks.
+*No project* (tasks with a day or a due date but no project), then each
+project in its order, with how many open tasks it has. Each project under it in the sidebar lists only its own tasks.
 
 Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
 sidebar, or from a project's heading in Projects; see

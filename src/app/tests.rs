@@ -394,7 +394,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
     // Overview.
     let screen = t.screen_at(120, 20);
     assert!(
-        screen.contains("⚠ 1 overdue · 1 no day · 3 in Inbox  → 1"),
+        screen.contains("⚠ 1 overdue · 1 no day · 1 in Inbox  → 1"),
         "{screen}"
     );
     // (The ws above opened a focus question; 1 would rate it.)
@@ -407,21 +407,14 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "  [ ] pay rent  home · due yesterday",
             "In progress",
             "  [~] someday",
-            "Inbox  3 open",
+            // Only what's not filed: the two on a day are out of it.
+            "Inbox  1 open",
             "  [~] someday",
-            "  [ ] water plants  on today",
-            &format!(
-                "  [ ] later  on {}",
-                janner_core::days::fmt_day(
-                    t.app.planner.today() + chrono::Days::new(9),
-                    t.app.planner.today()
-                )
-            ) as &str,
         ]
     );
     let screen = t.screen_at(120, 20);
     assert!(
-        screen.contains("1 overdue · 1 in progress, no day · 3 in the Inbox"),
+        screen.contains("1 overdue · 1 in progress, no day · 1 in the Inbox"),
         "{screen}"
     );
 }
@@ -548,8 +541,9 @@ fn the_sidebar_picks_what_the_list_shows() {
         names(&t),
         [
             "Dailies 0",
-            "Overview 2",
-            "Inbox 2",
+            // The one on today is out of the Inbox.
+            "Overview 1",
+            "Inbox 1",
             "Today 1",
             "Tomorrow 1",
             "Week 1",
@@ -590,10 +584,18 @@ fn the_sidebar_picks_what_the_list_shows() {
     ctrl(&mut t, 'h');
     assert_eq!(t.app.focus, Pane::Sidebar);
     // The number keys still jump to the fixed views; 2 is the Inbox,
-    // the tasks with no project yet.
+    // the tasks not filed yet: no project, no day.
     t.keys("2");
     assert_eq!(t.app.cursor.view, View::INBOX);
-    assert_eq!(t.rows(), ["  [ ] water plants  on today", "  [ ] someday"]);
+    assert_eq!(t.rows(), ["  [ ] someday"]);
+    // All of them in Projects: the one on a day under No project.
+    t.keys("7");
+    let rows = t.rows();
+    let at = rows
+        .iter()
+        .position(|r| r.starts_with("No project"))
+        .unwrap();
+    assert_eq!(rows[at + 1], "  [ ] water plants  on today", "{rows:?}");
     t.keys("3");
     assert_eq!(t.app.cursor.view, View::Today);
 }

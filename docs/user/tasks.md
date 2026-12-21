@@ -44,7 +44,8 @@ write release notes p:jiary due:fri on:mon est:1h every:week @writing
 - Words with any other prefix are title text, so links stay as they are.
 - A mistake (`due:someday`) keeps the box open, with what's wrong at
   its foot.
-- With no `p:`, the task goes to the Inbox (see [Views](views.md#inbox)).
+- With no `p:`, and no `on:` or `due:`, the task goes to the Inbox (see
+  [Views](views.md#inbox)).
 - `Tab` on an `@` word completes it from the activities you've used
   before; again for the next one.
 

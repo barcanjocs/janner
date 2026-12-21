@@ -213,6 +213,9 @@ pub enum Heading {
     /// (Tomorrow).
     LeftFromToday,
     Day(NaiveDate),
+    /// Tasks with no project, out of the Inbox for a day or a due date
+    /// (Projects).
+    NoProject,
 }
 
 impl Planner {
@@ -239,6 +242,7 @@ impl Planner {
             Heading::Overdue => "Overdue".to_string(),
             Heading::Missed => "Missed".to_string(),
             Heading::NeedsBooking => "Needs booking".to_string(),
+            Heading::NoProject => "No project".to_string(),
             Heading::LeftFromToday => "Left from today".to_string(),
             Heading::Section(id) => self
                 .section(Some(id))
@@ -385,10 +389,12 @@ impl<'a> Views<'a> {
     /// put in by hand, closed ones last: those in no section first, then
     /// each section's under its heading (its heading alone, folded).
     fn push_project(&self, rows: &mut Vec<Row>, project: Option<i64>, top: &[&'a Task]) {
+        // The Inbox: what's not filed yet (`Planner::in_inbox`).
         let mut tasks = top
             .iter()
             .copied()
             .filter(|t| t.project_id == project)
+            .filter(|t| project.is_some() || self.planner.in_inbox(t))
             .collect::<Vec<_>>();
         tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
         let in_section =
@@ -532,7 +538,7 @@ impl<'a> Views<'a> {
             inbox: top
                 .iter()
                 .copied()
-                .filter(|t| t.project_id.is_none())
+                .filter(|t| self.planner.in_inbox(t))
                 .collect(),
             overdue: overdue_tasks,
         }
@@ -629,11 +635,30 @@ impl<'a> Views<'a> {
                 for group in groups {
                     // The tasks without a project only head the list when
                     // there are some.
-                    if group.is_none() && !top.iter().any(|t| t.project_id.is_none()) {
+                    if group.is_none() && !top.iter().any(|t| self.planner.in_inbox(t)) {
                         continue;
                     }
                     rows.push(Row::Heading(Heading::Project(group)));
                     self.push_project(&mut rows, group, &top);
+                }
+                // After the Inbox, so every task is somewhere here: those
+                // with no project that a day or a due date took out of it.
+                let mut filed = top
+                    .iter()
+                    .copied()
+                    .filter(|t| t.project_id.is_none() && !self.planner.in_inbox(t))
+                    .collect::<Vec<_>>();
+                if !filed.is_empty() {
+                    filed.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
+                    let at = rows
+                        .iter()
+                        .position(|r| matches!(r, Row::Heading(Heading::Project(Some(_)))))
+                        .unwrap_or(rows.len());
+                    let mut group = vec![Row::Heading(Heading::NoProject)];
+                    for task in filed {
+                        self.push_task(&mut group, task);
+                    }
+                    rows.splice(at..at, group);
                 }
             }
             // The list's title names the project: no heading.
@@ -668,6 +693,7 @@ impl<'a> Views<'a> {
             .tasks()
             .iter()
             .filter(|t| t.parent_id.is_none() && t.project_id == project)
+            .filter(|t| project.is_some() || self.planner.in_inbox(t))
             .filter(|t| match t.status {
                 Status::Todo | Status::Doing => true,
                 Status::Done => self.show_closed || t.done_at.is_some_and(|at| at >= week_ago),

@@ -391,6 +391,15 @@ impl Planner {
             .sum()
     }
 
+    /// Whether `task` is in the Inbox: not filed yet, with no project,
+    /// no booking and no due date (asked for 2026-12-21: given a day, it's
+    /// been dealt with, though it has no project).
+    pub fn in_inbox(&self, task: &Task) -> bool {
+        task.project_id.is_none()
+            && task.due.is_none()
+            && self.bookings_of(task.id).next().is_none()
+    }
+
     /// The bookings `task` missed: on a day before today, with no work on
     /// it that day, not let go of; none once it's booked again from today
     /// or it's closed.
