@@ -941,16 +941,11 @@ impl Janner {
             .on_click(|_, _, cx| cx.stop_propagation())
     }
 
-    /// The details as the selected day: how many tasks, then its timeline
-    /// (with what was worked, on today), where dragging books a slot.
+    /// The details as the selected day: its tasks (how many, in their
+    /// heading), then its timeline (with what was worked), where dragging
+    /// books a slot.
     pub fn render_day(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let day = self.cursor.selected_day(&self.planner);
-        let tasks = self
-            .cursor
-            .columns
-            .get(self.cursor.week_day)
-            .map_or(0, |c| c.len().saturating_sub(1));
         div()
             .v_flex()
             .gap_2()
@@ -960,23 +955,23 @@ impl Janner {
                     .font_semibold()
                     .child(janner_core::days::day_heading(day, self.planner.today())),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(match tasks {
-                        0 => "nothing on it".to_string(),
-                        n => janner_core::describe::plural(n, "task"),
-                    }),
-            )
-            .child(self.timeline(day, true, None, Use::Day, &self.details_timeline, cx))
+            // Its tasks first, then its schedule, as Today and Tomorrow
+            // have them.
             .child(self.day_tasks(day, cx))
+            .child(div().pt_2().child(self.timeline(
+                day,
+                true,
+                None,
+                Use::Day,
+                &self.details_timeline,
+                cx,
+            )))
             .into_any_element()
     }
 
-    /// Under a day's schedule, its tasks: those booked on it and those
+    /// Over a day's schedule, its tasks: those booked on it and those
     /// due then, which a timeline doesn't show unless they're booked at a
-    /// time. A click selects one.
+    /// time. A click selects one, a double click opens it.
     fn day_tasks(&self, day: NaiveDate, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let day_index = self.cursor.week_day;
@@ -1012,9 +1007,13 @@ impl Janner {
                         .when(task.parent_id.is_some(), |row| row.pl_5())
                         .when(selected, |row| row.bg(theme.list_active))
                         .hover(|row| row.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.click_row(Some(day_index), index, cx)
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            this.click_row(Some(day_index), index, cx);
+                            if event.click_count() >= 2 {
+                                this.run_command(janner_core::control::Command::Edit, window, cx);
+                            }
                         }))
+                        .cursor_pointer()
                         .items_start()
                         // Centred on the title's first line: beside it a
                         // zero-width character in the same text, so the
