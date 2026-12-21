@@ -119,21 +119,24 @@ impl Planner {
         let today = self.today();
         let draft = quick_add::parse(line, today).map_err(DbError::Invalid)?;
         let change = self.db.edit_task(id, &draft, today)?;
-        Ok(Done::new(change, "Saved.", Some(id)))
+        let summary = format!("Saved {}.", draft.title.trim());
+        Ok(Done::new(change, summary, Some(id)))
     }
 
     /// One field of task `id`, from `text` (see `details`).
     pub fn edit_field(&mut self, id: i64, field: Field, text: &str) -> Result<Done, DbError> {
         let change = self.save_field(id, field, text)?;
-        Ok(Done::new(change, "Saved.", Some(id)))
+        let title = self.task(id).map_or(String::new(), |t| t.title.clone());
+        Ok(Done::new(change, format!("Saved {title}."), Some(id)))
     }
 
     /// A note on task `id`, dated now.
     pub fn note(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
         let (note, change) = self.db.add_note(id, text, self.now())?;
+        let title = self.task(id).map_or(String::new(), |t| t.title.clone());
         Ok(Done {
             note: Some(note),
-            ..Done::new(change, "Noted.", Some(id))
+            ..Done::new(change, format!("Noted on {title}."), Some(id))
         })
     }
 
@@ -144,8 +147,8 @@ impl Planner {
         let change = self.db.set_description(id, text)?;
         let summary = match (had, text.trim().is_empty()) {
             (_, false) => "Saved the description.",
-            (true, true) => "Took the description away.",
-            (false, true) => "No description.",
+            (true, true) => "Deleted the description.",
+            (false, true) => "No description to save.",
         };
         Ok(Done::new(change, summary, Some(id)))
     }
@@ -171,7 +174,11 @@ impl Planner {
             line.area.as_deref(),
             line.color,
         )?;
-        Ok(Done::new(change, "Saved.", None))
+        Ok(Done::new(
+            change,
+            format!("Saved {}.", line.name.trim()),
+            None,
+        ))
     }
 
     /// Sets `status` on task `id`, or back to to do when it has it. A
@@ -186,7 +193,7 @@ impl Planner {
         let mut summary = match status {
             Status::Todo => format!("Reopened {}.", task.title),
             Status::Doing => format!("Started {}.", task.title),
-            Status::Done => format!("Done: {}.", task.title),
+            Status::Done => format!("Finished {}.", task.title),
             Status::Dropped => format!("Dropped {}.", task.title),
         };
         if let Some(rule) = task.repeat
@@ -220,7 +227,7 @@ impl Planner {
     /// Stops what runs.
     pub fn stop(&mut self) -> Result<Done, DbError> {
         let Some(running) = self.running().cloned() else {
-            return invalid("Nothing is running.");
+            return invalid("Nothing is being worked on.");
         };
         let summary = format!(
             "Stopped {} after {}.",
@@ -266,7 +273,7 @@ impl Planner {
             let task = self.task(s.task_id?)?;
             Some((s.started_at, task.clone()))
         }) else {
-            return invalid("No task is being worked on.");
+            return invalid("Nothing is being worked on.");
         };
         let since = since.max(started);
         let back = back.max(since);
@@ -370,7 +377,11 @@ impl Planner {
     pub fn rate(&mut self, id: i64, focus: u8) -> Result<Done, DbError> {
         let change = self.db.set_focus(id, focus)?;
         let word = FOCUS[usize::from(focus.clamp(1, 5) - 1)];
-        Ok(Done::new(change, format!("Focus: {word}."), None))
+        Ok(Done::new(
+            change,
+            format!("Rated your focus: {word}."),
+            None,
+        ))
     }
 
     /// Books task `id` on the day `days` from today (no time, the default
@@ -1102,11 +1113,14 @@ mod tests {
         assert_eq!(sub.summary, "Added ask about the fee.");
 
         let noted = tmp.act(|p| p.note(id, "they said Monday"));
-        assert_eq!((noted.task, noted.summary.as_str()), (Some(id), "Noted."));
+        assert_eq!(
+            (noted.task, noted.summary.as_str()),
+            (Some(id), "Noted on call the bank.")
+        );
         assert!(noted.note.is_some());
 
         let done = tmp.act(|p| p.toggle_status(id, Status::Done));
-        assert_eq!(done.summary, "Done: call the bank.");
+        assert_eq!(done.summary, "Finished call the bank.");
         // Again: back to to do.
         let reopened = tmp.act(|p| p.toggle_status(id, Status::Done));
         assert_eq!(reopened.summary, "Reopened call the bank.");
@@ -1135,14 +1149,14 @@ mod tests {
             .task
             .unwrap();
         let done = tmp.act(|p| p.toggle_status(id, Status::Done));
-        assert_eq!(done.summary, "Done: water plants. Next: tomorrow.");
+        assert_eq!(done.summary, "Finished water plants. Next: tomorrow.");
     }
 
     #[test]
     fn work_stop_and_resume() {
         let mut tmp = Tmp::new();
         let err = tmp.planner.stop().unwrap_err().to_string();
-        assert!(err.contains("Nothing is running"), "{err}");
+        assert!(err.contains("Nothing is being worked on"), "{err}");
         assert!(tmp.planner.resume().is_err());
         let id = tmp.act(|p| p.add("write", None)).task.unwrap();
         let working = tmp.act(|p| p.work_on(id));

@@ -9,6 +9,18 @@ use crate::task::{Project, Status, Task};
 
 /// The most results listed.
 pub const MAX_HITS: usize = 50;
+/// Search's line above its results, the same in both apps: what to type,
+/// or how many were found.
+pub fn count_line(query: &str, found: usize) -> String {
+    match (query.trim().is_empty(), found) {
+        (true, _) => "words in a task's title, project, description or notes".to_string(),
+        (false, 0) => "nothing found".to_string(),
+        (false, 1) => "1 task".to_string(),
+        (false, n) if n == MAX_HITS => format!("the first {n} tasks"),
+        (false, n) => format!("{n} tasks"),
+    }
+}
+
 /// About how much of a note shows around what matched.
 const SNIPPET_CHARS: usize = 60;
 

@@ -10,7 +10,6 @@ use ratatui::widgets::{Block, BorderType, ListItem, ListState, Paragraph};
 
 use crate::theme;
 
-use janner_core::search::MAX_HITS;
 use janner_core::task::Status;
 
 use super::modal::{SEARCH_HEIGHT, SEARCH_WIDTH, WrappedInput, picker_layout, picker_list};
@@ -48,13 +47,7 @@ impl App {
             .title(Line::from(Span::styled(" Search ", theme::TITLE)));
         frame.render_widget(block, modal);
         let hits = self.planner.search(&form.input[1..]);
-        let count = match (form.input.len() > 1, hits.len()) {
-            (false, _) => "words in a task's title, project or notes".to_string(),
-            (true, 0) => "nothing found".to_string(),
-            (true, 1) => "1 task".to_string(),
-            (true, n) if n == MAX_HITS => format!("the first {n} tasks"),
-            (true, n) => format!("{n} tasks"),
-        };
+        let count = janner_core::search::count_line(&form.input[1..], hits.len());
         frame.render_widget(
             Paragraph::new(Span::styled(count, theme::DETAIL)),
             count_area,

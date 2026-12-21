@@ -409,13 +409,7 @@ impl Janner {
         let theme = cx.theme().clone();
         let query = input.read(cx).value().to_string();
         let hits = self.planner.search(&query);
-        let count = match (query.trim().is_empty(), hits.len()) {
-            (true, _) => "Each word must be in its title, its project or a note.".to_string(),
-            (false, 0) => "Nothing found.".to_string(),
-            (false, 1) => "1 task".to_string(),
-            (false, n) if n == janner_core::search::MAX_HITS => format!("The first {n} tasks"),
-            (false, n) => format!("{n} tasks"),
-        };
+        let count = janner_core::search::count_line(&query, hits.len());
         let rows = hits.iter().enumerate().map(|(i, hit)| {
             let id = hit.task.id;
             let closed = hit.task.status.is_closed();

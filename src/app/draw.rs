@@ -615,26 +615,21 @@ impl App {
         if timeline.is_some() {
             return frame.render_widget(Paragraph::new(lines), area);
         }
-        if self.cursor.view == View::Dailies {
-            if self.cursor.rows.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    "No dailies yet. a adds one, like Gym, Mood or Productivity, to rate 1 to 5 each day.",
-                    theme::NONE,
-                )));
-            }
-        } else if self.planner.tasks().is_empty() {
-            lines.push(Line::from(Span::styled(
-                "No tasks yet. a adds one, like: plan the week p:home on:mon every:week",
-                theme::NONE,
-            )));
-        } else if self.cursor.rows.is_empty() && self.cursor.view != View::Overview {
-            lines.push(Line::from(Span::styled(
-                "Nothing to do here. a adds a task; . shows done ones.",
-                theme::NONE,
-            )));
-        } else {
+        // Empty: core's words for it (the same as the desktop app's).
+        let first_run = self.planner.tasks().is_empty() && self.cursor.view != View::Dailies;
+        let empty = self.cursor.rows.is_empty() && self.cursor.view != View::Overview;
+        if !(empty || first_run) {
             return frame.render_widget(Paragraph::new(lines), area);
         }
+        lines.push(Line::from(Span::styled(
+            describe::empty_list(
+                &self.planner,
+                self.cursor.view,
+                self.cursor.show_closed,
+                self.settings.hints,
+            ),
+            theme::NONE,
+        )));
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
     }
 
@@ -1629,7 +1624,7 @@ impl App {
             .sum();
         // "Booked  3h30", or only the total where that doesn't fit.
         let amount = match total {
-            0 => "nothing yet".to_string(),
+            0 => "nothing booked".to_string(),
             n => quick_add::format_estimate(n),
         };
         let heading = match lane >= "Booked  ".len() + amount.len() {

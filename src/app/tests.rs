@@ -276,7 +276,7 @@ fn closed_tasks_show_by_default() {
 fn done_tasks_hide_until_shown_and_undo_brings_them_back() {
     let mut t = TestApp::new();
     t.add("a").add("b").select("a").keys("x");
-    assert_eq!(t.status(), "Done: a. u undoes.");
+    assert_eq!(t.status(), "Finished a. u undoes.");
     assert_eq!(t.rows(), ["  [ ] b"]);
     t.keys(".");
     assert_eq!(t.rows(), ["  [ ] b", "  [x] a"]);
@@ -311,7 +311,10 @@ fn finishing_a_repeating_task_says_when_the_next_is() {
     ))
     .select("water")
     .keys("x");
-    assert_eq!(t.status(), "Done: water plants. Next: tomorrow. u undoes.");
+    assert_eq!(
+        t.status(),
+        "Finished water plants. Next: tomorrow. u undoes."
+    );
     let next = t.app.planner.tasks()[1].id;
     let days = t
         .app
@@ -551,7 +554,7 @@ fn the_week_is_a_column_a_day() {
     }
     assert_eq!(t.app.cursor.week_day, 0);
     t.keys("lllljx");
-    assert!(t.status().starts_with("Done: review."), "{}", t.status());
+    assert!(t.status().starts_with("Finished review."), "{}", t.status());
     t.keys("a");
     assert_eq!(
         t.app.input.as_ref().unwrap().text,
@@ -708,7 +711,7 @@ fn n_writes_a_note() {
     t.add("call the bank").select("call").keys("n");
     assert_eq!(t.app.input.as_ref().unwrap().text, "");
     t.keys("ask about the fee").key(KeyCode::Enter);
-    assert_eq!(t.status(), "Noted. u undoes.");
+    assert_eq!(t.status(), "Noted on call the bank. u undoes.");
     // n again writes another, starting empty.
     t.keys("n");
     assert_eq!(t.app.input.as_ref().unwrap().text, "");
@@ -854,7 +857,7 @@ fn w_works_switches_and_stops() {
     );
     // 1–5 rate it rather than pick a view, then pick views again.
     t.keys("4");
-    assert_eq!(t.status(), "Focus: good. u undoes.");
+    assert_eq!(t.status(), "Rated your focus: good. u undoes.");
     assert_eq!(t.app.cursor.view, View::INBOX);
     assert_eq!(t.app.planner.sessions()[0].focus, Some(4));
     // w on the task that runs stops it.
@@ -1019,7 +1022,7 @@ fn the_details_edit_a_tasks_fields() {
         ("Due date".to_string(), "")
     );
     t.keys("fri").key(KeyCode::Enter);
-    assert_eq!(t.status(), "Saved. u undoes.");
+    assert_eq!(t.status(), "Saved release. u undoes.");
     assert!(t.app.planner.tasks()[0].due.is_some());
     // The rest is as it was.
     assert_eq!(t.app.planner.tasks()[0].estimate_minutes, Some(120));
@@ -1145,7 +1148,7 @@ fn the_focus_view_shows_the_session_alone() {
     assert!(!t.app.focus_shown());
     assert_eq!(
         t.status(),
-        "Nothing is running: w works on the selected task."
+        "Nothing is being worked on: w works on the selected task."
     );
     t.add("write the release notes p:janner est:2h @writing")
         .add("other")

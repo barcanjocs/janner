@@ -844,29 +844,21 @@ impl Janner {
                         Row::Daily(id) => self.daily_row(index, *id, cx),
                     });
                 }
+                // Empty: core's words for it (the same as the terminal's).
                 let empty = rows.iter().all(|r| matches!(r, Row::Heading(_)));
-                if empty && view == View::Dailies {
+                let first_run = self.planner.tasks().is_empty() && view != View::Dailies;
+                if (empty && view != View::Overview) || first_run {
                     elements.push(
                         div()
                             .px_4()
                             .py_2()
                             .text_color(theme.muted_foreground)
-                            .child(
-                                "No dailies yet. a adds one, like Gym, Mood or Productivity, \
-                                 to rate 1 to 5 each day.",
-                            )
-                            .into_any_element(),
-                    );
-                } else if empty {
-                    elements.push(
-                        div()
-                            .px_4()
-                            .py_2()
-                            .text_color(theme.muted_foreground)
-                            .child(match self.settings.hints {
-                                true => "Nothing here. a adds a task.",
-                                false => "Nothing here.",
-                            })
+                            .child(janner_core::describe::empty_list(
+                                &self.planner,
+                                view,
+                                self.cursor.show_closed,
+                                self.settings.hints,
+                            ))
                             .into_any_element(),
                     );
                 }

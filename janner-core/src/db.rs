@@ -1084,7 +1084,7 @@ impl Db {
             return Ok(change);
         }
         if detour == Detour::Interruption && current.is_none() {
-            return invalid("Nothing is running to interrupt.");
+            return invalid("Nothing is being worked on to step away from.");
         }
         end_running(&tx, now, &mut change)?;
         let session = Session {
@@ -1106,7 +1106,7 @@ impl Db {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
         if !end_running(&tx, now, &mut change)? {
-            return invalid("Nothing is running.");
+            return invalid("Nothing is being worked on.");
         }
         tx.commit()?;
         Ok(change)
@@ -1124,7 +1124,7 @@ impl Db {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
         let Some(current) = running(&tx)?.filter(|s| s.task_id.is_some()) else {
-            return invalid("No task is being worked on.");
+            return invalid("Nothing is being worked on.");
         };
         let since = since.max(current.started_at);
         let back = back.max(since);
@@ -1175,7 +1175,7 @@ impl Db {
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
         let Some(mut current) = running(&tx)? else {
-            return invalid("Nothing is running.");
+            return invalid("Nothing is being worked on.");
         };
         let before = tx
             .query_row(

@@ -273,7 +273,7 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
             }
         }
         C::Stop => match planner.running() {
-            None => notice("Nothing is running."),
+            None => notice("Nothing is being worked on."),
             Some(_) => vec![Effect::Act(planner.stop())],
         },
         C::Detour(detour) => {

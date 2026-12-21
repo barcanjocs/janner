@@ -199,7 +199,7 @@ impl Janner {
     pub(crate) fn open_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.planner.running().is_none() {
             return self.notice(
-                "Nothing is running: w works on the selected task.",
+                "Nothing is being worked on: w works on the selected task.",
                 window,
                 cx,
             );

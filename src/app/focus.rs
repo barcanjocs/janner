@@ -64,7 +64,7 @@ impl App {
     pub(super) fn open_focus(&mut self) {
         match self.planner.running() {
             Some(_) => self.focus_view = true,
-            None => self.notice("Nothing is running: w works on the selected task."),
+            None => self.notice("Nothing is being worked on: w works on the selected task."),
         }
     }
 

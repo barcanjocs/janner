@@ -825,3 +825,23 @@ impl Planner {
         facts
     }
 }
+
+/// What an empty list says, the same in both apps: how to begin, the
+/// first time; else that there's nothing here, and (with `hints`) what
+/// adds one, and `.` when closed tasks are hidden.
+pub fn empty_list(planner: &Planner, view: View, show_closed: bool, hints: bool) -> String {
+    if view == View::Dailies {
+        return "No dailies yet. a adds one, like Gym, Mood or Productivity, to rate 1 to 5 \
+                each day."
+            .to_string();
+    }
+    if planner.tasks().is_empty() {
+        return "No tasks yet. a adds one, like: plan the week p:home on:mon every:week"
+            .to_string();
+    }
+    match (hints, show_closed) {
+        (false, _) => "Nothing here.".to_string(),
+        (true, true) => "Nothing here. a adds a task.".to_string(),
+        (true, false) => "Nothing here. a adds a task; . shows closed ones.".to_string(),
+    }
+}

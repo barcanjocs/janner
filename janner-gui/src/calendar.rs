@@ -154,7 +154,7 @@ impl Janner {
                 .text_sm()
                 .child(div().font_semibold().child("Booked"))
                 .child(div().text_color(theme.muted_foreground).child(match total {
-                    0 => "nothing yet".to_string(),
+                    0 => "nothing booked".to_string(),
                     n => quick_add::format_estimate(n),
                 })),
         );

@@ -606,7 +606,7 @@ fn detours_step_away_and_undo_puts_work_back() {
     let nothing = tmp.db.start_detour(Detour::Interruption, at(0));
     assert_eq!(
         nothing.unwrap_err().to_string(),
-        "Nothing is running to interrupt."
+        "Nothing is being worked on to step away from."
     );
     tmp.db.start_work(id, at(0)).unwrap();
     let change = tmp.db.start_detour(Detour::Interruption, at(30)).unwrap();

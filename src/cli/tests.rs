@@ -370,7 +370,7 @@ fn book_takes_what_on_takes() {
 #[test]
 fn work_and_stop_track_time() {
     let mut cli = Cli::new();
-    assert_eq!(cli.err(&["stop"]), "Nothing is running.");
+    assert_eq!(cli.err(&["stop"]), "Nothing is being worked on.");
     let a = cli.add("write the notes");
     let b = cli.add("tidy up");
     let out = cli.ok(&["work", &a.to_string()]);
