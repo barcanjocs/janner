@@ -10,7 +10,7 @@ members = ["janner-core", "janner-gui"]
 
 # One version for both; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.3.2"
+version = "0.3.3"
 
 [dependencies]
 chrono = "0.4.45"
