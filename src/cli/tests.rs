@@ -146,8 +146,57 @@ fn note_goes_on_the_task_given() {
     let mut cli = Cli::new();
     let id = cli.add("write the notes");
     let out = cli.ok(&["note", &format!("#{id}"), "  halfway there "]);
-    assert_eq!(out, format!("Noted on {id}  [ ] write the notes\n"));
+    assert_eq!(
+        out,
+        format!("Noted (note 1) on {id}  [ ] write the notes\n")
+    );
     assert_eq!(cli.notes(id), ["halfway there"]);
+}
+
+#[test]
+fn a_note_is_rewritten_by_its_id_keeping_its_date() {
+    let mut cli = Cli::new();
+    let id = cli.add("write the notes");
+    cli.ok(&["note", &id.to_string(), "halfway"]);
+    let shown = cli.ok(&["show", &id.to_string()]);
+    assert!(shown.contains("  note 1 · "), "{shown}");
+    let out = cli.ok(&["note", "--edit", "1", "all done"]);
+    assert_eq!(
+        out,
+        format!("Rewrote note 1 on {id}  [ ] write the notes\n")
+    );
+    assert_eq!(cli.notes(id), ["all done"]);
+    // From stdin too.
+    cli.run_with(&["note", "--edit", "#1", "-"], "line one\nline two\n")
+        .unwrap();
+    assert_eq!(cli.notes(id), ["line one\nline two"]);
+    assert!(
+        cli.err(&["note", "--edit", "1", "  "])
+            .contains("can't be emptied")
+    );
+    assert!(cli.err(&["note", "--edit", "9", "x"]).contains("no note 9"));
+    assert!(cli.err(&["note", "--edit", "1"]).contains("note's id"));
+}
+
+#[test]
+fn rename_changes_the_title_alone() {
+    let mut cli = Cli::new();
+    let id = cli.add("write teh notes p:janner due:2026-12-22 est:1h");
+    let before = cli.task(id);
+    let out = cli.ok(&["rename", &id.to_string(), "write", "the", "notes"]);
+    assert!(out.starts_with("Renamed from: write teh notes\n"), "{out}");
+    let after = cli.task(id);
+    assert_eq!(after.title, "write the notes");
+    assert_eq!(
+        (after.project_id, after.due, after.estimate_minutes),
+        (before.project_id, before.due, before.estimate_minutes)
+    );
+    // Taken as written: p: here is part of the title, not a move.
+    cli.ok(&["rename", &id.to_string(), "see p:home"]);
+    assert_eq!(cli.task(id).title, "see p:home");
+    assert_eq!(cli.task(id).project_id, before.project_id);
+    assert!(cli.err(&["rename", &id.to_string()]).contains("new title"));
+    assert!(cli.err(&["rename", "99", "x"]).contains("no task #99"));
 }
 
 #[test]

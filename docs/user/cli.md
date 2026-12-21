@@ -1,12 +1,12 @@
 # Commands
 
 Besides the planner, `janner` takes a few commands for scripts and AI
-agents: add tasks and subtasks, write notes, finish tasks, book time,
-track the time worked, and look tasks up. They work while Janner is
+agents: add tasks and subtasks, rename them, write notes and rewrite
+them, finish tasks, book time, track the time worked, and look tasks up. They work while Janner is
 open, and the open planner shows what they did within a moment, with no
 key pressed.
 
-Nothing here renames, moves or deletes a task.
+Nothing here moves or deletes a task or a note.
 
 ```
 janner agent                     how an AI agent should use these commands
@@ -15,7 +15,9 @@ janner find [--all] <words>      tasks whose title or project has every word
 janner show <id>                 a task, its subtasks and its notes
 janner add [--under <id>] <line>...
                                  a task per line, in quick add's syntax
+janner rename <id> <title>       a task's new title, nothing else changed
 janner note [<id>] <text>        a note on the task, else the current one
+janner note --edit <note> <text> rewrite a note, keeping its date
 janner done [<id>]...            mark tasks done, else the current one
 janner book <id> <when>          book time for a task, as on: takes it
 janner work <id>                 start tracking time on a task
@@ -55,7 +57,8 @@ The task, then:
 
 - `Under:` its task and `Project:` its project, for a subtask;
 - `Subtasks:`, one line each;
-- `Notes:`, oldest first, each under the time it was written.
+- `Notes:`, oldest first, each under its id and the time it was
+  written (`note 7 · 2026-12-21 13:22`); `note --edit` takes the id.
 
 ## add
 
@@ -77,6 +80,20 @@ rules (see [Subtasks](tasks.md#subtasks)): no `p:` and no `every:`, and
 a subtask can't have subtasks. Every line is checked before any task is
 added, so a typo in one adds none.
 
+## rename
+
+A task's new title. Only the title changes: its project, dates,
+estimate and bookings stay. The words after the id are the title as
+written, so it needn't be quoted, and `p:` or `due:` in it are just
+words (to change those, edit the task in the planner). It prints the
+old title and the task.
+
+```
+$ janner rename 12 write the release notes for 0.2.6
+Renamed from: write the release notes
+12  [~] write the release notes for 0.2.6 p:janner due:2026-12-22 est:1h
+```
+
 ## note
 
 A note on the task given, or on the current task (see *current*) when
@@ -84,7 +101,7 @@ only the text is given. It prints the task it went on.
 
 ```
 $ janner note 12 "Draft done; waiting on the numbers."
-Noted on 12  [~] write the release notes p:janner due:2026-12-22 est:1h
+Noted (note 7) on 12  [~] write the release notes p:janner due:2026-12-22 est:1h
 ```
 
 With `-` as the text, the note is read from stdin, line breaks and
@@ -96,6 +113,16 @@ $ pbpaste | janner note -
 
 The planner shows a note's lines as they were written, and edits them
 as lines too (see [Notes](views.md#notes)).
+
+`--edit` rewrites a note instead, by the id `show` prints for it (and
+`note` printed when it was written); it keeps its date. `-` reads the
+new text from stdin. A note can't be emptied this way: delete it in the
+planner.
+
+```
+$ janner note --edit 7 "Draft done; numbers in."
+Rewrote note 7 on 12  [~] write the release notes p:janner due:2026-12-22 est:1h
+```
 
 ## done
 

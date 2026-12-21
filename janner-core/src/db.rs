@@ -748,6 +748,26 @@ impl Db {
         Ok((note, change))
     }
 
+    /// Task `id` titled `title`, nothing else about it changed (the
+    /// command line's `rename`; the apps edit the whole line).
+    pub fn rename_task(&mut self, id: i64, title: &str) -> Result<Change, DbError> {
+        let title = title.trim();
+        if title.is_empty() {
+            return invalid("A task needs a title.");
+        }
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut renamed = task(&tx, id)?;
+        if renamed.title == title {
+            return Ok(change);
+        }
+        change.tasks_before.push(renamed.clone());
+        renamed.title = title.to_string();
+        upsert_task(&tx, &renamed)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Rewrites note `id`, keeping its date; empty deletes it.
     pub fn edit_note(&mut self, id: i64, text: &str) -> Result<Change, DbError> {
         let tx = self.conn.transaction()?;

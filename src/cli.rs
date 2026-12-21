@@ -4,8 +4,8 @@
 //! Janner sees the change on its next tick (`App::catch_up`). The user
 //! and an agent take turns, never editing at the same moment, so a
 //! command doesn't guard against an edit open in the TUI. Adding,
-//! finishing, booking and tracking time; nothing renames, moves or
-//! deletes.
+//! renaming, noting (and rewriting a note), finishing, booking and
+//! tracking time; nothing moves or deletes.
 //!
 //! Tasks print as one line, `12  [~] write the notes p:janner due:…`:
 //! the id, the status as the manual writes it, and the task as quick add
@@ -20,8 +20,8 @@ use janner_core::quick_add;
 use janner_core::task::{Booking, Note, Project, Section, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
-pub const COMMANDS: [&str; 9] = [
-    "current", "find", "show", "add", "note", "done", "book", "work", "stop",
+pub const COMMANDS: [&str; 10] = [
+    "current", "find", "show", "add", "rename", "note", "done", "book", "work", "stop",
 ];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
@@ -33,8 +33,11 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
   janner add [--under <id>] <line>...
                                    a task per line, in quick add's syntax;
                                    --under makes them subtasks. Prints the ids.
+  janner rename <id> <title>       a task's new title, nothing else changed
   janner note [<id>] <text>        a note on the task (else the current one);
                                    text - reads it from stdin
+  janner note --edit <note> <text> rewrite a note (its id from show), keeping
+                                   its date; text - reads it from stdin
   janner done [<id>]...            mark tasks done (else the current one)
   janner book <id> <when>          book time for a task, as on: takes it
                                    (mon 14:00 45m; several with commas)
@@ -46,9 +49,9 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
 /// as is; nothing is read from the db.
 pub const AGENT_GUIDE: &str = r#"Janner is the user's task planner (a terminal app). These commands let you
 add tasks, subtasks and notes, finish tasks, book time for them, track the
-time worked, and look tasks up. They work while Janner is open: it shows
-your changes within a moment. Nothing here renames, moves or deletes a
-task, so don't promise to.
+time worked, rename tasks, rewrite notes, and look tasks up. They work
+while Janner is open: it shows your changes within a moment. Nothing here
+moves or deletes a task or a note, so don't promise to.
 
 COMMANDS
   janner current                     the task the user is working on now
@@ -59,10 +62,17 @@ COMMANDS
                                      one task per argument; prints the new
                                      ids, one per line. --under <id> makes
                                      them subtasks of that task.
+  janner rename <id> "<title>"       a task's new title; its project, dates
+                                     and the rest stay as they are
   janner note [<id>] "<text>"        a note on task <id>, else on the
-                                     current task; prints the task it went on
+                                     current task; prints the note's id and
+                                     the task it went on
   janner note [<id>] -               the note's text from stdin (use this
                                      for anything longer than a line)
+  janner note --edit <note> "<text>" rewrite note <note> (show prints each
+                                     note's id), keeping its date; - reads
+                                     the text from stdin. Only when the
+                                     user asks: notes are their log.
   janner done [<id>] ...             mark tasks done (else the current one);
                                      stops work on them, and a repeating
                                      task's next one is made and printed
@@ -200,6 +210,7 @@ pub fn run(
         "find" => find(db, rest, today)?,
         "show" => show(db, rest, today)?,
         "add" => add(db, rest, today)?,
+        "rename" => rename(db, rest, today)?,
         "note" => note(db, rest, input, now, today)?,
         "done" => done(db, rest, today)?,
         "book" => book(db, rest, today)?,
@@ -318,7 +329,11 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
         lines.push("Notes:".to_string());
         for note in notes {
             let written = note.created_at.with_timezone(&Local);
-            lines.push(format!("  {}", written.format("%Y-%m-%d %H:%M")));
+            lines.push(format!(
+                "  note {} · {}",
+                note.id,
+                written.format("%Y-%m-%d %H:%M")
+            ));
             lines.extend(note.text.lines().map(|l| match l {
                 "" => String::new(),
                 l => format!("    {l}"),
@@ -365,6 +380,11 @@ fn note(
     now: DateTime<Utc>,
     today: NaiveDate,
 ) -> Result<Vec<String>, String> {
+    if let [flag, rest @ ..] = args
+        && flag == "--edit"
+    {
+        return edit_note(db, rest, input, today);
+    }
     let (id, text) = match args {
         [text] => (current_task(db)?, text),
         [id, text] => (parse_id(id)?, text),
@@ -374,22 +394,77 @@ fn note(
             );
         }
     };
-    let text = match text.as_str() {
+    let text = note_text(text, input)?;
+    let (note, _) = db.add_note(id, &text, now).map_err(|e| e.to_string())?;
+    let data = Data::load(db)?;
+    Ok(vec![format!(
+        "Noted (note {note}) on {}",
+        data.line(data.task(id)?, today)
+    )])
+}
+
+/// A note's text as given: `-` reads it from stdin.
+fn note_text(text: &str, input: &mut dyn Read) -> Result<String, String> {
+    match text {
         "-" => {
             let mut read = String::new();
             input
                 .read_to_string(&mut read)
                 .map_err(|e| format!("Couldn't read stdin: {e}"))?;
-            read
+            Ok(read)
         }
-        _ => text.clone(),
+        _ => Ok(text.to_string()),
+    }
+}
+
+/// `note --edit <note> <text>`: the note rewritten, its date kept. Not
+/// to nothing: deleting is the apps' (an empty edit there).
+fn edit_note(
+    db: &mut Db,
+    args: &[String],
+    input: &mut dyn Read,
+    today: NaiveDate,
+) -> Result<Vec<String>, String> {
+    let [note, text] = args else {
+        return Err("note --edit takes a note's id (show prints them) and the text.".to_string());
     };
-    db.add_note(id, &text, now).map_err(|e| e.to_string())?;
+    let note = parse_id(note)?;
+    let text = note_text(text, input)?;
+    if text.trim().is_empty() {
+        return Err("A note can't be emptied here; delete it in the planner.".to_string());
+    }
     let data = Data::load(db)?;
+    let task = data
+        .notes
+        .iter()
+        .find(|n| n.id == note)
+        .map(|n| n.task_id)
+        .ok_or_else(|| format!("There's no note {note}."))?;
+    db.edit_note(note, &text).map_err(|e| e.to_string())?;
     Ok(vec![format!(
-        "Noted on {}",
-        data.line(data.task(id)?, today)
+        "Rewrote note {note} on {}",
+        data.line(data.task(task)?, today)
     )])
+}
+
+/// `rename <id> <title>`: the title alone; the words are joined, so it
+/// needn't be quoted. Taken as it is, not as quick add would read it.
+fn rename(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+    let [id, words @ ..] = args else {
+        return Err("rename takes a task's id and its new title.".to_string());
+    };
+    let title = words.join(" ");
+    if title.trim().is_empty() {
+        return Err("rename needs the new title.".to_string());
+    }
+    let id = parse_id(id)?;
+    let before = Data::load(db)?.task(id)?.title.clone();
+    db.rename_task(id, &title).map_err(|e| e.to_string())?;
+    let data = Data::load(db)?;
+    Ok(vec![
+        format!("Renamed from: {before}"),
+        data.line(data.task(id)?, today),
+    ])
 }
 
 /// Marks tasks done (no id: the current one), each in a transaction of
