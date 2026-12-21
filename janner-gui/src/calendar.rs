@@ -571,6 +571,12 @@ impl Janner {
         };
         let selected = self.cursor.week_day == day_index && self.cursor.selected == index;
         let menu = self.task_menu(task);
+        // The whole title on hover, and its project: the column cuts it.
+        let place = self.planner.place_name(task);
+        let full = match place {
+            Some(place) => format!("{}\n{place}", task.title),
+            None => task.title.clone(),
+        };
         let element = div()
             .id(ElementId::named_usize(
                 format!("day-task-{day_index}"),
@@ -587,6 +593,9 @@ impl Janner {
             .when(selected, |line| match self.pane == Pane::List {
                 true => line.bg(theme.list_active),
                 false => line.bg(theme.muted),
+            })
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
             })
             // The task, not the day: the box under it takes clicks too.
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -864,11 +873,18 @@ impl Janner {
         let chosen = self.shown_meeting() == Some(event);
         let time = minutes.map(|(from, _)| format!("{:02}:{:02}", from / 60, from % 60));
         let clicked = event.clone();
+        let full = match &time {
+            Some(time) => format!("{time} {}", event.title),
+            None => format!("All day: {}", event.title),
+        };
         div()
             .id(ElementId::named_usize(
                 format!("month-meeting-{day_index}"),
                 i,
             ))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+            })
             .h_flex()
             .gap_1()
             .px_1()
