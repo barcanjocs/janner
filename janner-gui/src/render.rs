@@ -969,6 +969,9 @@ impl Janner {
             .overflow_y_scroll()
             .track_scroll(&self.details_scroll)
             .p_4();
+        if let Some(event) = self.shown_meeting().cloned() {
+            return panel.child(content.child(self.meeting_details(&event, cx)));
+        }
         if self.pane != Pane::Sidebar && self.cursor.shows_day() {
             return panel.child(content.child(self.render_day(cx)));
         }
@@ -1219,6 +1222,9 @@ impl Render for Janner {
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
                 this.drag = None;
                 this.moving = None;
+                // A click elsewhere lets a meeting go (one on a meeting
+                // shows it again, after this).
+                this.meeting = None;
             }))
             // A timeline's rows finish its drags (calendar.rs); released
             // anywhere else, one's let go, not left to finish on the next

@@ -37,6 +37,14 @@ pub struct Event {
     pub when: When,
     /// Takes time: false for a "free" (transparent) event.
     pub busy: bool,
+    /// Where, as the calendar says (a room, an address, a link).
+    pub location: Option<String>,
+    /// Its description, line breaks kept.
+    pub description: Option<String>,
+    /// Its own link (URL), if it gives one.
+    pub url: Option<String>,
+    /// The calendar it's from, by its name (X-WR-CALNAME).
+    pub calendar: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +72,31 @@ impl Event {
         };
         let (from, to) = (at(start), at(end));
         (to > from || (start.date_naive() == day && from == to)).then_some((from, to.max(from)))
+    }
+
+    /// The link to join it by: a video call's (Meet, Zoom, Teams, Webex,
+    /// Whereby) in its link, location or description; else its own link.
+    pub fn join_link(&self) -> Option<&str> {
+        const CALLS: [&str; 6] = [
+            "meet.google.com/",
+            "zoom.us/",
+            "teams.microsoft.com/",
+            "teams.live.com/",
+            "webex.com/",
+            "whereby.com/",
+        ];
+        let texts = [&self.url, &self.location, &self.description];
+        let links = texts.into_iter().flatten().flat_map(|t| {
+            t.split(|c: char| c.is_whitespace() || "<>\"'()".contains(c))
+                .filter(|w| w.starts_with("https://") || w.starts_with("http://"))
+        });
+        for link in links {
+            let link = link.trim_end_matches(['.', ',', ';']);
+            if CALLS.iter().any(|c| link.contains(c)) {
+                return Some(link);
+            }
+        }
+        self.url.as_deref()
     }
 
     /// Whether it's an all-day event on `day`.
@@ -416,14 +449,15 @@ fn duration(text: &str) -> Option<TimeDelta> {
     Some(TimeDelta::seconds(sign * seconds))
 }
 
-/// ICS text's escapes undone: `\,` `\;` `\n` `\\`.
-fn unescape(text: &str) -> String {
+/// ICS text's escapes undone: `\,` `\;` `\\`, and `\n` as a space (a
+/// title) or a line break (`breaks`, a description).
+fn unescape(text: &str, breaks: bool) -> String {
     let mut out = String::new();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match (c, c == '\\') {
             (_, true) => match chars.next() {
-                Some('n' | 'N') => out.push(' '),
+                Some('n' | 'N') => out.push(if breaks { '\n' } else { ' ' }),
                 Some(other) => out.push(other),
                 None => {}
             },
@@ -435,10 +469,15 @@ fn unescape(text: &str) -> String {
 
 /// A VEVENT made an event at `start`: its length kept from its own start
 /// and end (or duration).
-fn event_at(raw: &Raw, start: Stamp, length: Length) -> Event {
+fn event_at(raw: &Raw, start: Stamp, length: Length, calendar: Option<&str>) -> Event {
+    let text = |name: &str, breaks: bool| {
+        raw.get(name)
+            .map(|p| unescape(&p.value, breaks).trim().to_string())
+            .filter(|t| !t.is_empty())
+    };
     let title = raw
         .get("SUMMARY")
-        .map(|p| unescape(&p.value))
+        .map(|p| unescape(&p.value, false))
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Busy".to_string());
     let busy = raw
@@ -462,7 +501,15 @@ fn event_at(raw: &Raw, start: Stamp, length: Length) -> Event {
             end: start + TimeDelta::days(days),
         },
     };
-    Event { title, when, busy }
+    Event {
+        title,
+        when,
+        busy,
+        location: text("LOCATION", false),
+        description: text("DESCRIPTION", true),
+        url: text("URL", false),
+        calendar: calendar.map(str::to_string),
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -532,6 +579,14 @@ fn repeats(raw: &Raw, from: DateTime<Utc>, to: DateTime<Utc>) -> Option<Vec<Stam
 /// ones where they went, cancelled ones gone.
 pub fn events(text: &str, today: NaiveDate) -> Vec<Event> {
     let raws = raws(text);
+    // The calendar's name, before its first event.
+    let calendar = unfold(text)
+        .iter()
+        .take_while(|l| !l.eq_ignore_ascii_case("BEGIN:VEVENT"))
+        .filter_map(|l| prop(l))
+        .find(|p| p.name == "X-WR-CALNAME")
+        .map(|p| unescape(&p.value, false));
+    let calendar = calendar.as_deref();
     let midnight = |day: NaiveDate| {
         Local
             .from_local_datetime(&day.and_time(NaiveTime::MIN))
@@ -573,7 +628,7 @@ pub fn events(text: &str, today: NaiveDate) -> Vec<Event> {
         }
         if !repeating || raw.get("RECURRENCE-ID").is_some() {
             if in_window(start) {
-                events.push(event_at(raw, start, length));
+                events.push(event_at(raw, start, length, calendar));
             }
             continue;
         }
@@ -585,7 +640,7 @@ pub fn events(text: &str, today: NaiveDate) -> Vec<Event> {
         let starts = repeats(raw, from - TimeDelta::days(1), to).unwrap_or_else(|| vec![start]);
         for at in starts.into_iter().filter(|s| !moved.contains(s)) {
             if in_window(at) {
-                events.push(event_at(raw, at, length));
+                events.push(event_at(raw, at, length, calendar));
             }
         }
     }
@@ -695,6 +750,29 @@ mod tests {
         assert_eq!(
             events[0].minutes_on(local.date_naive()),
             Some((from, from + 15))
+        );
+    }
+
+    #[test]
+    fn a_meetings_details_and_its_join_link() {
+        let today = Local::now().date_naive();
+        let d = ics_day(today);
+        let text = cal(&format!(
+            "X-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{d}T140000Z\r\n\
+             DTEND:{d}T150000Z\r\nSUMMARY:Review\r\nLOCATION:Room 4\\, floor 2\r\n\
+             DESCRIPTION:Agenda:\\n- numbers\\nJoin: https://meet.google.com/abc-defg-hij\r\n\
+             END:VEVENT\r\n"
+        ));
+        let event = &events(&text, today)[0];
+        assert_eq!(event.calendar.as_deref(), Some("Work"));
+        assert_eq!(event.location.as_deref(), Some("Room 4, floor 2"));
+        assert_eq!(
+            event.description.as_deref(),
+            Some("Agenda:\n- numbers\nJoin: https://meet.google.com/abc-defg-hij")
+        );
+        assert_eq!(
+            event.join_link(),
+            Some("https://meet.google.com/abc-defg-hij")
         );
     }
 

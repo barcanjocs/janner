@@ -1465,9 +1465,17 @@ impl App {
                 .title(title);
                 let inner = block.inner(*cell);
                 frame.render_widget(block, *cell);
-                // The tasks, the heading being the box's title.
+                // The day's meetings first (all-day ones before), leaving a
+                // line for its tasks; then the tasks, the heading being the
+                // box's title.
+                let mut meetings = self.planner.events_on(day);
+                meetings.sort_by_key(|(_, m)| m.map_or(-1, |(from, _)| from));
                 let tasks = column.len().saturating_sub(1);
-                let height = usize::from(inner.height);
+                let full = usize::from(inner.height);
+                let shown_meetings = meetings
+                    .len()
+                    .min(full.saturating_sub(usize::from(tasks > 0)));
+                let height = full - shown_meetings;
                 let room = match tasks > height {
                     true => height.saturating_sub(1),
                     false => height,
@@ -1484,6 +1492,21 @@ impl App {
                 let style = selected_style(focused);
                 let mut lines = Vec::new();
                 let mut hit_rows = Vec::new();
+                for (event, minutes) in meetings.iter().take(shown_meetings) {
+                    let mark_style = match event.busy {
+                        true => Style::new().fg(theme::WARN),
+                        false => theme::DETAIL,
+                    };
+                    let time = minutes.map_or(String::new(), |(from, _)| {
+                        format!("{:02}:{:02} ", from / 60, from % 60)
+                    });
+                    let text = format!("{time}{}", event.title);
+                    lines.push(Line::from(vec![
+                        Span::styled("▌", mark_style),
+                        Span::styled(truncate(&text, width.saturating_sub(1)), theme::DETAIL),
+                    ]));
+                    hit_rows.push(None);
+                }
                 for (i, row) in column.iter().enumerate().skip(1 + first_task).take(room) {
                     let line = self.day_task_line(*row, width, true);
                     lines.push(match selected && i == self.cursor.selected {

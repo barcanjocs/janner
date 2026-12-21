@@ -177,7 +177,14 @@ that can't be fetched is said once.
 On the timelines, a meeting is a tinted block with a coloured edge
 (fainter when the calendar marks it *free*), its title where it starts;
 a booking over it is drawn on top. All-day events are a line under the
-day. Repeating meetings, moved or cancelled occurrences, and time zones
+day. In the month, each day's box lists its meetings, with their times,
+above its tasks.
+
+In the desktop app, a click on a meeting (on a timeline or in the
+month) shows it in the details: its calendar, when, where, its
+description, and a **Join** button when it has a video call's link
+(Meet, Zoom, Teams, Webex, Whereby). `Esc` or a click elsewhere goes
+back to what was there. Repeating meetings, moved or cancelled occurrences, and time zones
 are read as your calendar has them.
 
 ## Projects

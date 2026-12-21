@@ -471,3 +471,153 @@ impl Janner {
         lines
     }
 }
+
+impl Janner {
+    /// A meeting clicked on a timeline: its title, which calendar, when,
+    /// where, a button to join its call, and its description.
+    pub fn meeting_details(
+        &self,
+        event: &janner_core::calendar::Event,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use janner_core::calendar::When;
+        let theme = cx.theme().clone();
+        let today = self.planner.today();
+        let day = |d: chrono::NaiveDate| {
+            let near = janner_core::days::fmt_day(d, today);
+            match (d - today).num_days().abs() <= 1 {
+                true => format!("{} {}", capitalised(&near), d.format("%-d %b")),
+                false => d.format("%a %-d %b").to_string(),
+            }
+        };
+        let when = match event.when {
+            When::Timed { start, end } => {
+                let (start, end) = (start.with_timezone(&Local), end.with_timezone(&Local));
+                let length = janner_core::quick_add::format_estimate((end - start).num_minutes());
+                match start.date_naive() == end.date_naive() {
+                    true => format!(
+                        "{}, {}–{} · {length}",
+                        day(start.date_naive()),
+                        start.format("%H:%M"),
+                        end.format("%H:%M")
+                    ),
+                    false => format!(
+                        "{} {} – {} {} · {length}",
+                        day(start.date_naive()),
+                        start.format("%H:%M"),
+                        day(end.date_naive()),
+                        end.format("%H:%M")
+                    ),
+                }
+            }
+            When::AllDay { first, last } if first == last => format!("All day, {}", day(first)),
+            When::AllDay { first, last } => format!("All day, {} – {}", day(first), day(last)),
+        };
+        let kind = match event.busy {
+            true => "meeting",
+            false => "free (doesn't take time)",
+        };
+        let from = match &event.calendar {
+            Some(name) => format!("{kind} · {name}"),
+            None => kind.to_string(),
+        };
+        let join = event.join_link().map(str::to_string);
+        let location = event
+            .location
+            .clone()
+            .filter(|l| join.as_deref() != Some(l.as_str()));
+        let description = event.description.as_deref().map(plain_text);
+        div()
+            .v_flex()
+            .gap_1()
+            .child(div().text_lg().font_semibold().child(event.title.clone()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(from),
+            )
+            .child(div().pt_2().text_sm().child(when))
+            .when_some(location, |col, location| {
+                col.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(location),
+                )
+            })
+            .when_some(join, |col, link| {
+                col.child(
+                    div().pt_2().h_flex().child(
+                        Button::new("join-meeting")
+                            .label("Join")
+                            .small()
+                            .on_click(move |_, _, cx| cx.open_url(&link)),
+                    ),
+                )
+            })
+            .when_some(description.filter(|d| !d.is_empty()), |col, text| {
+                col.child(section(&theme, "Description", String::new()))
+                    .child(
+                        div().v_flex().text_sm().children(
+                            text.lines()
+                                .map(|l| div().min_h(px(16.)).child(l.to_string())),
+                        ),
+                    )
+            })
+            .child(
+                div()
+                    .pt_4()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        "From your calendar; change it there. Esc or a click elsewhere closes it.",
+                    ),
+            )
+    }
+}
+
+/// `today` as `Today`.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// A description as plain text: HTML's line breaks kept, its tags
+/// dropped, its common entities read, blank runs closed up.
+fn plain_text(text: &str) -> String {
+    let text = text
+        .replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("</p>", "\n")
+        .replace("</li>", "\n")
+        .replace("<li>", "- ");
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in text.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    let mut lines: Vec<&str> = Vec::new();
+    for line in out.lines().map(str::trim_end) {
+        if line.is_empty() && lines.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim().to_string()
+}

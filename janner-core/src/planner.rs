@@ -905,6 +905,10 @@ mod tests {
                 end: at(to, 0),
             },
             busy,
+            location: None,
+            description: None,
+            url: None,
+            calendar: None,
         };
         tmp.planner.set_events(vec![
             meeting("Design review", 9, 11, true),

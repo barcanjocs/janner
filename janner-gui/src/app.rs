@@ -250,6 +250,9 @@ pub fn key_of(keystroke: &Keystroke) -> Option<Key> {
     })
 }
 
+/// A selection's place: view, week day, row, week and month shown.
+pub type Spot = (View, usize, usize, i64, i64);
+
 pub struct Janner {
     pub planner: Planner,
     pub cursor: Cursor,
@@ -283,6 +286,9 @@ pub struct Janner {
     pub drag: Option<(NaiveDate, i64, i64)>,
     /// A booking being moved, or made longer or shorter, on a timeline.
     pub moving: Option<Moving>,
+    /// A meeting clicked on a timeline, shown in the details while what's
+    /// selected stays as it was then.
+    pub meeting: Option<(janner_core::calendar::Event, Spot)>,
     /// A pane border being dragged.
     pub dragging: Option<Divider>,
     pub focus: FocusHandle,
@@ -389,6 +395,7 @@ impl Janner {
             focus_view: false,
             drag: None,
             moving: None,
+            meeting: None,
             dragging: None,
             focus,
             families,
@@ -1865,7 +1872,37 @@ impl Janner {
 
     /// A key while the panes have them (no box, no picker but the
     /// booking one): the TUI's keys.
+    /// Where the selection is: a meeting shows while it stays put.
+    pub fn spot(&self) -> Spot {
+        let c = &self.cursor;
+        (
+            c.view,
+            c.week_day,
+            c.selected,
+            c.week_offset,
+            c.month_offset,
+        )
+    }
+
+    /// The meeting `event` in the details.
+    pub fn show_meeting(&mut self, event: janner_core::calendar::Event, cx: &mut Context<Self>) {
+        self.meeting = Some((event, self.spot()));
+        cx.notify();
+    }
+
+    /// The meeting shown in the details, if one's still to show.
+    pub fn shown_meeting(&self) -> Option<&janner_core::calendar::Event> {
+        self.meeting
+            .as_ref()
+            .filter(|(_, spot)| *spot == self.spot() && self.pane != Pane::Sidebar)
+            .map(|(event, _)| event)
+    }
+
     pub fn list_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
+        // Esc lets a meeting in the details go.
+        if key == Key::Esc && self.meeting.take().is_some() {
+            return cx.notify();
+        }
         // Just after work ends, 1–5 rate it rather than pick views.
         if let Key::Char(c @ '1'..='5') = key
             && let Some(session) = self.rating_open()

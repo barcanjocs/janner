@@ -111,8 +111,8 @@ struct DayRows<'a> {
     clash: bool,
     /// Timed bookings: from, to (minutes), the booking, its task's title.
     timed: Vec<(i64, i64, i64, &'a str)>,
-    /// The calendars' meetings: from, to, title, and whether it's busy.
-    meetings: Vec<(i64, i64, &'a str, bool)>,
+    /// The calendars' meetings: from, to, and the meeting.
+    meetings: Vec<(i64, i64, &'a janner_core::calendar::Event)>,
     spans: Vec<janner_core::describe::Worked>,
     now: Option<i64>,
     /// A slot being dragged out, from and to.
@@ -246,16 +246,14 @@ impl Janner {
             .planner
             .events_on(day)
             .into_iter()
-            .filter_map(|(e, m)| {
-                m.map(|(from, to)| (from, to.max(from + 1), e.title.as_str(), e.busy))
-            })
+            .filter_map(|(e, m)| m.map(|(from, to)| (from, to.max(from + 1), e)))
             .collect::<Vec<_>>();
         let now = self.planner.local_now();
         let clash = slot.is_some_and(|(from, to)| {
             timed.iter().any(|&(a, b, ..)| a < to && b > from)
                 || meetings
                     .iter()
-                    .any(|&(a, b, _, busy)| busy && a < to && b > from)
+                    .any(|&(a, b, e)| e.busy && a < to && b > from)
         });
         DayRows {
             day,
@@ -361,6 +359,10 @@ impl Janner {
         let meeting_starts =
             meeting.filter(|&&(a, ..)| (row..next).contains(&a) || (a < row && row == 0));
         let meeting_color = theme.warning;
+        let chosen = meeting.is_some_and(|&(_, _, e)| self.shown_meeting() == Some(e));
+        let clicked = meeting
+            .filter(|_| rows.for_use == Use::Day)
+            .map(|&(_, _, e)| e.clone());
         div()
             .flex_1()
             .h_full()
@@ -370,14 +372,33 @@ impl Janner {
             .border_t_1()
             .border_color(theme.border.opacity(0.5))
             .when(is_night(row), |cell| cell.bg(theme.muted.opacity(0.35)))
-            .when_some(meeting, |cell, &(_, _, _, busy)| {
-                cell.bg(meeting_color.opacity(if busy { 0.16 } else { 0.06 }))
+            .when_some(meeting, |cell, &(_, _, e)| {
+                let tint = match (chosen, e.busy) {
+                    (true, _) => 0.32,
+                    (false, true) => 0.16,
+                    (false, false) => 0.06,
+                };
+                cell.bg(meeting_color.opacity(tint))
                     .border_l_2()
-                    .border_color(meeting_color.opacity(if busy { 0.8 } else { 0.35 }))
-                    .text_color(theme.muted_foreground)
+                    .border_color(meeting_color.opacity(if e.busy { 0.8 } else { 0.35 }))
+                    .text_color(match chosen {
+                        true => theme.foreground,
+                        false => theme.muted_foreground,
+                    })
             })
-            .when_some(meeting_starts, |cell, &(_, _, title, _)| {
-                cell.child(title.to_string())
+            .when_some(meeting_starts, |cell, &(_, _, e)| {
+                cell.child(e.title.clone())
+            })
+            // A click on a meeting shows it in the details, not a slot to
+            // book.
+            .when_some(clicked, |cell, event| {
+                cell.cursor_pointer().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.show_meeting(event.clone(), cx);
+                    }),
+                )
             })
             .when_some(taken, |cell, _| {
                 cell.bg(style::booked(cx))
@@ -749,14 +770,27 @@ impl Janner {
                 let column = columns.get(index).cloned().unwrap_or_default();
                 let selected = self.cursor.week_day == index;
                 const SHOWN: usize = 4;
+                // The day's meetings first, by time (all-day ones before),
+                // then its tasks, four in all.
+                let mut meetings = self.planner.events_on(day);
+                meetings.sort_by_key(|(_, m)| m.map_or(-1, |(from, _)| from));
+                let meeting_count = meetings.len();
+                let meeting_rows = meetings
+                    .into_iter()
+                    .take(SHOWN)
+                    .enumerate()
+                    .map(|(i, (event, minutes))| self.month_meeting(event, minutes, index, i, cx))
+                    .collect::<Vec<_>>();
+                let room = SHOWN - meeting_rows.len();
                 let tasks = column
                     .iter()
                     .enumerate()
                     .skip(1)
-                    .take(SHOWN)
+                    .take(room)
                     .map(|(i, row)| self.day_task(*row, index, i, true, cx))
                     .collect::<Vec<_>>();
-                let hidden = column.len().saturating_sub(1 + SHOWN);
+                let hidden = (column.len().saturating_sub(1) + meeting_count)
+                    .saturating_sub(meeting_rows.len() + tasks.len());
                 cells = cells.child(
                     div()
                         .id(ElementId::named_usize("month-day", index))
@@ -792,6 +826,7 @@ impl Janner {
                                 })
                                 .child(day.day().to_string()),
                         )
+                        .children(meeting_rows)
                         .children(tasks)
                         .when(hidden > 0, |cell| {
                             cell.child(
@@ -812,6 +847,58 @@ impl Janner {
             .child(names)
             .child(grid)
             .into_any_element()
+    }
+
+    /// A meeting in a month's day: its time (none all day) and title,
+    /// after a bar in the meetings' colour; a click shows it in the
+    /// details.
+    fn month_meeting(
+        &self,
+        event: &janner_core::calendar::Event,
+        minutes: Option<(i64, i64)>,
+        day_index: usize,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        let chosen = self.shown_meeting() == Some(event);
+        let time = minutes.map(|(from, _)| format!("{:02}:{:02}", from / 60, from % 60));
+        let clicked = event.clone();
+        div()
+            .id(ElementId::named_usize(
+                format!("month-meeting-{day_index}"),
+                i,
+            ))
+            .h_flex()
+            .gap_1()
+            .px_1()
+            .rounded_sm()
+            .text_xs()
+            .min_w_0()
+            .text_color(match chosen {
+                true => theme.foreground,
+                false => theme.muted_foreground,
+            })
+            .when(chosen, |row| row.bg(theme.warning.opacity(0.25)))
+            .hover(|row| row.bg(theme.warning.opacity(0.15)))
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(2.))
+                    .h(px(12.))
+                    .bg(theme.warning.opacity(if event.busy { 0.8 } else { 0.35 })),
+            )
+            .when_some(time, |row, time| row.child(div().flex_none().child(time)))
+            .child(div().min_w_0().truncate().child(event.title.clone()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.show_meeting(clicked.clone(), cx);
+                }),
+            )
+            .on_click(|_, _, cx| cx.stop_propagation())
     }
 
     /// The details as the selected day: how many tasks, then its timeline

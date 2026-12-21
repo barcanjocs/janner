@@ -2793,3 +2793,33 @@ fn p_adds_a_project_and_a_in_the_sidebar_an_area() {
     t.command("new-project").keys("garden").key(KeyCode::Enter);
     assert!(t.app.input.is_some());
 }
+
+#[test]
+fn meetings_show_in_the_months_boxes() {
+    use chrono::TimeZone;
+    use janner_core::calendar::{Event, When};
+    let mut t = TestApp::on_today();
+    let today = t.app.planner.today();
+    let at = |h| {
+        chrono::Local
+            .from_local_datetime(&today.and_hms_opt(h, 0, 0).unwrap())
+            .single()
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    t.app.planner.set_events(vec![Event {
+        title: "Design review".to_string(),
+        when: When::Timed {
+            start: at(15),
+            end: at(16),
+        },
+        busy: true,
+        location: None,
+        description: None,
+        url: None,
+        calendar: None,
+    }]);
+    t.keys("6");
+    let screen = t.screen_at(160, 50);
+    assert!(screen.contains("▌15:00 D"), "{screen}");
+}
