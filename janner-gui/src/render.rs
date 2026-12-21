@@ -877,14 +877,20 @@ impl Janner {
                                     .child(body),
                             )
                             .child(timeline),
+                        // Right-clicked off its rows: the list's own menu.
                         (_, None) => area.child(
-                            div()
-                                .id("list")
-                                .flex_1()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.list_scroll)
-                                .pb_4()
-                                .child(body),
+                            self.with_menu(
+                                div()
+                                    .id("list")
+                                    .flex_1()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.list_scroll)
+                                    .pb_4()
+                                    .child(body),
+                                self.list_menu(),
+                                crate::context::Place::List,
+                                cx,
+                            ),
                         ),
                     }),
             )

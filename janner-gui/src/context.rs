@@ -34,6 +34,8 @@ pub enum Place {
     Row { day: Option<usize>, index: usize },
     /// An entry of the sidebar.
     Sidebar(View),
+    /// The list itself, off its rows: the selection left as it is.
+    List,
 }
 
 /// `menu` with `entries`, each picked through `this`.
@@ -134,6 +136,7 @@ impl Janner {
                 self.pane = Pane::Sidebar;
                 self.show_view(view, cx);
             }
+            Place::List => self.pane = Pane::List,
         }
         self.list_key(key, window, cx);
     }
@@ -153,6 +156,7 @@ impl Janner {
                 self.pane = Pane::Sidebar;
                 self.show_view(view, cx);
             }
+            Place::List => self.pane = Pane::List,
         }
         self.run_command(command, window, cx);
     }
@@ -247,6 +251,36 @@ impl Janner {
             Entry::Run("Remove".to_string(), Key::Char('d'), true),
         ]);
         entries
+    }
+
+    /// The list's menu, off its rows: in a project, a task or a section
+    /// added, and the list as a board; in the Inbox, a task and the board;
+    /// elsewhere, a task (or what `a` adds there).
+    pub fn list_menu(&self) -> Vec<Entry> {
+        let view = self.cursor.view;
+        let board = match self.cursor.boards.contains(&match view {
+            View::Project(project) => project,
+            _ => None,
+        }) {
+            true => "Show as a list",
+            false => "Show as a board",
+        };
+        match view {
+            View::Project(Some(_)) => vec![
+                run("Add a task…", 'a'),
+                run("New section…", 'S'),
+                Entry::Separator,
+                Entry::Named(board.to_string(), Command::Board),
+            ],
+            View::Project(None) => vec![
+                run("Add a task…", 'a'),
+                Entry::Separator,
+                Entry::Named(board.to_string(), Command::Board),
+            ],
+            View::Area(_) => vec![run("New project…", 'a')],
+            View::Dailies => vec![run("Add a daily…", 'a')],
+            _ => vec![run("Add a task…", 'a')],
+        }
     }
 
     /// A sidebar entry's menu: a project's, the Inbox's, an area's; none

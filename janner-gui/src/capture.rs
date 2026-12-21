@@ -44,9 +44,12 @@ impl Janner {
             .map_err(|e| format!("The capture shortcut {typed} can't be read: {e}"))?;
         let manager =
             GlobalHotKeyManager::new().map_err(|e| format!("No shortcut from other apps: {e}"))?;
-        manager
-            .register(hotkey)
-            .map_err(|e| format!("The capture shortcut {typed} is taken: {e}"))?;
+        manager.register(hotkey).map_err(|_| {
+            format!(
+                "The capture shortcut {typed} is taken by another app: \
+                     capture_shortcut in settings.conf sets another."
+            )
+        })?;
         let (send, receive) = async_channel::unbounded();
         let id = hotkey.id();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {

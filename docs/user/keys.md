@@ -131,3 +131,7 @@ sidebar opens a menu of what fits it there: working on it, done, edit,
 note, today, book, move, delete and the rest. Each item is the key beside
 it on this page, done to what was clicked.
 
+A right click on the list itself, off its rows, adds: a task, and in a
+project a section too (`S`), or shows the project or the Inbox as a
+board.
+
