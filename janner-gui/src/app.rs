@@ -267,6 +267,8 @@ pub struct Janner {
     last_phase: Option<(i64, std::mem::Discriminant<janner_core::pomodoro::Phase>)>,
     /// The day the planner was last backed up (opening backs it up).
     backed_up: NaiveDate,
+    /// The calendars kept fresh (calendar.rs), made at the first tick.
+    calendars: Option<janner_core::calendar::Sync>,
     pub pane: Pane,
     /// The details' selected item, an index into the task's items.
     pub detail_item: usize,
@@ -412,7 +414,9 @@ impl Janner {
             notifier: crate::notify::Notifier::new(),
             last_phase: None,
             backed_up: today,
+            calendars: None,
         };
+        janner.calendars_tick();
         janner.ask_about_left_running();
         match janner.listen_for_capture(window, cx) {
             Ok(shortcut) => janner._capture_shortcut = shortcut,
@@ -469,6 +473,7 @@ impl Janner {
             self.focus_view = false;
         }
         self.pomodoro_tick();
+        self.calendars_tick();
         self.watch_away();
         // Open past midnight: the new day's backup (backup.rs; opening
         // made the first).
@@ -814,6 +819,49 @@ impl Janner {
         cx.notify();
     }
 
+    /// The calendars' meetings read again when there's something new;
+    /// what went wrong, said once.
+    fn calendars_tick(&mut self) {
+        if self.calendars.is_none() {
+            self.calendars = self
+                .data_dir()
+                .map(|d| janner_core::calendar::Sync::new(&d));
+        }
+        let today = self.planner.today();
+        let Some(fresh) = self
+            .calendars
+            .as_mut()
+            .and_then(|sync| sync.tick(&self.settings.calendars, today))
+        else {
+            return;
+        };
+        self.planner.set_events(fresh.events);
+        if let Some(error) = fresh.errors.first() {
+            self.to_say = Some(format!("Calendars: {error}"));
+        }
+    }
+
+    /// `/calendars`' line saved: the links kept, and read at once.
+    fn set_calendars(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_line(window, cx);
+        let links = janner_core::calendar::links(text);
+        self.settings.calendars = links.join(" ");
+        self.save_settings(window, cx);
+        if let Some(sync) = self.calendars.as_mut() {
+            sync.refresh();
+        }
+        self.calendars_tick();
+        let said = match links.len() {
+            0 => "No calendars.".to_string(),
+            n => format!(
+                "Reading {n} calendar{}; their meetings show as busy time in a moment.",
+                if n == 1 { "" } else { "s" }
+            ),
+        };
+        self.notice(said, window, cx);
+        cx.notify();
+    }
+
     fn toggle_hints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.hints = !self.settings.hints;
         self.save_settings(window, cx);
@@ -914,6 +962,9 @@ impl Janner {
         let text = self.line_text(cx);
         if purpose == Purpose::Pomodoro {
             return self.set_pomodoro(&text, window, cx);
+        }
+        if purpose == Purpose::Calendars {
+            return self.set_calendars(&text, window, cx);
         }
         let done = match self.planner.save_input(purpose, &text) {
             Ok(done) => done,
@@ -1171,6 +1222,11 @@ impl Janner {
                 let line = self.settings.pomodoro.line();
                 let at = line.chars().count();
                 self.open(Purpose::Pomodoro, line, at, window, cx)
+            }
+            C::Calendars => {
+                let line = self.settings.calendars.clone();
+                let at = line.chars().count();
+                self.open(Purpose::Calendars, line, at, window, cx)
             }
             // The project's line, to type its colour (c:pink).
             C::ProjectColor => {

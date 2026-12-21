@@ -111,6 +111,8 @@ struct DayRows<'a> {
     clash: bool,
     /// Timed bookings: from, to (minutes), the booking, its task's title.
     timed: Vec<(i64, i64, i64, &'a str)>,
+    /// The calendars' meetings: from, to, title, and whether it's busy.
+    meetings: Vec<(i64, i64, &'a str, bool)>,
     spans: Vec<janner_core::describe::Worked>,
     now: Option<i64>,
     /// A slot being dragged out, from and to.
@@ -164,10 +166,29 @@ impl Janner {
                     ))
                     .child(self.timeline_rows(day, worked, slot, for_use, cx)),
             )
-            .children(self.untimed(day, cx));
+            .children(self.untimed(day, cx))
+            .children(self.all_day(day, cx));
         column
             .when(scroll.fills, |column| column.flex_1().min_h_0())
             .into_any_element()
+    }
+
+    /// The calendars' all-day events on `day`, a line under its rows.
+    fn all_day(&self, day: NaiveDate, cx: &mut Context<Self>) -> Option<Div> {
+        let titles = self
+            .planner
+            .events_on(day)
+            .into_iter()
+            .filter(|(_, m)| m.is_none())
+            .map(|(e, _)| e.title.clone())
+            .collect::<Vec<_>>();
+        (!titles.is_empty()).then(|| {
+            div()
+                .pt_1()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(format!("All day: {}", titles.join(", ")))
+        })
     }
 
     /// A day's rows, midnight to midnight: the hour on its rows, booked
@@ -221,9 +242,21 @@ impl Janner {
                 })
             })
             .collect::<Vec<_>>();
+        let meetings = self
+            .planner
+            .events_on(day)
+            .into_iter()
+            .filter_map(|(e, m)| {
+                m.map(|(from, to)| (from, to.max(from + 1), e.title.as_str(), e.busy))
+            })
+            .collect::<Vec<_>>();
         let now = self.planner.local_now();
-        let clash =
-            slot.is_some_and(|(from, to)| timed.iter().any(|&(a, b, ..)| a < to && b > from));
+        let clash = slot.is_some_and(|(from, to)| {
+            timed.iter().any(|&(a, b, ..)| a < to && b > from)
+                || meetings
+                    .iter()
+                    .any(|&(a, b, _, busy)| busy && a < to && b > from)
+        });
         DayRows {
             day,
             worked,
@@ -231,6 +264,7 @@ impl Janner {
             for_use,
             clash,
             timed,
+            meetings,
             spans: match worked {
                 true => views.worked(day),
                 false => Vec::new(),
@@ -314,6 +348,19 @@ impl Janner {
             .dragged
             .is_some_and(|(from, to)| from < next && to > row);
         let in_slot = rows.slot.is_some_and(|(from, to)| from < next && to > row);
+        // A meeting shows where no booking does: a tint and a bar, its
+        // title where it starts.
+        let meeting = taken
+            .is_none()
+            .then(|| {
+                rows.meetings
+                    .iter()
+                    .find(|&&(a, b, ..)| a < next && b > row)
+            })
+            .flatten();
+        let meeting_starts =
+            meeting.filter(|&&(a, ..)| (row..next).contains(&a) || (a < row && row == 0));
+        let meeting_color = theme.warning;
         div()
             .flex_1()
             .h_full()
@@ -323,6 +370,15 @@ impl Janner {
             .border_t_1()
             .border_color(theme.border.opacity(0.5))
             .when(is_night(row), |cell| cell.bg(theme.muted.opacity(0.35)))
+            .when_some(meeting, |cell, &(_, _, _, busy)| {
+                cell.bg(meeting_color.opacity(if busy { 0.16 } else { 0.06 }))
+                    .border_l_2()
+                    .border_color(meeting_color.opacity(if busy { 0.8 } else { 0.35 }))
+                    .text_color(theme.muted_foreground)
+            })
+            .when_some(meeting_starts, |cell, &(_, _, title, _)| {
+                cell.child(title.to_string())
+            })
             .when_some(taken, |cell, _| {
                 cell.bg(style::booked(cx))
                     .text_color(theme.primary_foreground)

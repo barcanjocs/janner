@@ -122,11 +122,27 @@ impl Views<'_> {
                 None => b.minutes,
             })
             .sum();
+        // The calendars' meetings today, and their part still ahead.
+        let meetings = planner
+            .events_on(today)
+            .into_iter()
+            .filter(|(e, _)| e.busy)
+            .filter_map(|(e, m)| m.map(|m| (e, m)))
+            .collect::<Vec<_>>();
+        let in_meetings: i64 = meetings.iter().map(|(_, (from, to))| to - from).sum();
+        let ahead = ahead
+            + meetings
+                .iter()
+                .map(|(_, (from, to))| ((*to).min(NIGHT_STARTS) - (*from).max(now_minutes)).max(0))
+                .sum::<i64>();
         let left = (NIGHT_STARTS - now_minutes).max(0);
         let mut parts = vec![match booked {
             0 => "nothing booked".to_string(),
             _ => format!("{} booked", format_estimate(booked)),
         }];
+        if in_meetings > 0 {
+            parts.push(format!("{} in meetings", format_estimate(in_meetings)));
+        }
         let over = ahead > left;
         if left > 0 {
             parts.push(match over {
@@ -143,16 +159,21 @@ impl Views<'_> {
                 ),
             });
         }
-        let next = bookings
+        // The next booking or meeting, whichever's sooner.
+        let booking_next = bookings.iter().filter(|b| open(b.task_id)).filter_map(|b| {
+            let start = b.start?;
+            let at = i64::from(start.hour() * 60 + start.minute());
+            Some((at, planner.task(b.task_id)?.title.as_str()))
+        });
+        let meeting_next = meetings
             .iter()
-            .filter(|b| open(b.task_id))
-            .filter_map(|b| Some((b.start?, b.task_id)))
-            .filter(|(start, _)| i64::from(start.hour() * 60 + start.minute()) >= now_minutes)
-            .min();
-        if let Some((start, id)) = next
-            && let Some(task) = planner.task(id)
-        {
-            parts.push(format!("next {} {}", start.format("%H:%M"), task.title));
+            .map(|(e, (from, _))| (*from, e.title.as_str()));
+        let next = booking_next
+            .chain(meeting_next)
+            .filter(|(at, _)| *at >= now_minutes)
+            .min_by_key(|(at, _)| *at);
+        if let Some((at, title)) = next {
+            parts.push(format!("next {} {title}", hm(at)));
         }
         let due = planner
             .tasks()

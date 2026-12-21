@@ -17,8 +17,11 @@ In it:
   `pomodoro_break`, `pomodoro_since`, `pomodoro_sound`; see
   [Pomodoros](time.md#pomodoros)), and the desktop app's shortcut from
   any app to the capture box (`capture_shortcut`; see
-  [Inbox](views.md#inbox)). Plain `key=value` lines; delete it to go
-  back to the defaults.
+  [Inbox](views.md#inbox)), and the calendars shown as busy time
+  (`calendars`, their ICS links; see [Calendars](tasks.md#calendars)).
+  Plain `key=value` lines; delete it to go back to the defaults.
+- `calendars/`: the last copy of each calendar, so its meetings show
+  offline. Safe to delete; they're fetched again.
 - `backups/`: copies of `janner.db`, made the first time Janner opens
   it each day (the last 14 days kept), and one before a newer Janner
   changes how it's stored (kept until you delete it). To go back to one,

@@ -49,6 +49,9 @@ pub struct Planner {
     /// All dailies, archived ones too, in order; and their ratings.
     dailies: Vec<Daily>,
     ratings: BTreeMap<(i64, NaiveDate), u8>,
+    /// The meetings in the calendars read (calendar.rs): set by a front
+    /// end from its copies, not kept in the db.
+    events: Vec<crate::calendar::Event>,
     /// The day quick add's dates count from and the views read against;
     /// renewed on every reload.
     today: NaiveDate,
@@ -74,12 +77,36 @@ impl Planner {
             bookings: Vec::new(),
             dailies: Vec::new(),
             ratings: BTreeMap::new(),
+            events: Vec::new(),
             today: Clock::System.now().with_timezone(&Local).date_naive(),
             db_version: 0,
             undo: None,
         };
         planner.reload()?;
         Ok(planner)
+    }
+
+    /// The calendars' meetings, as a front end read them.
+    pub fn set_events(&mut self, events: Vec<crate::calendar::Event>) {
+        self.events = events;
+    }
+
+    /// The calendars' meetings on `day`: those timed with their minutes
+    /// that day, then the all-day ones (minutes `None`).
+    pub fn events_on(&self, day: NaiveDate) -> Vec<(&crate::calendar::Event, Option<(i64, i64)>)> {
+        let mut on = self
+            .events
+            .iter()
+            .filter_map(|e| e.minutes_on(day).map(|m| (e, Some(m))))
+            .collect::<Vec<_>>();
+        on.sort_by_key(|(_, m)| *m);
+        on.extend(
+            self.events
+                .iter()
+                .filter(|e| e.all_day_on(day))
+                .map(|e| (e, None)),
+        );
+        on
     }
 
     /// The time, as the planner's clock has it.
@@ -855,6 +882,52 @@ mod tests {
         let now = tmp.planner.now();
         let summed: chrono::TimeDelta = sessions.iter().map(|s| s.duration(now)).sum();
         assert_eq!(summed, tmp.planner.spent(task, now));
+    }
+
+    #[test]
+    fn calendar_meetings_take_time_but_free_ones_dont() {
+        use crate::calendar::{Event, When};
+        use chrono::TimeZone;
+        let mut tmp = Tmp::new();
+        let today = tmp.planner.today();
+        let at = |h, m| {
+            Local
+                .from_local_datetime(&today.and_hms_opt(h, m, 0).unwrap())
+                .single()
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        tmp.planner.set_clock(Clock::At(at(9, 0))).unwrap();
+        let meeting = |title: &str, from, to, busy| Event {
+            title: title.to_string(),
+            when: When::Timed {
+                start: at(from, 0),
+                end: at(to, 0),
+            },
+            busy,
+        };
+        tmp.planner.set_events(vec![
+            meeting("Design review", 9, 11, true),
+            meeting("Focus time", 11, 12, false),
+        ]);
+        let views = crate::views::Views::new(&tmp.planner, false);
+        // The busy one's hours are taken; the free one's aren't.
+        assert_eq!(views.first_free(today, 60), Some(11 * 60));
+        let today_line = views
+            .morning()
+            .into_iter()
+            .find(|l| l.label == "Today")
+            .unwrap();
+        assert!(
+            today_line.said.text.contains("2h in meetings"),
+            "{}",
+            today_line.said.text
+        );
+        assert!(
+            today_line.said.text.contains("next 09:00 Design review"),
+            "{}",
+            today_line.said.text
+        );
     }
 
     #[test]

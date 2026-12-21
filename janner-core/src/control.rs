@@ -124,6 +124,8 @@ pub enum Command {
     Pomodoro,
     /// The selected project's colour, to pick.
     ProjectColor,
+    /// The calendars' links, to set.
+    Calendars,
     /// The Dailies' list: the selected daily rated 0–5 on the day shown.
     RateDaily(u8),
     DailyDay(i64),

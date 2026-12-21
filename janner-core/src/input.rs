@@ -41,6 +41,8 @@ pub enum Purpose {
     /// The pomodoro settings, as a line (`soft 25/5`): saved to the
     /// settings, which are the front end's to keep.
     Pomodoro,
+    /// The calendars' ICS links: to the settings too.
+    Calendars,
 }
 
 impl Purpose {
@@ -64,6 +66,7 @@ impl Purpose {
             Purpose::AddProject => "New project".to_string(),
             Purpose::AddArea => "New area".to_string(),
             Purpose::Pomodoro => "Pomodoros".to_string(),
+            Purpose::Calendars => "Calendars".to_string(),
         }
     }
 
@@ -83,6 +86,7 @@ impl Purpose {
             Purpose::AddProject => "garden @outdoors a:Home",
             Purpose::AddArea => "Work, Home, Health…",
             Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
+            Purpose::Calendars => "https://calendar.google.com/calendar/ical/…/basic.ics",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
@@ -128,6 +132,10 @@ impl Purpose {
                 "off, hard (work stops for the break) or soft (it shows the break's earned), \
                  then work/break minutes, silent or sound · Enter saves · Esc cancels"
             }
+            Purpose::Calendars => {
+                "each calendar's secret iCal/ICS link, spaces between · shown as busy time, \
+                 never changed · empty for none · Enter saves · Esc cancels"
+            }
         }
     }
 }
@@ -172,8 +180,8 @@ impl Planner {
             Purpose::RenameArea(id) => self.rename_area(id, text),
             Purpose::AddProject => self.add_project(text),
             Purpose::AddArea => self.add_area(text),
-            Purpose::Pomodoro => Err(DbError::Invalid(
-                "The pomodoro line goes to the settings.".to_string(),
+            Purpose::Pomodoro | Purpose::Calendars => Err(DbError::Invalid(
+                "This line goes to the settings.".to_string(),
             )),
         }
     }

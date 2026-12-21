@@ -150,6 +150,36 @@ delete its `every:` word, or delete it.
 Monthly on the 31st falls on the last day of shorter months, and stays
 there afterwards.
 
+## Calendars
+
+Janner can show the meetings in your calendars, read only, as busy time
+next to your bookings. Free time, the booking picker (`o`, and its `g`
+and `n`) and the Overview's Today line count them, so a slot isn't
+offered over a meeting. Nothing is ever written to your calendars.
+
+`/calendars` takes each calendar's secret iCal (ICS) link, spaces
+between; an empty line turns them off. Where to find the link:
+
+- **Google Calendar**: Settings → the calendar → *Secret address in iCal
+  format*.
+- **iCloud**: in Calendar, the calendar's share menu → *Public Calendar*,
+  then copy its `webcal://` link.
+- **Outlook / Microsoft 365**: Settings → Calendar → Shared calendars →
+  *Publish a calendar* → the ICS link.
+
+The links are kept in `settings.conf` (`calendars`); treat them like
+passwords, since anyone with one can read that calendar. Janner fetches
+them with `curl` when it opens and every 10 minutes after, and keeps the
+last copy in `calendars/` in its data folder, so meetings show at once
+and offline; a new meeting can take those few minutes to appear. A link
+that can't be fetched is said once.
+
+On the timelines, a meeting is a tinted block with a coloured edge
+(fainter when the calendar marks it *free*), its title where it starts;
+a booking over it is drawn on top. All-day events are a line under the
+day. Repeating meetings, moved or cancelled occurrences, and time zones
+are read as your calendar has them.
+
 ## Projects
 
 Projects head the list, by name, after the tasks without one. Each shows

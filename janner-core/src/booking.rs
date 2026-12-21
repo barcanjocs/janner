@@ -103,7 +103,7 @@ impl<'a> Views<'a> {
     pub fn taken(&self, day: NaiveDate) -> Vec<(i64, i64, &'a str)> {
         let planner = self.planner;
         let minutes = |t: NaiveTime| i64::from(t.hour() * 60 + t.minute());
-        planner
+        let mut taken = planner
             .bookings()
             .iter()
             .filter(|b| b.day == day)
@@ -112,7 +112,17 @@ impl<'a> Views<'a> {
                 let start = minutes(b.start?);
                 Some((start, start + b.minutes, task.title.as_str()))
             })
-            .collect()
+            .collect::<Vec<_>>();
+        // The calendars' meetings take their time too (the "free" ones
+        // don't).
+        taken.extend(
+            planner
+                .events_on(day)
+                .into_iter()
+                .filter(|(e, _)| e.busy)
+                .filter_map(|(e, m)| m.map(|(from, to)| (from, to, e.title.as_str()))),
+        );
+        taken
     }
 
     /// The earliest time on `day`, from `from` on, where `minutes` fit

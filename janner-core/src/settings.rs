@@ -90,6 +90,8 @@ pub struct Settings {
     /// The desktop app's shortcut from any app to the capture box
     /// (`ctrl+alt+space`); empty, none.
     pub capture_shortcut: String,
+    /// The calendars read (calendar.rs): ICS links, space separated.
+    pub calendars: String,
 }
 
 impl Default for Settings {
@@ -105,6 +107,7 @@ impl Default for Settings {
             focus_area: None,
             pomodoro: Pomodoro::default(),
             capture_shortcut: CAPTURE_SHORTCUT.to_string(),
+            calendars: String::new(),
         }
     }
 }
@@ -176,6 +179,7 @@ impl Settings {
                     }
                 }
                 "capture_shortcut" => settings.capture_shortcut = value.to_string(),
+                "calendars" => settings.calendars = value.to_string(),
                 "pomodoro_sound" => match value {
                     "on" => settings.pomodoro.sound = true,
                     "off" => settings.pomodoro.sound = false,
@@ -232,7 +236,10 @@ impl Settings {
              pomodoro_sound={}\n\
              # the desktop app's shortcut from any app to the capture box, as\n\
              # ctrl+alt+space or cmd+shift+k; empty for none\n\
-             capture_shortcut={}\n",
+             capture_shortcut={}\n\
+             # calendars shown as busy time: their ICS (iCal) links, space\n\
+             # separated; /calendars sets them\n\
+             calendars={}\n",
             self.sidebar_percent,
             self.details_percent,
             if self.hints { "on" } else { "off" },
@@ -253,6 +260,7 @@ impl Settings {
                 .map_or(String::new(), |at| at.to_rfc3339()),
             if self.pomodoro.sound { "on" } else { "off" },
             self.capture_shortcut,
+            self.calendars,
         )
     }
 

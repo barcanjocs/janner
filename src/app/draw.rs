@@ -1620,6 +1620,21 @@ impl App {
                 Some((minutes(from), minutes(from) + b.minutes.max(1), title))
             })
             .collect::<Vec<_>>();
+        // The calendars' meetings, under any booking; all-day ones a line
+        // at the end.
+        let on_day = self.planner.events_on(day);
+        let meetings = on_day
+            .iter()
+            .filter_map(|(e, m)| {
+                m.map(|(from, to)| (from, to.max(from + 1), e.title.as_str(), e.busy))
+            })
+            .collect::<Vec<_>>();
+        let all_day = on_day
+            .iter()
+            .filter(|(_, m)| m.is_none())
+            .map(|(e, _)| e.title.as_str())
+            .collect::<Vec<_>>();
+        let room = room - i64::from(!all_day.is_empty());
         let now = self.planner.local_now();
         let now = (day == now.date_naive()).then(|| minutes(now.time()));
         let mut row = start;
@@ -1670,7 +1685,24 @@ impl App {
                         ));
                     }
                 }
-                None => spans_out.push(Span::styled("·", theme::BORDER)),
+                None => match meetings.iter().find(|&&(a, b, ..)| a < next && b > row) {
+                    // A meeting: its own mark, quieter than a booking.
+                    Some(&(a, _, title, busy)) => {
+                        let style = match busy {
+                            true => Style::new().fg(theme::WARN),
+                            false => theme::DETAIL,
+                        };
+                        spans_out.push(Span::styled("▌", style));
+                        if (row..next).contains(&a) || (a < start && row == start) {
+                            let room = lane.saturating_sub(5 + strip);
+                            spans_out.push(Span::styled(
+                                format!(" {}", truncate(title, room)),
+                                theme::DETAIL,
+                            ));
+                        }
+                    }
+                    None => spans_out.push(Span::styled("·", theme::BORDER)),
+                },
             }
             lines.push(Line::from(spans_out));
             times.push(Some((row, next)));
@@ -1679,6 +1711,13 @@ impl App {
         if untimed > 0 {
             lines.push(Line::from(Span::styled(
                 format!("+{} untimed", quick_add::format_estimate(untimed)),
+                theme::DETAIL,
+            )));
+            times.push(None);
+        }
+        if !all_day.is_empty() {
+            lines.push(Line::from(Span::styled(
+                truncate(&format!("all day: {}", all_day.join(", ")), lane),
                 theme::DETAIL,
             )));
             times.push(None);

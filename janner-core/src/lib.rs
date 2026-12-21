@@ -8,6 +8,7 @@ pub mod actions;
 pub mod backup;
 pub mod booker;
 pub mod booking;
+pub mod calendar;
 pub mod choices;
 pub mod color;
 pub mod commands;

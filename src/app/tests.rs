@@ -748,7 +748,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys("/");
     assert!(
-        t.screen_at(80, 24).contains("46 commands"),
+        t.screen_at(80, 24).contains("47 commands"),
         "{}",
         t.screen_at(80, 24)
     );

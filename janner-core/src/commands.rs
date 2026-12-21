@@ -187,6 +187,11 @@ pub const COMMANDS: &[PaletteCommand] = &[
         C::Pomodoro,
     ),
     named("color", "the project's colour", C::ProjectColor),
+    named(
+        "calendars",
+        "calendars shown as busy time (ICS links)",
+        C::Calendars,
+    ),
     command("quit", "quit Janner", 'q', C::Quit),
 ];
 
@@ -301,7 +306,7 @@ pub const HELP_RIGHT: &[Group] = &[
             ("/", "command palette; and only there:"),
             ("", "board, new-project, new-area,"),
             ("", "book-next, schedule-tomorrow, hints,"),
-            ("", "pomodoro, color"),
+            ("", "pomodoro, color, calendars"),
             ("?", "this help"),
             (QUIT_KEYS, "quit"),
         ],

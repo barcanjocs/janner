@@ -63,6 +63,8 @@ pub struct App {
     /// tests, which keep theirs in memory.
     settings: Settings,
     settings_path: Option<std::path::PathBuf>,
+    /// The calendars kept fresh (calendar.rs), once the data dir's known.
+    calendars: Option<janner_core::calendar::Sync>,
     /// When a use with work running was last noted (`last_active`).
     noted_active: Option<std::time::Instant>,
     /// The divider being dragged with the mouse.
@@ -172,6 +174,7 @@ impl App {
             hits: RefCell::default(),
             settings: Settings::default(),
             settings_path: None,
+            calendars: None,
             noted_active: None,
             dragging: None,
             booking_drag: None,
@@ -202,7 +205,47 @@ impl App {
             }
             Err(e) => self.error(format!("Couldn't read {}: {e}", path.display())),
         }
+        self.calendars = path.parent().map(janner_core::calendar::Sync::new);
         self.settings_path = Some(path);
+        self.catch_up_calendars();
+    }
+
+    /// The calendars' meetings read again when there's something new.
+    fn catch_up_calendars(&mut self) {
+        let today = self.planner.today();
+        let Some(fresh) = self
+            .calendars
+            .as_mut()
+            .and_then(|sync| sync.tick(&self.settings.calendars, today))
+        else {
+            return;
+        };
+        self.planner.set_events(fresh.events);
+        if let Some(error) = fresh.errors.first() {
+            self.error(format!("Calendars: {error}"));
+        }
+    }
+
+    /// `/calendars`' line saved: the links kept, and read at once.
+    fn set_calendars(&mut self, text: &str) {
+        self.input = None;
+        self.settings.calendars = janner_core::calendar::links(text).join(" ");
+        if let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            return self.error(format!("Couldn't save the settings: {e}"));
+        }
+        if let Some(sync) = self.calendars.as_mut() {
+            sync.refresh();
+        }
+        self.catch_up_calendars();
+        match janner_core::calendar::links(&self.settings.calendars).len() {
+            0 => self.notice("No calendars."),
+            n => self.notice(format!(
+                "Reading {n} calendar{}; their meetings show as busy time in a moment.",
+                if n == 1 { "" } else { "s" }
+            )),
+        }
     }
 
     /// Moves `divider`'s pane to `percent` of the width, and keeps it.
@@ -467,6 +510,11 @@ impl App {
                 let line = self.settings.pomodoro.line();
                 let at = line.chars().count();
                 self.open(Purpose::Pomodoro, line, at);
+            }
+            C::Calendars => {
+                let line = self.settings.calendars.clone();
+                let at = line.chars().count();
+                self.open(Purpose::Calendars, line, at);
             }
             // The project's line, to type its colour (c:pink).
             C::ProjectColor => {
@@ -986,6 +1034,9 @@ impl App {
         if purpose == Purpose::Pomodoro {
             return self.set_pomodoro(&text);
         }
+        if purpose == Purpose::Calendars {
+            return self.set_calendars(&text);
+        }
         let done = match self.planner.save_input(purpose, &text) {
             Ok(done) => done,
             Err(e) => return self.error(e.to_string()),
@@ -1243,6 +1294,7 @@ impl App {
             Ok(false) => {}
             Err(e) => self.error(e.to_string()),
         }
+        self.catch_up_calendars();
         // Hard pomodoros: work stops for its break, the break ends.
         match self
             .planner
