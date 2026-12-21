@@ -25,6 +25,7 @@ pub mod search;
 pub mod demo;
 pub mod details;
 pub mod files;
+pub mod handle;
 pub mod input;
 pub mod lock;
 pub mod planner;

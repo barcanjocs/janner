@@ -5,6 +5,7 @@
 
 use chrono::Local;
 use crossterm::event::KeyCode;
+use janner_core::control::Command;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::Style;
@@ -81,23 +82,26 @@ impl App {
             KeyCode::Esc | KeyCode::Char('f') => self.focus_view = false,
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.overlay = Some(super::Overlay::Help),
-            KeyCode::Char('s') => self.stop(),
-            KeyCode::Char('i') => self.detour(Detour::Interruption),
-            KeyCode::Char('b') => self.detour(Detour::Break),
-            KeyCode::Char('m') => self.detour(Detour::Meeting),
-            KeyCode::Char('r') => self.resume(),
-            KeyCode::Char('{') => self.shift_start(-SHIFT_MINUTES),
-            KeyCode::Char('}') => self.shift_start(SHIFT_MINUTES),
-            KeyCode::Char('W') => self.open_work(),
-            KeyCode::Char('c') => self.open(super::Purpose::Capture, String::new(), 0),
-            KeyCode::Char('u') => self.undo(),
+            KeyCode::Char('s') => return self.run(Command::Stop),
+            KeyCode::Char('i') => return self.run(Command::Detour(Detour::Interruption)),
+            KeyCode::Char('b') => return self.run(Command::Detour(Detour::Break)),
+            KeyCode::Char('m') => return self.run(Command::Detour(Detour::Meeting)),
+            KeyCode::Char('r') => return self.run(Command::Resume),
+            KeyCode::Char('{') => return self.run(Command::ShiftStart(-SHIFT_MINUTES)),
+            KeyCode::Char('}') => return self.run(Command::ShiftStart(SHIFT_MINUTES)),
+            KeyCode::Char('W') => return self.run(Command::WorkNew),
+            KeyCode::Char('c') => return self.run(Command::Capture),
+            KeyCode::Char('u') => return self.run(Command::Undo),
             // On the task being worked on, whatever the list has selected.
             KeyCode::Char('n') => match task {
                 Some(id) => self.open(super::Purpose::Note(id), String::new(), 0),
                 None => self.notice("Nothing is being worked on to note."),
             },
-            KeyCode::Char('x') => match task.and_then(|id| self.planner.task(id)).cloned() {
-                Some(task) => self.set_status_of(task, Status::Done),
+            KeyCode::Char('x') => match task {
+                Some(id) => {
+                    let result = self.planner.toggle_status(id, Status::Done);
+                    self.act(result);
+                }
                 None => self.notice("Nothing is being worked on to finish."),
             },
             _ => {}

@@ -6,63 +6,19 @@
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use janner_core::views::{Heading, Row, View};
+use janner_core::views::{Heading, Row};
 
 use crate::app::{Janner, Pane, Purpose};
 use crate::drag::DraggedTask;
 use crate::style;
 
 impl Janner {
-    /// `J` `K`: the selected task (or section) down or up in its project.
-    pub fn move_selected(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.cursor.selected_section() {
-            let result = self.planner.move_section(id, up);
-            self.act(result, window, cx);
-            return self.cursor.select(Row::Heading(Heading::Section(id)), true);
-        }
-        let Some(id) = self.selected_task().map(|t| t.id) else {
-            return;
-        };
-        if self.cursor.view.by_day() || self.cursor.view == View::Overview {
-            return self.error(
-                "Tasks are put in order in their project's list.",
-                window,
-                cx,
-            );
-        }
-        let result = match self.cursor.is_board() {
-            true => self.planner.move_card(id, up),
-            false => self.planner.move_task(id, up),
-        };
-        self.act(result, window, cx);
-        self.cursor.select(Row::Task(id), true);
-        self.scroll_to_selection();
-    }
-
     /// Section `id`'s tasks hidden, or shown; its heading stays selected.
     pub fn toggle_folded(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let result = self.planner.toggle_folded(id);
         self.act(result, window, cx);
         self.cursor.select(Row::Heading(Heading::Section(id)), true);
         cx.notify();
-    }
-
-    /// `S`: a new section, in the project shown or selected.
-    pub fn open_add_section(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let project = match self.cursor.view {
-            View::Project(Some(id)) => Some(id),
-            _ => self
-                .selected_project()
-                .or_else(|| self.selected_task().and_then(|t| t.project_id))
-                .or_else(|| {
-                    let id = self.cursor.selected_section()?;
-                    Some(self.planner.section(Some(id))?.project_id)
-                }),
-        };
-        match project {
-            Some(project) => self.open(Purpose::AddSection(project), String::new(), 0, window, cx),
-            None => self.error("Sections are in a project: pick one first.", window, cx),
-        }
     }
 
     /// `e` on a section's heading: its name, to change.

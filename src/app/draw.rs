@@ -1919,7 +1919,7 @@ impl App {
                 false => Line::from(Span::styled("? keys", theme::HINT)),
             },
             None => {
-                let project = self.selected_project().is_some();
+                let project = self.cursor.selected_project(self.focus).is_some();
                 let hints = match (&self.input, &self.overlay, self.focus) {
                     (Some(input), _, _) => input.purpose.hint(),
                     (None, Some(Overlay::Help), _) => "Any key closes the help.",

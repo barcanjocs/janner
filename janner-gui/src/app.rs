@@ -22,14 +22,13 @@ use janner_core::db::DbError;
 use janner_core::details::Item;
 use janner_core::planner::Planner;
 use janner_core::quick_add;
-use janner_core::session::Detour;
 use janner_core::settings::{Appearance, Divider, Settings};
 
 use crate::away::{Away, Watch};
 use crate::menubar::MenuBar;
 use crate::themes::Family;
 use janner_core::task::{BOOKING_STEP, Status, Task};
-use janner_core::views::{Heading, Row, View, Views};
+use janner_core::views::{Row, View, Views};
 
 actions!(janner, [NextPane, PreviousPane, Quit, OpenPalette]);
 
@@ -740,22 +739,6 @@ impl Janner {
         }
     }
 
-    /// The project the focused pane is on: the sidebar's, or the list's
-    /// heading.
-    pub fn selected_project(&self) -> Option<i64> {
-        match self.pane {
-            Pane::Sidebar => match self.cursor.view {
-                View::Project(id) => id,
-                _ => None,
-            },
-            Pane::List => match self.cursor.selected_row()? {
-                Row::Heading(Heading::Project(id)) => id,
-                _ => None,
-            },
-            Pane::Details => None,
-        }
-    }
-
     pub fn show_view(&mut self, view: View, cx: &mut Context<Self>) {
         self.cursor.show_view(&self.planner, view);
         self.scroll_to_selection();
@@ -879,19 +862,6 @@ impl Janner {
         };
         self.notice(said, window, cx);
         cx.notify();
-    }
-
-    fn toggle_hints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.hints = !self.settings.hints;
-        self.save_settings(window, cx);
-        match self.settings.hints {
-            true => self.notice("Hints on. :hints hides them.", window, cx),
-            false => self.notice(
-                "Hints off. :hints shows them; ? shows every key.",
-                window,
-                cx,
-            ),
-        }
     }
 
     // The boxes.
@@ -1091,65 +1061,6 @@ impl Janner {
         cx.notify();
     }
 
-    /// What `a` and `W` start the line with: the `p:` or `on:` of where
-    /// the selection is.
-    fn add_context(&self) -> String {
-        let today = self.planner.today();
-        let heading = match (self.pane, self.cursor.view) {
-            (Pane::Sidebar, View::Today) => Some(Heading::Day(today)),
-            (_, View::Tomorrow) => Some(Heading::Day(today + chrono::Days::new(1))),
-            // In a project, the section the selection is in.
-            (Pane::List | Pane::Details, View::Project(id)) => {
-                match self.cursor.current_heading() {
-                    Some(section @ Heading::Section(_)) => Some(section),
-                    _ => Some(Heading::Project(id)),
-                }
-            }
-            (_, View::Project(id)) => Some(Heading::Project(id)),
-            (Pane::Sidebar, _) => None,
-            (_, View::Week | View::Month) => {
-                Some(Heading::Day(self.cursor.selected_day(&self.planner)))
-            }
-            (Pane::List | Pane::Details, _) => self.cursor.current_heading(),
-        };
-        self.planner.add_line_for(heading)
-    }
-
-    pub fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.cursor.view == View::Dailies {
-            return self.open(Purpose::AddDaily, String::new(), 0, window, cx);
-        }
-        // An area holds projects, not tasks: Add adds a project to it.
-        if let View::Area(_) = self.cursor.view {
-            return self.open_add_project(None, window, cx);
-        }
-        let text = self.add_context();
-        self.open(Purpose::Add { parent: None }, text, 0, window, cx);
-    }
-
-    pub fn open_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.add_context();
-        self.open(Purpose::Work, text, 0, window, cx);
-    }
-
-    pub fn open_subtask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.selected_task() {
-            Some(task) => {
-                let parent = task.parent_id.unwrap_or(task.id);
-                self.open(
-                    Purpose::Add {
-                        parent: Some(parent),
-                    },
-                    String::new(),
-                    0,
-                    window,
-                    cx,
-                );
-            }
-            None => self.error("Select a task to add a subtask to.", window, cx),
-        }
-    }
-
     /// `P`: a new project's line: in the area the view is in, or (from a
     /// sidebar group's `+`, `Some`) in that group's area, or none.
     pub fn open_add_project(
@@ -1169,6 +1080,48 @@ impl Janner {
     /// Runs `command` (a key's, the palette's, a menu's): what the keys
     /// do, the window's way.
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        use janner_core::handle::{Here, handle};
+        let here = Here {
+            planner: &mut self.planner,
+            cursor: &mut self.cursor,
+            settings: &mut self.settings,
+            pane: self.pane,
+        };
+        for effect in handle(here, command) {
+            self.apply(effect, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// One of core's effects (handle.rs) carried out.
+    fn apply(
+        &mut self,
+        effect: janner_core::handle::Effect,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use janner_core::handle::Effect;
+        match effect {
+            Effect::Act(result) => self.act(result, window, cx),
+            Effect::Open { purpose, text, at } => self.open(purpose, text, at, window, cx),
+            Effect::Notice(text) => self.notice(text, window, cx),
+            Effect::Error(text) => self.error(text, window, cx),
+            Effect::SaveSettings => self.save_settings(window, cx),
+            Effect::Select(row) => self.cursor.select(row, true),
+            Effect::Undone => self.rating = None,
+            Effect::Then(then) => {
+                let more = then(&mut self.planner, &mut self.cursor, &mut self.settings);
+                for effect in more {
+                    self.apply(effect, window, cx);
+                }
+            }
+            Effect::Front(command) => self.front(command, window, cx),
+        }
+    }
+
+    /// The commands that are the window's own: panes, overlays,
+    /// scrolling, its pickers.
+    fn front(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         use Command as C;
         match command {
             // ⌘Q alone quits the window (the palette's quit, through Run).
@@ -1218,236 +1171,14 @@ impl Janner {
             C::MoveBy(by) => self.cursor.move_by(by),
             C::MoveInMonth(by) => self.cursor.move_in_month(by),
             C::SelectEnd(last) => self.cursor.select_end(last),
-            C::MoveColumn(by) => self.cursor.move_column(by),
-            C::MoveCard(right) => self.move_card_along(right, window, cx),
             C::MoveDay(by) => self.cursor.move_day(by),
             C::MoveWeek(by) => self.cursor.move_week(&self.planner, by),
             C::MoveMonth(by) => self.cursor.move_month(&self.planner, by),
-            C::CycleFocus => self.cycle_focus(window, cx),
-            C::MoveArea(up) => self.move_area(up, window, cx),
-            C::MoveSelected(up) => self.move_selected(up, window, cx),
-            C::ToggleFolded => {
-                if let Some(id) = self.cursor.selected_section() {
-                    self.toggle_folded(id, window, cx);
-                }
-            }
-            C::AddSection => self.open_add_section(window, cx),
-            C::Add => self.open_add(window, cx),
-            C::AddSubtask => self.open_subtask(window, cx),
-            C::Edit => self.open_edit(window, cx),
-            C::Delete => self.delete(window, cx),
-            C::Archive => self.toggle_archived(window, cx),
-            C::Undo => self.undo(window, cx),
-            C::ToggleClosed => self.cursor.toggle_closed(&self.planner),
-            C::WorkNew => self.open_work(window, cx),
-            C::Capture => self.open(Purpose::Capture, String::new(), 0, window, cx),
             C::FocusView => self.open_focus(window, cx),
             C::NudgeDivider(right) => self.nudge_divider(right, window, cx),
-            C::Stop => self.stop(window, cx),
-            C::Detour(detour) => self.detour(detour, window, cx),
-            C::Resume => self.resume(window, cx),
-            C::ShiftStart(minutes) => {
-                let result = self.planner.shift_start(minutes);
-                self.act(result, window, cx);
-            }
-            C::WorkOnSelected => self.work_on_selected(window, cx),
-            C::Note => self.open_note(window, cx),
-            C::Describe => match self.selected_task() {
-                Some(task) => {
-                    let (id, text) = (task.id, task.description.clone().unwrap_or_default());
-                    let at = text.chars().count();
-                    self.open(Purpose::Describe(id), text, at, window, cx);
-                }
-                None => self.error("Select a task to describe.", window, cx),
-            },
-            C::Schedule(days) => self.schedule(days, window, cx),
             C::ProjectPicker => self.open_project_picker(window, cx),
             C::Book => self.open_booker(window, cx),
-            C::BookNext => self.book_next_free(window, cx),
-            C::ToggleStatus(status) => self.toggle_status(status, window, cx),
-            C::Board => self.toggle_board(window, cx),
-            C::NewProject => self.open_add_project(None, window, cx),
-            C::NewArea => self.open(Purpose::AddArea, String::new(), 0, window, cx),
-            C::Hints => self.toggle_hints(window, cx),
-            C::Pomodoro => {
-                let line = self.settings.pomodoro.line();
-                let at = line.chars().count();
-                self.open(Purpose::Pomodoro, line, at, window, cx)
-            }
-            C::Calendars => {
-                let line = self.settings.calendars.clone();
-                let at = line.chars().count();
-                self.open(Purpose::Calendars, line, at, window, cx)
-            }
-            // The project's line, to type its colour (c:pink).
-            C::ProjectColor => {
-                let project = self
-                    .selected_project()
-                    .or_else(|| self.selected_task().and_then(|t| t.project_id))
-                    .and_then(|id| self.planner.project(Some(id)).cloned());
-                match project {
-                    Some(project) => {
-                        let text = quick_add::format_project(
-                            &project.name,
-                            project.activity.as_deref(),
-                            self.planner.area(project.area_id).map(|a| a.name.as_str()),
-                            project.color,
-                        );
-                        let cursor = text.chars().count();
-                        self.open(Purpose::Rename(project.id), text, cursor, window, cx);
-                        self.notice(
-                            "c: and a colour: red, orange, yellow, green, teal, blue, indigo, purple, pink, grey or none. Or right-click the project in the sidebar.",
-                            window,
-                            cx,
-                        );
-                    }
-                    None => self.error(
-                        "Pick a project (or one of its tasks) for its colour.",
-                        window,
-                        cx,
-                    ),
-                }
-            }
-            C::RateDaily(rating) => match self.cursor.selected_daily() {
-                Some(id) => self.rate_daily(id, rating, true, window, cx),
-                None => self.error("Nothing to rate yet: a adds a daily.", window, cx),
-            },
-            C::DailyDay(by) => self.cursor.move_daily_day(by),
-            C::DailyToday => self.cursor.daily_offset = 0,
-            C::AddDaily => self.open(Purpose::AddDaily, String::new(), 0, window, cx),
-            C::RenameDaily => {
-                let selected = self.cursor.selected_daily();
-                if let Some(daily) = selected.and_then(|id| self.planner.daily(id)) {
-                    let (id, text) = (daily.id, daily.name.clone());
-                    let end = text.chars().count();
-                    self.open(Purpose::RenameDaily(id), text, end, window, cx);
-                }
-            }
-            C::RemoveDaily => {
-                if let Some(id) = self.cursor.selected_daily() {
-                    let result = self.planner.remove_daily(id);
-                    self.act(result, window, cx);
-                }
-            }
-            C::MoveDaily(up) => {
-                if let Some(id) = self.cursor.selected_daily() {
-                    let result = self.planner.move_daily(id, up);
-                    self.act(result, window, cx);
-                    self.cursor.select(Row::Daily(id), true);
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// The area the sidebar is on.
-    fn selected_area(&self) -> Option<i64> {
-        match (self.pane, self.cursor.view) {
-            (Pane::Sidebar, View::Area(id)) => Some(id),
-            _ => None,
-        }
-    }
-
-    /// `F`: on an area in the sidebar, focus on it (again: off); else the
-    /// next area in focus, and after the last, none.
-    pub fn cycle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let areas = self
-            .planner
-            .areas()
-            .iter()
-            .map(|a| a.id)
-            .collect::<Vec<_>>();
-        if areas.is_empty() {
-            return self.error(
-                "No areas yet: a:work on a project's line (e) puts it in one.",
-                window,
-                cx,
-            );
-        }
-        self.cursor.focus = match self.selected_area() {
-            Some(id) if self.cursor.focus == Some(id) => None,
-            Some(id) => Some(id),
-            None => match self
-                .cursor
-                .focus
-                .and_then(|f| areas.iter().position(|&a| a == f))
-            {
-                Some(at) => areas.get(at + 1).copied(),
-                None => areas.first().copied(),
-            },
-        };
-        self.cursor.rebuild(&self.planner, true);
-        self.settings.focus_area = self.cursor.focus;
-        self.save_settings(window, cx);
-        let said = match self.planner.area(self.cursor.focus) {
-            Some(area) => format!(
-                "Focus: {}. The Overview and the days show its tasks alone; F for the next.",
-                area.name
-            ),
-            None => "No focus: every area's tasks show.".to_string(),
-        };
-        self.notice(said, window, cx);
-        cx.notify();
-    }
-
-    /// `J` `K` on an area in the sidebar: it down or up.
-    fn move_area(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected_area() {
-            let result = self.planner.move_area(id, up);
-            self.act(result, window, cx);
-        } else if let Some(id) = self.selected_project() {
-            let result = self.planner.move_project(id, up);
-            self.act(result, window, cx);
-        }
-    }
-
-    pub fn open_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(area) = self
-            .selected_area()
-            .and_then(|id| self.planner.area(Some(id)))
-        {
-            let (id, text) = (area.id, area.name.clone());
-            let end = text.chars().count();
-            return self.open(Purpose::RenameArea(id), text, end, window, cx);
-        }
-        if self.pane != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_section()
-        {
-            return self.open_rename_section(id, window, cx);
-        }
-        if let Some(id) = self.selected_project() {
-            let Some(project) = self.planner.project(Some(id)) else {
-                return;
-            };
-            let text = quick_add::format_project(
-                &project.name,
-                project.activity.as_deref(),
-                self.planner.area(project.area_id).map(|a| a.name.as_str()),
-                project.color,
-            );
-            let cursor = text.chars().count();
-            return self.open(Purpose::Rename(id), text, cursor, window, cx);
-        }
-        if self.pane == Pane::Sidebar {
-            return;
-        }
-        let Some(task) = self.selected_task() else {
-            return;
-        };
-        let id = task.id;
-        let place = self.planner.place_name(task);
-        let text = quick_add::format(task, place.as_deref(), &self.planner.future_slots(id));
-        let cursor = text.chars().count();
-        self.open(Purpose::Edit(id), text, cursor, window, cx);
-    }
-
-    pub fn open_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.selected_task() {
-            Some(task) => {
-                let id = task.id;
-                self.open(Purpose::Note(id), String::new(), 0, window, cx);
-            }
-            None => self.error("Select a task to write a note on.", window, cx),
+            _ => {}
         }
     }
 
@@ -1821,17 +1552,6 @@ impl Janner {
         cx.notify();
     }
 
-    /// `:book-next`: books the selected task at the soonest free time on
-    /// the day the view plans.
-    fn book_next_free(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.selected_task() else {
-            return self.error("Select a task to book.", window, cx);
-        };
-        let (id, day) = (task.id, self.cursor.planned_day(&self.planner));
-        let result = self.planner.book_next(id, day);
-        self.act(result, window, cx);
-    }
-
     fn booker_key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Overlay::Book(booker)) = &mut self.overlay else {
             return;
@@ -2123,25 +1843,6 @@ impl Janner {
 
     // What the keys do.
 
-    pub fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.planner.undo() {
-            Ok(true) => {
-                self.rating = None;
-                self.cursor.rebuild(&self.planner, true);
-                self.notice("Undone.", window, cx);
-            }
-            Ok(false) => self.notice("Nothing to undo.", window, cx),
-            Err(e) => self.error(e.to_string(), window, cx),
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_status(&mut self, status: Status, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected_task().map(|t| t.id) {
-            self.toggle_status_of(id, status, window, cx);
-        }
-    }
-
     pub fn toggle_status_of(
         &mut self,
         id: i64,
@@ -2153,17 +1854,6 @@ impl Janner {
         self.act(result, window, cx);
     }
 
-    pub fn work_on_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_task().map(|t| t.id) else {
-            return self.error(
-                "Select a task to work on, or W for something new.",
-                window,
-                cx,
-            );
-        };
-        self.toggle_work(id, window, cx);
-    }
-
     /// Work on task `id`; on the one that runs, stop.
     pub fn toggle_work(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         if self
@@ -2171,111 +1861,10 @@ impl Janner {
             .running()
             .is_some_and(|s| s.task_id == Some(id))
         {
-            return self.stop(window, cx);
+            let result = self.planner.stop();
+            return self.act(result, window, cx);
         }
         let result = self.planner.work_on(id);
-        self.act(result, window, cx);
-    }
-
-    pub fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.planner.running().is_none() {
-            return self.notice("Nothing is running.", window, cx);
-        }
-        let result = self.planner.stop();
-        self.act(result, window, cx);
-    }
-
-    pub fn detour(&mut self, detour: Detour, window: &mut Window, cx: &mut Context<Self>) {
-        let back = match self.planner.last_work_task() {
-            Some(task) => format!(" r goes back to {}.", task.title),
-            None => String::new(),
-        };
-        let result = self.planner.step_away(detour).map(|mut done| {
-            done.summary.push_str(&back);
-            done
-        });
-        self.act(result, window, cx);
-    }
-
-    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.planner.last_work_task() {
-            None => return self.notice("No work to go back to yet.", window, cx),
-            Some(task)
-                if self
-                    .planner
-                    .running()
-                    .is_some_and(|s| s.task_id == Some(task.id)) =>
-            {
-                return self.notice(format!("Already working on {}.", task.title), window, cx);
-            }
-            Some(_) => {}
-        }
-        let result = self.planner.resume();
-        self.act(result, window, cx);
-    }
-
-    fn schedule(&mut self, days: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_task().map(|t| t.id) else {
-            return self.error("Select a task to book.", window, cx);
-        };
-        let result = self.planner.toggle_day(id, days);
-        self.act(result, window, cx);
-    }
-
-    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected_area() {
-            let result = self.planner.delete_area(id);
-            self.act(result, window, cx);
-            if self.planner.area(Some(id)).is_none() && self.cursor.focus == Some(id) {
-                self.cursor.focus = None;
-                self.settings.focus_area = None;
-                self.save_settings(window, cx);
-                self.cursor.rebuild(&self.planner, true);
-            }
-            return;
-        }
-        if self.pane != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_section()
-        {
-            let result = self.planner.delete_section(id);
-            return self.act(result, window, cx);
-        }
-        if let Some(id) = self.selected_project() {
-            let result = self.planner.delete_project(id);
-            return self.act(result, window, cx);
-        }
-        if self.pane != Pane::Sidebar
-            && let Some(Row::Task(id)) = self.cursor.selected_row()
-        {
-            let result = self.planner.delete_task(id);
-            self.act(result, window, cx);
-        }
-    }
-
-    fn toggle_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(task) = self.selected_task()
-            && !self.planner.missed(task).is_empty()
-        {
-            let result = self.planner.let_go_missed(task.id);
-            return self.act(result, window, cx);
-        }
-        let Some(id) = self.selected_project() else {
-            return self.error("Select a project to archive, in the sidebar.", window, cx);
-        };
-        let Some(project) = self.planner.project(Some(id)) else {
-            return;
-        };
-        let archive = project.archived_at.is_none();
-        let hidden = archive && !self.cursor.show_closed;
-        let result = self.planner.set_archived(id, archive).map(|mut done| {
-            if hidden {
-                done.summary = format!(
-                    "{}; . shows archived projects.",
-                    done.summary.trim_end_matches('.')
-                );
-            }
-            done
-        });
         self.act(result, window, cx);
     }
 

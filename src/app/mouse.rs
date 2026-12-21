@@ -243,7 +243,7 @@ impl App {
                 self.focus = Pane::List;
                 self.cursor.selected = row;
                 if double {
-                    self.open_edit();
+                    self.run(janner_core::control::Command::Edit);
                 }
             }
             Target::Day(day, row) => {
@@ -251,7 +251,7 @@ impl App {
                 self.cursor.week_day = day;
                 self.cursor.selected = row;
                 if double {
-                    self.open_edit();
+                    self.run(janner_core::control::Command::Edit);
                 }
             }
             Target::Item(item) => {

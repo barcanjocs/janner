@@ -80,9 +80,13 @@ impl Janner {
     /// A panel button pressed.
     pub fn menu_run(&mut self, action: MenuAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
-            MenuAction::Stop => self.stop(window, cx),
-            MenuAction::StepAway(detour) => self.detour(detour, window, cx),
-            MenuAction::Resume => self.resume(window, cx),
+            MenuAction::Stop => self.run_command(janner_core::control::Command::Stop, window, cx),
+            MenuAction::StepAway(detour) => {
+                self.run_command(janner_core::control::Command::Detour(detour), window, cx)
+            }
+            MenuAction::Resume => {
+                self.run_command(janner_core::control::Command::Resume, window, cx)
+            }
             MenuAction::Start(id) => {
                 let result = self.planner.work_on(id);
                 self.act(result, window, cx);

@@ -187,7 +187,9 @@ impl Janner {
                     .small()
                     .outline()
                     .label("Note")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_note(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run_command(janner_core::control::Command::Note, window, cx)
+                    })),
             )
             .child(
                 Button::new("book")

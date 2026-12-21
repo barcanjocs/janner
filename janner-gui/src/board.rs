@@ -17,36 +17,6 @@ use crate::drag::DraggedTask;
 type Band = (Option<i64>, Vec<(usize, Row)>);
 
 impl Janner {
-    /// `v`: the project's list as a board, or back; remembered.
-    pub fn toggle_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.cursor.toggle_board(&self.planner) {
-            return self.error(
-                "A board is a project's: pick one in the sidebar.",
-                window,
-                cx,
-            );
-        }
-        self.settings.set_boards(&self.cursor.boards);
-        self.save_settings(window, cx);
-        cx.notify();
-    }
-
-    /// `H` `L`: the selected card a column left or right (its status).
-    pub fn move_card_along(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_task().map(|t| t.id) else {
-            return;
-        };
-        let column = self.cursor.week_day;
-        let to = match right {
-            true => (column + 1).min(2),
-            false => column.saturating_sub(1),
-        };
-        let result = self.planner.move_to_column(id, to);
-        self.act(result, window, cx);
-        self.cursor.select(Row::Task(id), true);
-        cx.notify();
-    }
-
     /// A card dropped: onto card `onto` (where it is), else the top of
     /// band `section`; then into `column`. One undo for both.
     fn drop_card(
@@ -230,7 +200,7 @@ impl Janner {
                 this.cursor.selected = index;
                 this.pane = Pane::List;
                 if event.click_count() >= 2 {
-                    this.open_edit(window, cx);
+                    this.run_command(janner_core::control::Command::Edit, window, cx);
                 }
                 cx.notify();
             }))
@@ -276,6 +246,8 @@ impl Janner {
             .ghost()
             .small()
             .label(if board { "List" } else { "Board" })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_board(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.run_command(janner_core::control::Command::Board, window, cx)
+            }))
     }
 }

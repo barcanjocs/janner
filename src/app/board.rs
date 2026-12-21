@@ -30,40 +30,6 @@ fn bands(column: &[Row]) -> Vec<Vec<(usize, Row)>> {
 }
 
 impl App {
-    /// `v`: the project's list as a board, or back.
-    pub(super) fn toggle_board(&mut self) {
-        if !self.cursor.toggle_board(&self.planner) {
-            return self.error("A board is a project's: pick one in the sidebar.");
-        }
-        self.settings.set_boards(&self.cursor.boards);
-        if let Some(path) = &self.settings_path
-            && let Err(e) = self.settings.save(path)
-        {
-            return self.error(format!("Couldn't save the settings: {e}"));
-        }
-        match self.cursor.is_board() {
-            true => {
-                self.notice("A board: H L move a card along, J K up and down. :board for the list.")
-            }
-            false => self.notice("The list. :board for the board."),
-        }
-    }
-
-    /// `H` `L`: the selected card a column left or right (its status).
-    pub(super) fn move_card_along(&mut self, right: bool) {
-        let Some(id) = self.selected_task().map(|t| t.id) else {
-            return;
-        };
-        let column = self.cursor.week_day;
-        let to = match right {
-            true => (column + 1).min(2),
-            false => column.saturating_sub(1),
-        };
-        let result = self.planner.move_to_column(id, to);
-        self.act(result);
-        self.cursor.select(Row::Task(id), true);
-    }
-
     /// The board: a column each, its name and count atop; its bands as
     /// tall as the tallest across, so they line up; scrolled together to
     /// keep the selection in sight.

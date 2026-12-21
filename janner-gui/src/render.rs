@@ -673,7 +673,7 @@ impl Janner {
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(None, index, cx);
                 if event.click_count() >= 2 {
-                    this.open_edit(window, cx);
+                    this.run_command(janner_core::control::Command::Edit, window, cx);
                 }
             }))
             // Picked up: onto a project in the sidebar, it goes there (the
@@ -799,7 +799,9 @@ impl Janner {
                                 View::Dailies => "Add daily",
                                 _ => "Add",
                             })
-                            .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_command(janner_core::control::Command::Add, window, cx)
+                            })),
                     )
                     .child(
                         Button::new("undo")
@@ -807,7 +809,9 @@ impl Janner {
                             .small()
                             .icon(IconName::Undo)
                             .label("Undo")
-                            .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_command(janner_core::control::Command::Undo, window, cx)
+                            })),
                     ),
             );
         // Today's or Tomorrow's timeline, under its tasks; filling what
@@ -1091,7 +1095,7 @@ impl Janner {
                 "n note · i b m step away · r back · s stop · x done · { } start · Esc leave"
             }
             (None, None) => {
-                let project = self.selected_project().is_some();
+                let project = self.cursor.selected_project(self.pane).is_some();
                 match self.pane {
                     Pane::Sidebar if matches!(self.cursor.view, View::Area(_)) => {
                         "F focus on it · e rename · J K move · d delete · ? help"

@@ -16,6 +16,7 @@ use super::*;
 use chrono::{Datelike, Local, Utc};
 use janner_core::db::Db;
 use janner_core::details::{self, Item};
+use janner_core::task::Status;
 use janner_core::views::week_start;
 
 static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);

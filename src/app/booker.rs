@@ -71,18 +71,6 @@ impl App {
         }));
     }
 
-    /// `:book-next`: books the selected task at the soonest free time on
-    /// the day the view plans (today, or tomorrow in Tomorrow), as long as
-    /// the picker would start it.
-    pub(super) fn book_next_free(&mut self) {
-        let Some(task) = self.selected_task() else {
-            return self.error("Select a task to book.");
-        };
-        let (id, day) = (task.id, self.planned_day());
-        let result = self.planner.book_next(id, day);
-        self.act(result);
-    }
-
     /// Books task `id` on `day` from `start` (minutes) for `minutes`.
     pub(super) fn book(&mut self, id: i64, day: NaiveDate, start: i64, minutes: i64) {
         let result = self.planner.book(id, day, start, minutes);
