@@ -1146,8 +1146,8 @@ impl App {
                 "due, with less booked than left to do",
             ),
             Heading::NoProject => self.explained(
-                Span::styled("No project", theme::HEADING),
-                "on a day or due, so out of the Inbox; p gives a project",
+                Span::styled("On a day, no project", theme::HEADING),
+                "booked or due, so out of the Inbox; p gives it a project",
             ),
             Heading::Day(day) => {
                 let mut spans = vec![Span::styled(

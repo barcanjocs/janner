@@ -425,7 +425,7 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             "Inbox  1 open",
             "  [~] someday",
             // Every task without a project is here: those a day filed too.
-            "No project  on a day or due, so out of the Inbox; p gives a project",
+            "On a day, no project  booked or due, so out of the Inbox; p gives it a project",
             "  [ ] water plants  on today",
             &format!(
                 "  [ ] later  on {}",
@@ -627,7 +627,7 @@ fn the_sidebar_picks_what_the_list_shows() {
     let rows = t.rows();
     let at = rows
         .iter()
-        .position(|r| r.starts_with("No project"))
+        .position(|r| r.starts_with("On a day, no project"))
         .unwrap();
     assert_eq!(rows[at + 1], "  [ ] water plants  on today", "{rows:?}");
     t.keys("3");

@@ -203,7 +203,7 @@ pub enum Heading {
     LeftFromToday,
     Day(NaiveDate),
     /// Tasks with no project, out of the Inbox for a day or a due date
-    /// (the Overview).
+    /// (the Overview): "On a day, no project".
     NoProject,
 }
 
@@ -231,7 +231,7 @@ impl Planner {
             Heading::Overdue => "Overdue".to_string(),
             Heading::Missed => "Missed".to_string(),
             Heading::NeedsBooking => "Needs booking".to_string(),
-            Heading::NoProject => "No project".to_string(),
+            Heading::NoProject => "On a day, no project".to_string(),
             Heading::LeftFromToday => "Left from today".to_string(),
             Heading::Section(id) => self
                 .section(Some(id))
@@ -533,10 +533,12 @@ impl<'a> Views<'a> {
                 })
                 .filter(|t| !overdue(t, now))
                 .collect(),
-            inbox: top
-                .iter()
-                .copied()
-                .filter(|t| self.planner.in_inbox(t))
+            // The Inbox whatever area's in focus: its tasks are in none.
+            inbox: self
+                .focused(None)
+                .top_tasks()
+                .into_iter()
+                .filter(|t| !t.status.is_closed() && self.planner.in_inbox(t))
                 .collect(),
             overdue: overdue_tasks,
         }
@@ -590,13 +592,15 @@ impl<'a> Views<'a> {
                 }
                 // Everything with no project is here (and only here, with
                 // the Inbox's own list), to file (asked for 2026-12-21):
-                // the Inbox, then those a day took out of it.
+                // the Inbox, then those a day took out of it. Whatever
+                // area's in focus: they're in none, and would be nowhere.
                 if !attention.inbox.is_empty() {
                     self.push_group(&mut rows, Heading::Project(None), attention.inbox);
                 }
-                let no_project = top
-                    .iter()
-                    .copied()
+                let no_project = self
+                    .focused(None)
+                    .top_tasks()
+                    .into_iter()
                     .filter(|t| t.project_id.is_none() && !t.status.is_closed())
                     .filter(|t| !self.planner.in_inbox(t))
                     .collect::<Vec<_>>();

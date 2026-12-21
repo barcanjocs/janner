@@ -603,6 +603,31 @@ mod tests {
     }
 
     #[test]
+    fn a_task_with_no_project_is_never_lost_to_an_areas_focus() {
+        use crate::views::{Row, View, Views};
+        let mut tmp = Tmp::new();
+        let done = tmp.planner.add_area("Work").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let area = tmp.planner.areas()[0].id;
+        let done = tmp.planner.add_project("office a:Work").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(tmp.planner.projects()[0].area_id, Some(area));
+        let mut add = |line: &str| {
+            let done = tmp.planner.add(line, None).unwrap();
+            tmp.planner.record(done.change).unwrap();
+            done.task.unwrap()
+        };
+        let dated = add("call mum on:tomorrow");
+        let unfiled = add("someday maybe");
+        // Work in focus: neither is in an area, yet both are in the
+        // Overview, to file.
+        let views = Views::new(&tmp.planner, false).focused(Some(area));
+        let rows = views.build_rows(View::Overview);
+        assert!(rows.contains(&Row::Task(dated)), "{rows:?}");
+        assert!(rows.contains(&Row::Task(unfiled)), "{rows:?}");
+    }
+
+    #[test]
     fn the_booking_picker_moves_by_its_keys_and_books() {
         use crate::booker::{Booker, Step};
         use crate::control::Key;

@@ -548,7 +548,7 @@ impl Janner {
             }
             Heading::NeedsBooking => parts.extend(explain("due, with less booked than left to do")),
             Heading::NoProject => parts.extend(explain(
-                "on a day or due, so out of the Inbox; p gives a project",
+                "booked or due, so out of the Inbox; p gives it a project",
             )),
             Heading::Day(day) if (day - today).num_days() <= 1 => {
                 parts.push((day.format("%a %-d %b").to_string(), theme.muted_foreground));
