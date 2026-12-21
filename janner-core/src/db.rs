@@ -187,11 +187,13 @@ const MIGRATIONS: &[&str] = &[
     // 8: a project's colour, its dot's (color.rs): a name, none unless
     // picked.
     "ALTER TABLE projects ADD COLUMN color TEXT;",
+    // 9: a task's description (Markdown), apart from its notes.
+    "ALTER TABLE tasks ADD COLUMN description TEXT;",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
                             estimate_minutes, repeat, created_at, done_at, series_id, activity, \
-                            section_id, position";
+                            section_id, position, description";
 const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
 const PROJECT_COLUMNS: &str =
@@ -461,6 +463,7 @@ impl Db {
             done_at: None,
             series_id: None,
             activity: None,
+            description: None,
         };
         apply_draft(&tx, &mut new, draft, parent.as_ref(), today, &mut change)?;
         let id = insert_task(&tx, &new)?;
@@ -764,6 +767,24 @@ impl Db {
         change.tasks_before.push(renamed.clone());
         renamed.title = title.to_string();
         upsert_task(&tx, &renamed)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Task `id`'s description set (empty: none).
+    pub fn set_description(&mut self, id: i64, text: &str) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut described = task(&tx, id)?;
+        let text = Some(text.trim())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
+        if described.description == text {
+            return Ok(change);
+        }
+        change.tasks_before.push(described.clone());
+        described.description = text;
+        upsert_task(&tx, &described)?;
         tx.commit()?;
         Ok(change)
     }
@@ -1451,8 +1472,8 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
     conn.execute(
         "INSERT INTO tasks (title, project_id, parent_id, status, due, due_time,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity,
-                            section_id, position)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                            section_id, position, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             task.title,
             task.project_id,
@@ -1468,6 +1489,7 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<i64, DbError> {
             task.activity,
             task.section_id,
             task.position,
+            task.description,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1480,8 +1502,8 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO tasks (id, title, project_id, parent_id, status, due, due_time,
                             estimate_minutes, repeat, created_at, done_at, series_id, activity,
-                            section_id, position)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                            section_id, position, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, project_id = excluded.project_id,
             parent_id = excluded.parent_id,
@@ -1489,7 +1511,8 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             estimate_minutes = excluded.estimate_minutes, repeat = excluded.repeat,
             created_at = excluded.created_at, done_at = excluded.done_at,
             series_id = excluded.series_id, activity = excluded.activity,
-            section_id = excluded.section_id, position = excluded.position",
+            section_id = excluded.section_id, position = excluded.position,
+            description = excluded.description",
         params![
             task.id,
             task.title,
@@ -1506,6 +1529,7 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
             task.activity,
             task.section_id,
             task.position,
+            task.description,
         ],
     )?;
     Ok(())
@@ -1723,6 +1747,7 @@ fn read_task(row: &Row) -> rusqlite::Result<Task> {
         activity: row.get(12)?,
         section_id: row.get(13)?,
         position: row.get(14)?,
+        description: row.get(15)?,
     })
 }
 

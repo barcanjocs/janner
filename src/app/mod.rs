@@ -503,6 +503,7 @@ impl App {
             C::ShiftStart(minutes) => self.shift_start(minutes),
             C::WorkOnSelected => self.work_on_selected(),
             C::Note => self.open_note(),
+            C::Describe => self.open_describe(),
             C::Schedule(days) => self.schedule(days),
             C::ProjectPicker => self.open_project_picker(),
             C::Book => self.open_booker(),
@@ -897,6 +898,18 @@ impl App {
         match self.selected_task() {
             Some(task) => self.open(Purpose::Note(task.id), String::new(), 0),
             None => self.error("Select a task to write a note on."),
+        }
+    }
+
+    /// `D`: the selected task's description, to write or change.
+    fn open_describe(&mut self) {
+        match self.selected_task() {
+            Some(task) => {
+                let (id, text) = (task.id, task.description.clone().unwrap_or_default());
+                let at = text.chars().count();
+                self.open(Purpose::Describe(id), text, at);
+            }
+            None => self.error("Select a task to describe."),
         }
     }
 

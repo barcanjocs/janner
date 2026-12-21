@@ -43,6 +43,8 @@ pub enum Purpose {
     Pomodoro,
     /// The calendars' ICS links: to the settings too.
     Calendars,
+    /// A task's description (Markdown).
+    Describe(i64),
 }
 
 impl Purpose {
@@ -56,6 +58,7 @@ impl Purpose {
             Purpose::Edit(_) => "Edit the task".to_string(),
             Purpose::Note(_) => "New note".to_string(),
             Purpose::EditNote(_) => "Edit the note".to_string(),
+            Purpose::Describe(_) => "Description".to_string(),
             Purpose::Field(_, field) => field.title().to_string(),
             Purpose::Rename(_) => "Edit the project".to_string(),
             Purpose::AddDaily => "Add a daily".to_string(),
@@ -73,7 +76,10 @@ impl Purpose {
     /// A note: Shift+Enter breaks the line, and a paste keeps its line
     /// breaks. Everything else is one line.
     pub fn multiline(self) -> bool {
-        matches!(self, Purpose::Note(_) | Purpose::EditNote(_))
+        matches!(
+            self,
+            Purpose::Note(_) | Purpose::EditNote(_) | Purpose::Describe(_)
+        )
     }
 
     /// What the empty box suggests.
@@ -88,6 +94,7 @@ impl Purpose {
             Purpose::Pomodoro => "off, hard 25/5, soft 50/10",
             Purpose::Calendars => "https://calendar.google.com/calendar/ical/…/basic.ics",
             Purpose::Note(_) => "what you did, tried, or learned",
+            Purpose::Describe(_) => "what it is, what done looks like, links",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
             Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
@@ -106,6 +113,9 @@ impl Purpose {
                 "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
             }
             Purpose::Note(_) => "Enter saves · Shift+Enter new line · Esc cancels",
+            Purpose::Describe(_) => {
+                "Enter saves · Shift+Enter new line · Esc cancels · empty takes it away"
+            }
             Purpose::EditNote(_) => {
                 "Enter saves · Shift+Enter new line · Esc cancels · empty deletes it"
             }
@@ -170,6 +180,7 @@ impl Planner {
             Purpose::Edit(id) => self.edit(id, text),
             Purpose::Note(id) => self.note(id, text),
             Purpose::EditNote(note) => self.edit_note(note, text),
+            Purpose::Describe(id) => self.describe(id, text),
             Purpose::Field(id, field) => self.edit_field(id, field, text),
             Purpose::Capture => self.capture(text),
             Purpose::Rename(id) => self.rename_project(id, text),

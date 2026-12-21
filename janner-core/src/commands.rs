@@ -137,6 +137,12 @@ pub const COMMANDS: &[PaletteCommand] = &[
     command("edit", "edit task, rename project", 'e', C::Edit),
     command("note", "write a note on the task", 'n', C::Note),
     command(
+        "describe",
+        "the task's description, kept on top",
+        'D',
+        C::Describe,
+    ),
+    command(
         "done",
         "mark done, or reopen",
         'x',
@@ -246,6 +252,7 @@ pub const HELP_LEFT: &[Group] = &[
             ("c", "capture to the Inbox"),
             ("e  Enter", "edit; rename a project"),
             ("n", "write a note"),
+            ("D", "its description"),
             ("t", "for today (:schedule-tomorrow)"),
             ("o", "book a slot (:book-next)"),
             ("p", "move to a project"),

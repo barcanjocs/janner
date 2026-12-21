@@ -312,6 +312,15 @@ and its notes come last.
 - `Esc` goes back to the list. The task keys (`x`, `w`, `n`, `d` and the
   rest) work here too.
 
+## A task's description
+
+Under a task's title in the details, its description: what it is, what
+done looks like, links, in Markdown (the desktop app draws it; the
+terminal shows it as typed). `D` writes or changes it, as does `e` (or a
+click) on it in the details; saving it empty takes it away. Unlike notes,
+it stays at the top however many notes come after. Search finds words in
+it too.
+
 ## Notes
 
 A task's notes are a log: `n` writes a new one, kept with when you wrote

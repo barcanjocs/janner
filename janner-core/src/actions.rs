@@ -138,6 +138,18 @@ impl Planner {
     }
 
     /// Note `id` rewritten; empty deletes it.
+    /// Task `id`'s description, set or (empty) taken away.
+    pub fn describe(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
+        let had = self.task_or_err(id)?.description.is_some();
+        let change = self.db.set_description(id, text)?;
+        let summary = match (had, text.trim().is_empty()) {
+            (_, false) => "Saved the description.",
+            (true, true) => "Took the description away.",
+            (false, true) => "No description.",
+        };
+        Ok(Done::new(change, summary, Some(id)))
+    }
+
     pub fn edit_note(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
         let task = self.notes().iter().find(|n| n.id == id).map(|n| n.task_id);
         let change = self.db.edit_note(id, text)?;

@@ -27,6 +27,7 @@ See [Tracking time](time.md).
 | `c` | Capture a task to the Inbox, from anywhere, without leaving where you are |
 | `e` or `Enter` | Edit the selected task; rename the selected project |
 | `n` | Write a note on the selected task, dated now |
+| `D` | Write or change the selected task's description (empty takes it away) |
 | `t` | Book it for today; again takes the day off (`:schedule-tomorrow` for tomorrow) |
 | `o` | Book a time slot, on the day's timeline (see [Bookings](tasks.md#bookings)) |
 | `p` | Move it to a project (or a new one, or the Inbox) |

@@ -766,7 +766,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("48 commands"),
+        t.screen_at(80, 24).contains("49 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1010,8 +1010,8 @@ fn the_details_edit_a_tasks_fields() {
     assert_eq!(t.app.focus, Pane::Details);
     assert_eq!(t.app.selected_item(), Some(Item::Field(Field::Title)));
 
-    // j to due, e opens it alone.
-    t.keys("jjje");
+    // j past the description and to due, e opens it alone.
+    t.keys("jjjje");
     let input = t.app.input.as_ref().unwrap();
     assert_eq!(
         (input.purpose.title(), input.text.as_str()),
@@ -1701,7 +1701,7 @@ fn the_days_booked_time_shows_under_its_tasks() {
 fn the_bookings_field_edits_those_ahead() {
     let mut t = TestApp::new();
     t.add("review on:tomorrow 9:00").select("review");
-    t.key(KeyCode::Tab).keys("jj").key(KeyCode::Enter);
+    t.key(KeyCode::Tab).keys("jjj").key(KeyCode::Enter);
     let input = t.app.input.as_ref().unwrap();
     let tomorrow = t.app.planner.today() + chrono::Days::new(1);
     assert_eq!(input.text, format!("{tomorrow} 09:00"));
@@ -2845,4 +2845,24 @@ fn slash_searches_and_enter_goes_to_the_task() {
     assert!(t.screen_at(120, 30).contains("nothing found"));
     t.key(KeyCode::Esc);
     assert!(t.app.overlay.is_none());
+}
+
+#[test]
+fn capital_d_writes_a_description_under_the_title() {
+    let mut t = TestApp::new();
+    t.add("review the budget").select("review the budget");
+    t.keys("D");
+    assert_eq!(t.app.input.as_ref().unwrap().purpose.title(), "Description");
+    t.keys("Rent, bills and savings.").key(KeyCode::Enter);
+    let task = t.app.selected_task().unwrap();
+    assert_eq!(
+        task.description.as_deref(),
+        Some("Rent, bills and savings.")
+    );
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("Rent, bills and savings."), "{screen}");
+    // In the details, it's the item after the title; e edits it.
+    t.key(KeyCode::Tab).keys("je");
+    let input = t.app.input.as_ref().unwrap();
+    assert_eq!(input.text, "Rent, bills and savings.");
 }

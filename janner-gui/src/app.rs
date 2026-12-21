@@ -1252,6 +1252,14 @@ impl Janner {
             }
             C::WorkOnSelected => self.work_on_selected(window, cx),
             C::Note => self.open_note(window, cx),
+            C::Describe => match self.selected_task() {
+                Some(task) => {
+                    let (id, text) = (task.id, task.description.clone().unwrap_or_default());
+                    let at = text.chars().count();
+                    self.open(Purpose::Describe(id), text, at, window, cx);
+                }
+                None => self.error("Select a task to describe.", window, cx),
+            },
             C::Schedule(days) => self.schedule(days, window, cx),
             C::ProjectPicker => self.open_project_picker(window, cx),
             C::Book => self.open_booker(window, cx),
@@ -1467,6 +1475,10 @@ impl Janner {
                     note.map(|n| n.text.clone()).unwrap_or_default(),
                 )
             }
+            Item::Description => (
+                Purpose::Describe(task.id),
+                task.description.clone().unwrap_or_default(),
+            ),
         };
         let cursor = text.chars().count();
         self.open(purpose, text, cursor, window, cx);

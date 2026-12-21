@@ -24,6 +24,8 @@ pub enum Field {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Field(Field),
+    /// Its description, under its title (none yet: there to add one).
+    Description,
     /// A note, by id.
     Note(i64),
 }
@@ -75,14 +77,17 @@ pub fn fields(task: &Task) -> Vec<Field> {
 }
 
 impl Planner {
-    /// `task`'s items in order: its fields, then its notes, newest first.
+    /// `task`'s items in order: its title, its description, its other
+    /// fields, then its notes, newest first.
     pub fn items(&self, task: &Task) -> Vec<Item> {
         let notes = self.task_notes(task.id).map(|n| Item::Note(n.id));
-        fields(task)
+        let mut items = fields(task)
             .into_iter()
             .map(Item::Field)
-            .chain(notes)
-            .collect()
+            .collect::<Vec<_>>();
+        items.insert(1.min(items.len()), Item::Description);
+        items.extend(notes);
+        items
     }
 
     /// `field` of `task` as it's edited: as quick add writes it, empty

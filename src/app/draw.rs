@@ -795,6 +795,7 @@ impl App {
         width: usize,
     ) -> Vec<(Line<'a>, Option<Item>)> {
         let mut lines = self.detail_title(task, width);
+        lines.extend(self.detail_description(task, width));
         lines.extend(self.detail_fields(task));
         lines.extend(self.detail_subtasks(task, width));
         lines.extend(self.detail_bookings(task, width));
@@ -822,6 +823,31 @@ impl App {
             None => task.status.label().to_string(),
         };
         lines.push((Line::from(Span::styled(status, theme::DETAIL)), None));
+        lines.push((Line::default(), None));
+        lines
+    }
+
+    /// Its description, as written (the desktop app draws its Markdown),
+    /// under the title; focused with none yet, a line to add one.
+    fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
+        let item = Some(Item::Description);
+        let Some(text) = &task.description else {
+            return match self.focus == Pane::Details {
+                true => vec![
+                    (
+                        Line::from(Span::styled("description —  (D adds one)", theme::NONE)),
+                        item,
+                    ),
+                    (Line::default(), None),
+                ],
+                false => Vec::new(),
+            };
+        };
+        let mut lines = text
+            .lines()
+            .flat_map(|line| wrap_text(line, width))
+            .map(|row| (Line::from(Span::raw(row.trim_end().to_string())), item))
+            .collect::<Vec<_>>();
         lines.push((Line::default(), None));
         lines
     }

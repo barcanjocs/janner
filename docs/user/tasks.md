@@ -15,7 +15,11 @@
 - an **activity** (optional): what kind of work it is, such as writing
   or programming;
 - a **repeat rule** (optional);
-- **subtasks** (optional).
+- **subtasks** (optional);
+- a **description** (optional): what it is and what done looks like, in
+  Markdown, kept under its title in the details (`D` writes it), apart
+  from its notes, which are a dated log and newest first. A repeating
+  task's next one keeps it.
 
 ## Quick add
 

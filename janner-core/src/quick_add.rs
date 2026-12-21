@@ -596,6 +596,7 @@ mod tests {
             done_at: None,
             series_id: None,
             activity: Some("deep work".to_string()),
+            description: None,
         };
         let slots = [
             Slot {

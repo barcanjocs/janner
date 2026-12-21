@@ -985,6 +985,41 @@ mod tests {
     }
 
     #[test]
+    fn a_description_stays_on_the_task_and_its_next_one() {
+        let mut tmp = Tmp::new();
+        let done = tmp.planner.capture("review the budget every:week").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let id = tmp.planner.tasks()[0].id;
+        let done = tmp
+            .planner
+            .describe(id, "  Check **rent** and bills.\n")
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let described = |p: &Planner, id| p.task(id).unwrap().description.clone();
+        assert_eq!(
+            described(&tmp.planner, id).as_deref(),
+            Some("Check **rent** and bills.")
+        );
+        // Found by search; not a note.
+        assert_eq!(tmp.planner.search("bills")[0].task.id, id);
+        assert_eq!(tmp.planner.task_notes(id).count(), 0);
+        // A repeat's next one keeps it.
+        let done = tmp
+            .planner
+            .toggle_status(id, crate::task::Status::Done)
+            .unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let next = tmp.planner.tasks().iter().find(|t| t.id != id).unwrap().id;
+        assert!(described(&tmp.planner, next).is_some());
+        // Emptied, it's gone; undo brings it back.
+        let done = tmp.planner.describe(id, "  ").unwrap();
+        tmp.planner.record(done.change).unwrap();
+        assert_eq!(described(&tmp.planner, id), None);
+        assert!(tmp.planner.undo().unwrap());
+        assert!(described(&tmp.planner, id).is_some());
+    }
+
+    #[test]
     fn a_new_day_is_caught_up_with_undo_kept() {
         let mut tmp = Tmp::new();
         tmp.add("call the bank");

@@ -20,8 +20,8 @@ use janner_core::quick_add;
 use janner_core::task::{Booking, Note, Project, Section, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
-pub const COMMANDS: [&str; 10] = [
-    "current", "find", "show", "add", "rename", "note", "done", "book", "work", "stop",
+pub const COMMANDS: [&str; 11] = [
+    "current", "find", "show", "add", "rename", "describe", "note", "done", "book", "work", "stop",
 ];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
@@ -34,6 +34,8 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
                                    a task per line, in quick add's syntax;
                                    --under makes them subtasks. Prints the ids.
   janner rename <id> <title>       a task's new title, nothing else changed
+  janner describe <id> <text>      a task's description (Markdown, kept on
+                                   top of its notes); - reads stdin
   janner note [<id>] <text>        a note on the task (else the current one);
                                    text - reads it from stdin
   janner note --edit <note> <text> rewrite a note (its id from show), keeping
@@ -64,6 +66,10 @@ COMMANDS
                                      them subtasks of that task.
   janner rename <id> "<title>"       a task's new title; its project, dates
                                      and the rest stay as they are
+  janner describe <id> "<text>"      set a task's description: what it is,
+                                     what done looks like (Markdown; - reads
+                                     stdin). It replaces the one there:
+                                     show it first. For progress, use note.
   janner note [<id>] "<text>"        a note on task <id>, else on the
                                      current task; prints the note's id and
                                      the task it went on
@@ -211,6 +217,7 @@ pub fn run(
         "show" => show(db, rest, today)?,
         "add" => add(db, rest, today)?,
         "rename" => rename(db, rest, today)?,
+        "describe" => describe(db, rest, input, today)?,
         "note" => note(db, rest, input, now, today)?,
         "done" => done(db, rest, today)?,
         "book" => book(db, rest, today)?,
@@ -298,6 +305,13 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
     let data = Data::load(db)?;
     let task = data.task(id)?;
     let mut lines = vec![data.line(task, today)];
+    if let Some(description) = &task.description {
+        lines.push("Description:".to_string());
+        lines.extend(description.lines().map(|l| match l {
+            "" => String::new(),
+            l => format!("  {l}"),
+        }));
+    }
     if let Some(parent) = task.parent_id {
         lines.push(format!("Under: {}", data.line(data.task(parent)?, today)));
     }
@@ -444,6 +458,31 @@ fn edit_note(
     Ok(vec![format!(
         "Rewrote note {note} on {}",
         data.line(data.task(task)?, today)
+    )])
+}
+
+/// `describe <id> <text>`: the task's description, replaced; `-` reads
+/// it from stdin. Not emptied here (deleting is the apps').
+fn describe(
+    db: &mut Db,
+    args: &[String],
+    input: &mut dyn Read,
+    today: NaiveDate,
+) -> Result<Vec<String>, String> {
+    let [id, text] = args else {
+        return Err("describe takes a task's id and the text; quote the text.".to_string());
+    };
+    let id = parse_id(id)?;
+    let text = note_text(text, input)?;
+    if text.trim().is_empty() {
+        return Err("A description can't be emptied here; do it in the planner.".to_string());
+    }
+    Data::load(db)?.task(id)?;
+    db.set_description(id, &text).map_err(|e| e.to_string())?;
+    let data = Data::load(db)?;
+    Ok(vec![format!(
+        "Described {}",
+        data.line(data.task(id)?, today)
     )])
 }
 

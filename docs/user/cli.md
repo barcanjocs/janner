@@ -16,6 +16,7 @@ janner show <id>                 a task, its subtasks and its notes
 janner add [--under <id>] <line>...
                                  a task per line, in quick add's syntax
 janner rename <id> <title>       a task's new title, nothing else changed
+janner describe <id> <text>      a task's description, replaced
 janner note [<id>] <text>        a note on the task, else the current one
 janner note --edit <note> <text> rewrite a note, keeping its date
 janner done [<id>]...            mark tasks done, else the current one
@@ -92,6 +93,19 @@ old title and the task.
 $ janner rename 12 write the release notes for 0.2.6
 Renamed from: write the release notes
 12  [~] write the release notes for 0.2.6 p:janner due:2026-12-22 est:1h
+```
+
+## describe
+
+A task's description: what it is, what done looks like, in Markdown,
+shown under its title in the planner and apart from its notes. It
+replaces the description there, so read it with `show` first; `-`
+reads the text from stdin. It can't be emptied here: do that in the
+planner. `show` prints it under the task, after `Description:`.
+
+```
+$ janner describe 12 "Notes for 0.2.6: calendars, search, the palette on :."
+Described 12  [~] write the release notes p:janner due:2026-12-22 est:1h
 ```
 
 ## note

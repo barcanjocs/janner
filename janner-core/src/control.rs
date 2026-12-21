@@ -108,6 +108,8 @@ pub enum Command {
     /// w: work on the selected task (on the running one, stop).
     WorkOnSelected,
     Note,
+    /// The selected task's description, to write.
+    Describe,
     /// t: booked today (0) or, by name, tomorrow (1); again, unbooked.
     Schedule(u64),
     ProjectPicker,
@@ -241,6 +243,7 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Enter => C::Edit,
         K::Char('A') => C::AddSubtask,
         K::Char('n') => C::Note,
+        K::Char('D') => C::Describe,
         K::Char('t') => C::Schedule(0),
         K::Char('p') => C::ProjectPicker,
         K::Char('o') => C::Book,

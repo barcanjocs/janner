@@ -1,4 +1,5 @@
-//! Search (`/`): tasks whose title, project or notes hold every word
+//! Search (`/`): tasks whose title, project, description or notes hold
+//! every word
 //! typed, any case, as `janner find` matches (and its notes too). Open
 //! tasks first, then closed; those matched by title or project before
 //! those found only in a note, which shows a snippet of it.
@@ -55,9 +56,12 @@ impl Planner {
                 ));
                 continue;
             }
-            let notes = self
-                .task_notes(task.id)
-                .map(|n| n.text.as_str())
+            // Its description first, then its notes.
+            let notes = task
+                .description
+                .as_deref()
+                .into_iter()
+                .chain(self.task_notes(task.id).map(|n| n.text.as_str()))
                 .collect::<Vec<_>>();
             let all = format!("{head} {}", notes.join(" ").to_lowercase());
             if !words.iter().all(|w| all.contains(w.as_str())) {

@@ -95,6 +95,9 @@ pub struct Task {
     /// What kind of work it is (`@writing`), copied onto each session on
     /// it; else its parent's, else its project's.
     pub activity: Option<String>,
+    /// What it is, in Markdown: kept at the top of its details, apart
+    /// from the notes' log (`D`, `:describe`, `janner describe`).
+    pub description: Option<String>,
 }
 
 /// Time booked to work on a task: a day, maybe a start time, and how

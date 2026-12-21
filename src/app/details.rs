@@ -42,6 +42,10 @@ impl App {
                 let text = note.map(|n| n.text.clone()).unwrap_or_default();
                 (Purpose::EditNote(id), text)
             }
+            Item::Description => (
+                Purpose::Describe(task.id),
+                task.description.clone().unwrap_or_default(),
+            ),
         };
         let cursor = text.chars().count();
         self.open(purpose, text, cursor);

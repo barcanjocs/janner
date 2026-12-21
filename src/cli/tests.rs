@@ -387,3 +387,26 @@ fn work_and_stop_track_time() {
     assert_eq!(cli.ok(&["stop"]), format!("Stopped: {b}  [~] tidy up\n"));
     assert!(cli.err(&["work"]).contains("takes a task's id"));
 }
+
+#[test]
+fn describe_sets_a_description_show_prints() {
+    let mut cli = Cli::new();
+    let id = cli.add("review the budget");
+    let out = cli.ok(&["describe", &id.to_string(), "Rent and bills."]);
+    assert_eq!(out, format!("Described {id}  [ ] review the budget\n"));
+    cli.run_with(
+        &["describe", &id.to_string(), "-"],
+        "Line one.\n\n- [ ] two\n",
+    )
+    .unwrap();
+    let shown = cli.ok(&["show", &id.to_string()]);
+    assert!(
+        shown.contains("Description:\n  Line one.\n\n  - [ ] two\n"),
+        "{shown}"
+    );
+    assert!(
+        cli.err(&["describe", &id.to_string(), " "])
+            .contains("can't be emptied")
+    );
+    assert!(cli.err(&["describe", "99", "x"]).contains("no task #99"));
+}

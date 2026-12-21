@@ -86,6 +86,7 @@ impl Janner {
             .v_flex()
             .gap_1()
             .children(self.details_header(task, &picking, cx))
+            .children(self.details_description(task, &picking, cx))
             .children(self.details_fields(task, &picking, cx))
             .children(self.details_facts(task, cx))
             .children(self.details_subtasks(task, cx))
@@ -368,10 +369,34 @@ impl Janner {
         lines
     }
 
-    /// A note's text as markdown (desktop only for now: the terminal
+    /// A note's text as Markdown (desktop only for now: the terminal
     /// shows it as typed). Its `- [ ]` boxes tick with a click, saved back
     /// into the note; its links open in the browser.
     fn note_text(&self, note: &janner_core::task::Note, cx: &mut Context<Self>) -> AnyElement {
+        let id = note.id;
+        self.markdown(
+            ElementId::named_usize("note-text", id as usize),
+            note.text.clone(),
+            move |planner, text| planner.edit_note(id, text),
+            cx,
+        )
+    }
+
+    /// `text` drawn as Markdown, as notes and descriptions are: headings
+    /// modest, its `- [ ]` boxes ticked with a click and saved with `save`.
+    fn markdown(
+        &self,
+        id: ElementId,
+        text: String,
+        save: impl Fn(
+            &mut janner_core::planner::Planner,
+            &str,
+        ) -> Result<janner_core::actions::Done, janner_core::db::DbError>
+        + Send
+        + Sync
+        + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use gpui_kit::component::text::{TextView, TextViewStyle};
         let theme = cx.theme();
         let style = TextViewStyle {
@@ -380,35 +405,80 @@ impl Janner {
             is_dark: theme.is_dark(),
             ..TextViewStyle::default()
         }
-        // Headings stay modest in a note: a step or two above its text.
+        // Headings stay modest: a step or two above the text.
         .heading_font_size(|level, base| match level {
             1 => base * 1.2,
             2 => base * 1.1,
             _ => base,
         });
-        let (id, text) = (note.id, note.text.clone());
         let janner = cx.weak_entity();
-        TextView::markdown(
-            ElementId::named_usize("note-text", id as usize),
-            text.clone(),
+        TextView::markdown(id, text.clone())
+            .style(style)
+            .selectable(false)
+            .on_task_toggle(move |event, window, cx| {
+                let marker = event.marker_range();
+                let Some((before, after)) = text.get(..marker.start).zip(text.get(marker.end..))
+                else {
+                    return;
+                };
+                let mark = if event.checked() { "[x]" } else { "[ ]" };
+                let ticked = format!("{before}{mark}{after}");
+                cx.stop_propagation();
+                let _ = janner.update(cx, |this, cx| {
+                    let result = save(&mut this.planner, &ticked);
+                    this.act(result, window, cx);
+                    cx.notify();
+                });
+            })
+            .into_any_element()
+    }
+
+    /// Its description, under the title: drawn as Markdown, picked and
+    /// opened like a field; with none, a quiet line to add one (`D`).
+    fn details_description(
+        &self,
+        task: &Task,
+        picking: &Picking,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let theme = cx.theme().clone();
+        let index = picking.index(Item::Description);
+        let picked = picking.is(Item::Description);
+        let body = match &task.description {
+            Some(text) => {
+                let id = task.id;
+                self.markdown(
+                    ElementId::named_usize("description", id as usize),
+                    text.clone(),
+                    move |planner, text| planner.describe(id, text),
+                    cx,
+                )
+            }
+            None if picked || self.settings.hints => div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("Add a description (D)")
+                .into_any_element(),
+            None => return None,
+        };
+        Some(
+            div().child(
+                div()
+                    .id("description")
+                    .px_1()
+                    .py_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .cursor_pointer()
+                    .when(picked, |d| d.bg(theme.list_active))
+                    .hover(|d| d.bg(theme.list_hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.pane = Pane::Details;
+                        this.open_item(index, window, cx);
+                    }))
+                    .child(body),
+            ),
         )
-        .style(style)
-        .selectable(false)
-        .on_task_toggle(move |event, window, cx| {
-            let marker = event.marker_range();
-            let Some((before, after)) = text.get(..marker.start).zip(text.get(marker.end..)) else {
-                return;
-            };
-            let mark = if event.checked() { "[x]" } else { "[ ]" };
-            let ticked = format!("{before}{mark}{after}");
-            cx.stop_propagation();
-            let _ = janner.update(cx, |this, cx| {
-                let result = this.planner.edit_note(id, &ticked);
-                this.act(result, window, cx);
-                cx.notify();
-            });
-        })
-        .into_any_element()
     }
 
     /// Its notes, under the day of each, each picked and opened.

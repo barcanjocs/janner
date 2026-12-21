@@ -778,6 +778,7 @@ mod tests {
             done_at: None,
             series_id: None,
             activity: None,
+            description: None,
         }
     }
 
