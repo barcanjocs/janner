@@ -82,7 +82,7 @@ impl Planner {
         let today = self.today();
         let draft = quick_add::parse(line, today).map_err(DbError::Invalid)?;
         let (id, mut change) = self.db.add_task(&draft, None, today)?;
-        match self.db.start_work(id, Utc::now()) {
+        match self.db.start_work(id, self.now()) {
             Ok(started) => change.absorb(started),
             Err(e) => {
                 // Not half done: the task goes too.
@@ -130,7 +130,7 @@ impl Planner {
 
     /// A note on task `id`, dated now.
     pub fn note(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
-        let (note, change) = self.db.add_note(id, text, Utc::now())?;
+        let (note, change) = self.db.add_note(id, text, self.now())?;
         Ok(Done {
             note: Some(note),
             ..Done::new(change, "Noted.", Some(id))
@@ -196,7 +196,7 @@ impl Planner {
     /// Work on task `id` from now, ending what runs.
     pub fn work_on(&mut self, id: i64) -> Result<Done, DbError> {
         let task = self.task_or_err(id)?;
-        let change = self.db.start_work(id, Utc::now())?;
+        let change = self.db.start_work(id, self.now())?;
         Ok(Done::new(
             change,
             format!("Working on {}.", task.title),
@@ -212,15 +212,15 @@ impl Planner {
         let summary = format!(
             "Stopped {} after {}.",
             self.session_name(&running),
-            quick_add::format_estimate(running.duration(Utc::now()).num_minutes())
+            quick_add::format_estimate(running.duration(self.now()).num_minutes())
         );
-        let change = self.db.stop(Utc::now())?;
+        let change = self.db.stop(self.now())?;
         Ok(Done::new(change, summary, None))
     }
 
     /// Steps away from what runs into `detour`.
     pub fn step_away(&mut self, detour: Detour) -> Result<Done, DbError> {
-        let change = self.db.start_detour(detour, Utc::now())?;
+        let change = self.db.start_detour(detour, self.now())?;
         Ok(Done::new(change, format!("{}.", detour.name()), None))
     }
 
@@ -232,7 +232,7 @@ impl Planner {
         if self.running().is_some_and(|s| s.task_id == Some(task.id)) {
             return invalid(format!("Already working on {}.", task.title));
         }
-        let change = self.db.start_work(task.id, Utc::now())?;
+        let change = self.db.start_work(task.id, self.now())?;
         Ok(Done::new(
             change,
             format!("Back to {}.", task.title),
@@ -275,7 +275,7 @@ impl Planner {
 
     /// A new daily, last in the list.
     pub fn add_daily(&mut self, name: &str) -> Result<Done, DbError> {
-        let (_, change) = self.db.add_daily(name, Utc::now())?;
+        let (_, change) = self.db.add_daily(name, self.now())?;
         Ok(Done::new(
             change,
             format!("Added {} to the dailies.", name.trim()),
@@ -297,7 +297,7 @@ impl Planner {
         let Some(daily) = self.daily(id).cloned() else {
             return invalid(format!("There's no daily #{id}."));
         };
-        let change = self.db.archive_daily(id, Utc::now())?;
+        let change = self.db.archive_daily(id, self.now())?;
         Ok(Done::new(
             change,
             format!("Removed {} from the dailies.", daily.name),
@@ -336,7 +336,7 @@ impl Planner {
 
     /// The running session's start moved by `minutes`.
     pub fn shift_start(&mut self, minutes: i64) -> Result<Done, DbError> {
-        let change = self.db.shift_start(minutes, Utc::now())?;
+        let change = self.db.shift_start(minutes, self.now())?;
         let started = self
             .db
             .sessions()?

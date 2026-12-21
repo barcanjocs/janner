@@ -4,7 +4,6 @@
 //! is going, what's booked now or next to start, and Janner itself. It
 //! follows Janner as it changes, and closes when it's clicked away from.
 
-use chrono::{Local, Utc};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -92,7 +91,7 @@ impl Render for Panel {
         };
         let janner = janner.read(cx);
         let planner = &janner.planner;
-        let now = Utc::now();
+        let now = planner.now();
         let running = planner.running().cloned();
         let task = running
             .as_ref()
@@ -104,7 +103,7 @@ impl Render for Panel {
         let pomodoro = janner.settings.pomodoro;
         let done_today = planner.pomodoros_on(&pomodoro, planner.today(), now);
         let today = janner.views().day_summary(planner.today());
-        let clock = Local::now().time();
+        let clock = planner.local_now().time();
         let booked = planner
             .booked_now(clock)
             .into_iter()
@@ -535,7 +534,7 @@ impl Janner {
         // Working: two rows of buttons; else one.
         let actions = if task.is_some() { 64. } else { 30. };
         let away = if self.away.is_some() { 96. + 12. } else { 0. };
-        let clock = Local::now().time();
+        let clock = planner.local_now().time();
         let rows = planner.booked_now(clock).len().min(3);
         let plan = match (rows, planner.booked_next(clock)) {
             (0, None) => 0.,

@@ -2,7 +2,7 @@
 //! typed in, the palette, the project and slot pickers, the help, the
 //! booking picker, and the focus view.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _};
@@ -461,15 +461,16 @@ impl Janner {
         }
         let running = self.planner.running();
         let clock_text = running.map_or("00:00:00".to_string(), |s| {
-            fmt_clock(s.duration(Utc::now()))
+            fmt_clock(s.duration(self.planner.now()))
         });
         let name = running.map_or(String::new(), |s| self.planner.session_name(s));
         let task = running
             .and_then(|s| s.task_id)
             .and_then(|id| self.planner.task(id));
         let against = task.map(|t| {
-            let spent =
-                quick_add::format_estimate(self.planner.spent(t.id, Utc::now()).num_minutes());
+            let spent = quick_add::format_estimate(
+                self.planner.spent(t.id, self.planner.now()).num_minutes(),
+            );
             match t.estimate_minutes {
                 Some(estimate) => format!("{spent} of {}", quick_add::format_estimate(estimate)),
                 None => format!("{spent} on it"),

@@ -13,9 +13,30 @@ use crate::db::{Change, Db, DbError};
 use crate::session::Session;
 use crate::task::{Area, Booking, Note, Project, Section, Slot, Task};
 
+/// Where the planner's time comes from: the system's clock, or (in
+/// tests) a time set, so what depends on now doesn't depend on when the
+/// tests run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clock {
+    #[default]
+    System,
+    At(DateTime<Utc>),
+}
+
+impl Clock {
+    pub fn now(self) -> DateTime<Utc> {
+        match self {
+            Clock::System => Utc::now(),
+            Clock::At(at) => at,
+        }
+    }
+}
+
 pub struct Planner {
     /// Where changes are made; `record` each one after.
     pub db: Db,
+    /// Every read of the time goes through it (`now`, `local_now`).
+    clock: Clock,
     projects: Vec<Project>,
     /// By project and position.
     sections: Vec<Section>,
@@ -43,6 +64,7 @@ impl Planner {
     pub fn new(db: Db) -> Result<Self, DbError> {
         let mut planner = Self {
             db,
+            clock: Clock::System,
             projects: Vec::new(),
             sections: Vec::new(),
             areas: Vec::new(),
@@ -52,7 +74,7 @@ impl Planner {
             bookings: Vec::new(),
             dailies: Vec::new(),
             ratings: BTreeMap::new(),
-            today: Local::now().date_naive(),
+            today: Clock::System.now().with_timezone(&Local).date_naive(),
             db_version: 0,
             undo: None,
         };
@@ -60,9 +82,25 @@ impl Planner {
         Ok(planner)
     }
 
+    /// The time, as the planner's clock has it.
+    pub fn now(&self) -> DateTime<Utc> {
+        self.clock.now()
+    }
+
+    /// The same, in local time: what day it is, what time of day.
+    pub fn local_now(&self) -> DateTime<Local> {
+        self.now().with_timezone(&Local)
+    }
+
+    /// Sets the clock (tests: a time; `today` follows), and reloads.
+    pub fn set_clock(&mut self, clock: Clock) -> Result<(), DbError> {
+        self.clock = clock;
+        self.reload()
+    }
+
     /// Copies everything from the db, and renews `today`.
     pub fn reload(&mut self) -> Result<(), DbError> {
-        self.today = Local::now().date_naive();
+        self.today = self.local_now().date_naive();
         self.db_version = self.db.data_version()?;
         self.projects = self.db.projects()?;
         self.sections = self.db.sections()?;
@@ -88,7 +126,7 @@ impl Planner {
     /// Past midnight it reloads too, so `today` is the new day for a
     /// Janner left open (the last change stays undoable then).
     pub fn catch_up(&mut self) -> Result<bool, DbError> {
-        self.catch_up_on(Local::now().date_naive())
+        self.catch_up_on(self.local_now().date_naive())
     }
 
     /// `catch_up` with the date it is `day`.
@@ -265,7 +303,7 @@ impl Planner {
     /// Today's backup of the planner, unless there is one (backup.rs):
     /// for a Janner kept open past midnight. Whether it made one.
     pub fn backup_daily(&self) -> Result<bool, DbError> {
-        self.db.backup_daily(chrono::Local::now().date_naive())
+        self.db.backup_daily(self.local_now().date_naive())
     }
 
     pub fn task(&self, id: i64) -> Option<&Task> {
@@ -387,7 +425,7 @@ impl Planner {
             .iter()
             .filter(|s| s.task_id.is_some_and(on_it))
             .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
-            .map(|s| s.duration(Utc::now()))
+            .map(|s| s.duration(self.now()))
             .sum()
     }
 
@@ -429,7 +467,7 @@ impl Planner {
             .sum();
         match task.estimate_minutes {
             Some(estimate) => {
-                let spent = self.spent(task.id, Utc::now()).num_minutes();
+                let spent = self.spent(task.id, self.now()).num_minutes();
                 let lacking = estimate - spent - booked;
                 (lacking > 0).then_some(lacking)
             }
@@ -536,6 +574,32 @@ mod tests {
         assert_eq!(tmp.planner.task_notes(id).count(), 1);
         assert!(!tmp.planner.can_undo());
         assert!(!tmp.planner.catch_up().unwrap());
+    }
+
+    #[test]
+    fn the_clock_can_be_set_and_what_depends_on_now_follows() {
+        use chrono::TimeZone;
+        let mut tmp = Tmp::new();
+        let today = tmp.planner.today();
+        let at = |h, m| {
+            let local = today.and_hms_opt(h, m, 0).unwrap();
+            Clock::At(
+                Local
+                    .from_local_datetime(&local)
+                    .single()
+                    .unwrap()
+                    .with_timezone(&Utc),
+            )
+        };
+        // Today's timeline opens an hour before now, whenever that is.
+        tmp.planner.set_clock(at(9, 30)).unwrap();
+        let views = crate::views::Views::new(&tmp.planner, false);
+        assert_eq!(views.timeline_opens(&[today], 30), 8 * 60 + 30);
+        tmp.planner.set_clock(at(15, 10)).unwrap();
+        let views = crate::views::Views::new(&tmp.planner, false);
+        assert_eq!(views.timeline_opens(&[today], 30), 14 * 60);
+        // And free time today starts now.
+        assert_eq!(views.first_free(today, 60), Some(15 * 60 + 15));
     }
 
     #[test]

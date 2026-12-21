@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use chrono::{Datelike, Local, NaiveDate, Timelike};
+use chrono::{Datelike, NaiveDate, Timelike};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -240,7 +240,7 @@ impl Janner {
             true => views.worked(day),
             false => Vec::new(),
         };
-        let now = Local::now();
+        let now = self.planner.local_now();
         let now = (day == now.date_naive()).then(|| i64::from(now.hour() * 60 + now.minute()));
         let night = theme.muted.opacity(0.35);
         let dragged = self
@@ -463,7 +463,8 @@ impl Janner {
             .planner
             .running()
             .is_some_and(|s| s.task_id == Some(id));
-        let late = task.parent_id.is_none() && overdue(task, Local::now().naive_local());
+        let late =
+            task.parent_id.is_none() && overdue(task, self.planner.local_now().naive_local());
         let mark = match (running, task.status, compact) {
             (true, ..) => "● ",
             (_, Status::Todo, true) => "○ ",

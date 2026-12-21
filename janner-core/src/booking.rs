@@ -2,7 +2,7 @@
 //! day has room for it, and times as they're typed and shown. Times of
 //! day are minutes from midnight, in steps of `BOOKING_STEP`.
 
-use chrono::{Local, NaiveDate, NaiveTime, Timelike};
+use chrono::{NaiveDate, NaiveTime, Timelike};
 
 use crate::planner::Planner;
 use crate::task::{BOOKING_STEP, SLOT_DEFAULT, Slot};
@@ -76,7 +76,7 @@ impl Planner {
             .filter(|b| b.day >= self.today())
             .map(|b| b.minutes)
             .sum();
-        let spent = self.spent(id, chrono::Utc::now()).num_minutes();
+        let spent = self.spent(id, self.now()).num_minutes();
         let left = estimate - spent - booked;
         match left <= 0 {
             true => SLOT_DEFAULT,
@@ -89,7 +89,7 @@ impl Planner {
     pub fn earliest(&self, day: NaiveDate) -> i64 {
         match day == self.today() {
             true => {
-                let now = Local::now().time();
+                let now = self.local_now().time();
                 i64::from(now.hour() * 60 + now.minute())
             }
             false => DAY_OPENS,
@@ -147,7 +147,7 @@ impl<'a> Views<'a> {
         let today = self.planner.today();
         let opens = match days.contains(&today) {
             true => {
-                let now = Local::now().time();
+                let now = self.local_now().time();
                 i64::from(now.hour() * 60 + now.minute()) - 60
             }
             false => days

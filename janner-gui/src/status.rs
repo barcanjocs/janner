@@ -69,7 +69,7 @@ impl Janner {
         let title = title(
             &self.planner,
             &self.settings.pomodoro,
-            Utc::now(),
+            self.planner.now(),
             self.away.is_some(),
         );
         if let Some(bar) = self.menu_bar.as_mut() {

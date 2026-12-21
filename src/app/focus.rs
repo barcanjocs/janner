@@ -3,7 +3,7 @@
 //! the estimate and what it's on, and its notes filling the rest. The session's keys work there; the rest
 //! of Janner waits behind it.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
@@ -173,7 +173,7 @@ impl App {
 
         // The clock, and since when; then the time on the task against
         // its estimate, beside it.
-        for row in big(&fmt_clock(running.duration(Utc::now()))) {
+        for row in big(&fmt_clock(running.duration(self.planner.now()))) {
             lines.push(Line::from(Span::styled(row, theme::TITLE)));
         }
         let task = running.task_id.and_then(|id| self.planner.task(id));
@@ -182,7 +182,10 @@ impl App {
         if let Some(task) = task
             && let Some(estimate) = task.estimate_minutes
         {
-            let spent = self.planner.spent(task.id, Utc::now()).num_minutes();
+            let spent = self
+                .planner
+                .spent(task.id, self.planner.now())
+                .num_minutes();
             let cells = 20;
             let filled = ((spent * cells) / estimate.max(1)).clamp(0, cells) as usize;
             let over = spent > estimate;

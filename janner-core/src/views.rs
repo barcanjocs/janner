@@ -6,7 +6,7 @@
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
 
-use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta, Utc};
+use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 
 use crate::planner::Planner;
 use crate::task::{Status, Task};
@@ -287,6 +287,15 @@ pub struct Views<'a> {
 }
 
 impl<'a> Views<'a> {
+    /// The planner's time (its clock).
+    pub fn now(&self) -> DateTime<Utc> {
+        self.planner.now()
+    }
+
+    pub fn local_now(&self) -> DateTime<Local> {
+        self.planner.local_now()
+    }
+
     pub fn new(planner: &'a Planner, show_closed: bool) -> Self {
         Self {
             planner,
@@ -495,7 +504,7 @@ impl<'a> Views<'a> {
             .into_iter()
             .filter(|t| !t.status.is_closed())
             .collect::<Vec<_>>();
-        let now = Local::now().naive_local();
+        let now = self.local_now().naive_local();
         let today = self.planner.today();
         let mut overdue_tasks = top
             .iter()
@@ -562,7 +571,7 @@ impl<'a> Views<'a> {
         }
         let top = self.top_tasks();
         let today = self.planner.today();
-        let now = Local::now().naive_local();
+        let now = self.local_now().naive_local();
         let on = |day: NaiveDate| self.on_day(&top, day);
         let mut rows = Vec::new();
         match view {
@@ -665,7 +674,7 @@ impl<'a> Views<'a> {
     /// closed tasks shown, all of them, and the dropped. Top-level tasks
     /// only: a card counts its subtasks.
     pub fn build_board(&self, project: Option<i64>) -> Vec<Vec<Row>> {
-        let week_ago = Utc::now() - chrono::TimeDelta::days(BOARD_DONE_DAYS);
+        let week_ago = self.now() - chrono::TimeDelta::days(BOARD_DONE_DAYS);
         let mut tasks = self
             .planner
             .tasks()

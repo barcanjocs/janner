@@ -289,7 +289,10 @@ impl App {
         };
         let mut spans = vec![
             Span::styled(" ● ", theme::TITLE),
-            Span::styled(fmt_clock(running.duration(Utc::now())), theme::TITLE),
+            Span::styled(
+                fmt_clock(running.duration(self.planner.now())),
+                theme::TITLE,
+            ),
             Span::raw("  "),
             Span::styled(self.planner.session_name(running), theme::VALUE),
         ];
@@ -311,7 +314,10 @@ impl App {
         }
         // The pomodoro's time; green once a break's earned, yellow once
         // it's over.
-        if let Some(phase) = self.planner.pomodoro(&self.settings.pomodoro, Utc::now()) {
+        if let Some(phase) = self
+            .planner
+            .pomodoro(&self.settings.pomodoro, self.planner.now())
+        {
             let style = match phase {
                 Phase::Earned { .. } => Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
                 Phase::Rested { .. } => Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
@@ -837,7 +843,7 @@ impl App {
             }
             lines.push((row(field.name(), value), Some(Item::Field(field))));
         }
-        let spent = self.planner.spent(task.id, Utc::now());
+        let spent = self.planner.spent(task.id, self.planner.now());
         if spent.num_minutes() > 0 {
             let spent = quick_add::format_estimate(spent.num_minutes());
             lines.push((row("spent", Some(spent)), None));
@@ -854,7 +860,7 @@ impl App {
         if occurrences.len() > 1 {
             let total: chrono::TimeDelta = occurrences
                 .iter()
-                .map(|&id| self.planner.spent(id, Utc::now()))
+                .map(|&id| self.planner.spent(id, self.planner.now()))
                 .sum();
             let value = format!(
                 "{} over {}",
@@ -1010,7 +1016,7 @@ impl App {
             Span::styled(format!("{}–{end}", start.format("%H:%M")), theme::DETAIL),
             Span::raw(format!(
                 "  {}",
-                quick_add::format_estimate(session.duration(Utc::now()).num_minutes())
+                quick_add::format_estimate(session.duration(self.planner.now()).num_minutes())
             )),
         ];
         if let Some(focus) = session.focus {
@@ -1647,7 +1653,7 @@ impl App {
                 Some((minutes(from), minutes(from) + b.minutes.max(1), title))
             })
             .collect::<Vec<_>>();
-        let now = Local::now();
+        let now = self.planner.local_now();
         let now = (day == now.date_naive()).then(|| minutes(now.time()));
         let mut row = start;
         while row < end && (lines.len() as i64) <= room {
@@ -1778,7 +1784,8 @@ impl App {
                     return Line::default();
                 };
                 let indent = if task.parent_id.is_some() { " " } else { "" };
-                let late = task.parent_id.is_none() && overdue(task, Local::now().naive_local());
+                let late = task.parent_id.is_none()
+                    && overdue(task, self.planner.local_now().naive_local());
                 let mark_style = match late {
                     true => Style::new().fg(theme::BAD),
                     false => theme::DETAIL,

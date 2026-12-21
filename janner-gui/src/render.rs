@@ -181,7 +181,7 @@ impl Janner {
                 div()
                     .font_semibold()
                     .text_color(accent)
-                    .child(fmt_clock(running.duration(Utc::now()))),
+                    .child(fmt_clock(running.duration(self.planner.now()))),
             )
             .child(
                 // A task's name takes you to it.
@@ -237,7 +237,8 @@ impl Janner {
 
     /// Where the pomodoro is now, if they're on and one runs.
     pub fn pomodoro_phase(&self) -> Option<janner_core::pomodoro::Phase> {
-        self.planner.pomodoro(&self.settings.pomodoro, Utc::now())
+        self.planner
+            .pomodoro(&self.settings.pomodoro, self.planner.now())
     }
 
     /// Working on a task (not on a detour, not asking for focus).
@@ -1159,7 +1160,7 @@ impl Janner {
                     .child(row(field.name(), value)),
             );
         }
-        let spent = self.planner.spent(id, Utc::now());
+        let spent = self.planner.spent(id, self.planner.now());
         let mut facts = Vec::new();
         if spent.num_minutes() > 0 {
             facts.push(row(
@@ -1178,7 +1179,7 @@ impl Janner {
         if occurrences.len() > 1 {
             let total: chrono::TimeDelta = occurrences
                 .iter()
-                .map(|&o| self.planner.spent(o, Utc::now()))
+                .map(|&o| self.planner.spent(o, self.planner.now()))
                 .sum();
             facts.push(row(
                 "series",
@@ -1377,7 +1378,7 @@ impl Janner {
                     .child(format!("{}–{end}", start.format("%H:%M"))),
             )
             .child(div().child(quick_add::format_estimate(
-                session.duration(Utc::now()).num_minutes(),
+                session.duration(self.planner.now()).num_minutes(),
             )))
             .when_some(session.focus, |line, focus| {
                 line.child(

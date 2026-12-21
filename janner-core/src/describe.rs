@@ -107,7 +107,7 @@ impl Planner {
     /// (`1h10/2h`), or either alone. Time shows from a minute on, or while
     /// it runs.
     pub fn time_label(&self, task: &Task) -> Option<String> {
-        let spent = self.spent(task.id, Utc::now());
+        let spent = self.spent(task.id, self.now());
         let estimate = task.estimate_minutes.map(quick_add::format_estimate);
         let running = self.running().is_some_and(|s| s.task_id == Some(task.id));
         match (spent.num_minutes() == 0 && !running, estimate) {
@@ -245,7 +245,7 @@ impl<'a> Views<'a> {
             }
         }
         if let Some(day) = task.due {
-            let now = Local::now().naive_local();
+            let now = self.local_now().naive_local();
             let tone = match day.cmp(&today) {
                 _ if task.status.is_closed() => Tone::Detail,
                 _ if overdue(task, now) => Tone::Bad,
@@ -303,7 +303,7 @@ impl<'a> Views<'a> {
         let worked: i64 = sessions
             .iter()
             .filter(|s| s.is_work())
-            .map(|s| s.duration(Utc::now()).num_minutes())
+            .map(|s| s.duration(self.now()).num_minutes())
             .sum();
         let bookings = self.day_bookings(day);
         let booked: i64 = bookings.iter().map(|b| b.minutes).sum();
@@ -318,7 +318,7 @@ impl<'a> Views<'a> {
                     .and_then(|t| t.parent_id)
                     .is_none_or(|p| !booked_tasks.contains(&p))
             })
-            .map(|s| s.duration(Utc::now()).num_minutes())
+            .map(|s| s.duration(self.now()).num_minutes())
             .sum();
         let interruptions = sessions
             .iter()
@@ -359,7 +359,7 @@ impl<'a> Views<'a> {
             .filter(|s| s.started_at.with_timezone(&Local).date_naive() == day)
             .map(|s| {
                 let from = at(s.started_at);
-                let to = at(s.ended_at.unwrap_or_else(Utc::now)).max(from + 1);
+                let to = at(s.ended_at.unwrap_or_else(|| self.now())).max(from + 1);
                 let task = s.task_id.and_then(|id| planner.task(id));
                 let planned = task.is_some_and(|t| {
                     booked.contains(&t.id) || t.parent_id.is_some_and(|p| booked.contains(&p))
@@ -466,7 +466,7 @@ impl<'a> Views<'a> {
             let worked: chrono::TimeDelta = today
                 .iter()
                 .filter(|s| s.is_work())
-                .map(|s| s.duration(Utc::now()))
+                .map(|s| s.duration(self.now()))
                 .sum();
             let interruptions = today
                 .iter()

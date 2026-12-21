@@ -518,6 +518,7 @@ impl Janner {
                 false
             });
         }
+        let today = planner.local_now().date_naive();
         let mut janner = Self {
             planner,
             cursor,
@@ -553,7 +554,7 @@ impl Janner {
             pomodoro_said: None,
             notifier: crate::notify::Notifier::new(),
             last_phase: None,
-            backed_up: chrono::Local::now().date_naive(),
+            backed_up: today,
         };
         janner.ask_about_left_running();
         if janner.settings.pomodoro.mode != janner_core::pomodoro::Mode::Off
@@ -600,7 +601,7 @@ impl Janner {
         self.watch_away();
         // Open past midnight: the new day's backup (backup.rs; opening
         // made the first).
-        let today = chrono::Local::now().date_naive();
+        let today = self.planner.local_now().date_naive();
         if self.backed_up != today {
             self.backed_up = today;
             if let Err(e) = self.planner.backup_daily() {
@@ -618,7 +619,7 @@ impl Janner {
     fn pomodoro_tick(&mut self) {
         use janner_core::pomodoro::Phase;
         let pomodoro = self.settings.pomodoro;
-        let now = chrono::Utc::now();
+        let now = self.planner.now();
         let fresh = chrono::TimeDelta::minutes(2);
         let before = self.planner.pomodoro(&pomodoro, now);
         let name = self
@@ -908,7 +909,7 @@ impl Janner {
     /// `/pomodoro`'s line saved: the settings as it says, or the box
     /// kept open saying what's wrong.
     fn set_pomodoro(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.settings.pomodoro.parse(text, chrono::Utc::now()) {
+        match self.settings.pomodoro.parse(text, self.planner.now()) {
             Ok(pomodoro) => {
                 self.close_line(window, cx);
                 if pomodoro.mode != janner_core::pomodoro::Mode::Off

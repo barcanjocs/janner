@@ -304,7 +304,7 @@ impl App {
     /// `/pomodoro`'s line saved: the settings as it says, or the line
     /// kept open with what's wrong.
     fn set_pomodoro(&mut self, text: &str) {
-        let pomodoro = match self.settings.pomodoro.parse(text, chrono::Utc::now()) {
+        let pomodoro = match self.settings.pomodoro.parse(text, self.planner.now()) {
             Ok(pomodoro) => pomodoro,
             Err(e) => return self.error(e),
         };
@@ -1411,7 +1411,7 @@ impl App {
         // Hard pomodoros: work stops for its break, the break ends.
         match self
             .planner
-            .pomodoro_step(&self.settings.pomodoro, chrono::Utc::now())
+            .pomodoro_step(&self.settings.pomodoro, self.planner.now())
         {
             Ok(Some(done)) => self.changed(done.change, done.summary),
             Ok(None) => {}
