@@ -788,74 +788,81 @@ impl Janner {
             .get(day_index)
             .cloned()
             .unwrap_or_default();
-        let rows = column
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter_map(|(index, row)| {
-                let Row::Task(id) = row else { return None };
-                let task = self.planner.task(*id)?;
-                let details = self.views().row_details(
-                    task,
-                    Some(Heading::Day(day)),
-                    task.parent_id.is_none(),
-                );
-                let selected = self.cursor.selected == index;
-                let id = *id;
-                Some(
-                    div()
-                        .id(ElementId::named_usize("day-detail", index))
-                        .h_flex()
-                        .gap_2()
-                        .px_1()
-                        .py_0p5()
-                        .rounded_sm()
-                        .text_sm()
-                        .when(task.parent_id.is_some(), |row| row.pl_5())
-                        .when(selected, |row| row.bg(theme.list_active))
-                        .hover(|row| row.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.click_row(Some(day_index), index, cx)
-                        }))
-                        .items_start()
-                        .child(self.status_mark("day-detail-done", id, task.status, cx))
-                        // The pane's narrow: the title wraps, what it says
-                        // (its time, project) on a line under it.
-                        .child(
-                            div()
-                                .v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .when(task.status.is_closed(), |t| {
-                                            t.line_through().text_color(theme.muted_foreground)
-                                        })
-                                        .child(task.title.clone()),
-                                )
-                                .when(!details.is_empty(), |text| {
-                                    text.child(
-                                        div().h_flex().flex_wrap().gap_1().text_xs().children(
-                                            details.into_iter().enumerate().flat_map(
-                                                |(i, said)| {
-                                                    let sep = (i > 0).then(|| {
-                                                        div()
-                                                            .text_color(theme.muted_foreground)
-                                                            .child("·")
-                                                    });
-                                                    let part = div()
-                                                        .text_color(style::tone(said.tone, cx))
-                                                        .child(said.text);
-                                                    sep.into_iter().chain(std::iter::once(part))
-                                                },
-                                            ),
-                                        ),
+        let rows =
+            column
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter_map(|(index, row)| {
+                    let Row::Task(id) = row else { return None };
+                    let task = self.planner.task(*id)?;
+                    let details = self.views().row_details(
+                        task,
+                        Some(Heading::Day(day)),
+                        task.parent_id.is_none(),
+                    );
+                    let selected = self.cursor.selected == index;
+                    let id = *id;
+                    Some(
+                        div()
+                            .id(ElementId::named_usize("day-detail", index))
+                            .h_flex()
+                            .gap_2()
+                            .px_1()
+                            .py_0p5()
+                            .rounded_sm()
+                            .text_sm()
+                            .when(task.parent_id.is_some(), |row| row.pl_5())
+                            .when(selected, |row| row.bg(theme.list_active))
+                            .hover(|row| row.bg(theme.list_hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.click_row(Some(day_index), index, cx)
+                            }))
+                            .items_start()
+                            // Centred on the title's first line (text_sm's is
+                            // 1.25rem), however many it wraps to.
+                            .child(
+                                div().flex_none().h(rems(1.25)).flex().items_center().child(
+                                    self.status_mark("day-detail-done", id, task.status, cx),
+                                ),
+                            )
+                            // The pane's narrow: the title wraps, what it says
+                            // (its time, project) on a line under it.
+                            .child(
+                                div()
+                                    .v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .when(task.status.is_closed(), |t| {
+                                                t.line_through().text_color(theme.muted_foreground)
+                                            })
+                                            .child(task.title.clone()),
                                     )
-                                }),
-                        ),
-                )
-            })
-            .collect::<Vec<_>>();
+                                    .when(!details.is_empty(), |text| {
+                                        text.child(
+                                            div().h_flex().flex_wrap().gap_1().text_xs().children(
+                                                details.into_iter().enumerate().flat_map(
+                                                    |(i, said)| {
+                                                        let sep = (i > 0).then(|| {
+                                                            div()
+                                                                .text_color(theme.muted_foreground)
+                                                                .child("·")
+                                                        });
+                                                        let part = div()
+                                                            .text_color(style::tone(said.tone, cx))
+                                                            .child(said.text);
+                                                        sep.into_iter().chain(std::iter::once(part))
+                                                    },
+                                                ),
+                                            ),
+                                        )
+                                    }),
+                            ),
+                    )
+                })
+                .collect::<Vec<_>>();
         let empty = rows.is_empty();
         div()
             .v_flex()
