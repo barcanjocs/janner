@@ -4,7 +4,7 @@
 
 use chrono::Local;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState, Textarea};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -18,6 +18,10 @@ use janner_core::session::fmt_clock;
 
 use crate::app::{Booker, Editor, Janner, LineBox, Overlay, PALETTE_TOTAL, Run, palette_entries};
 use crate::calendar::Use;
+
+/// The note box's height, and its preview's most.
+const NOTE_EDITOR_HEIGHT: f32 = 180.;
+const NOTE_PREVIEW_HEIGHT: f32 = 240.;
 
 impl Janner {
     /// A panel over the dimmed window, `width` wide, a fifth down.
@@ -156,13 +160,24 @@ impl Janner {
         let theme = cx.theme().clone();
         let editor = match &line.editor {
             Editor::Line(state) => Input::new(state).into_any_element(),
-            Editor::Text(state) => Textarea::new(state).into_any_element(),
+            Editor::Text(state) => gpui_kit::component::input::Editor::new(state)
+                .h(px(NOTE_EDITOR_HEIGHT))
+                .into_any_element(),
+        };
+        // A note: drawn as it will show, under the box, as it's typed.
+        let preview = match &line.editor {
+            Editor::Text(state) => {
+                let text = state.read(cx).value().to_string();
+                (!text.trim().is_empty()).then(|| self.note_preview(text, cx))
+            }
+            Editor::Line(_) => None,
         };
         let content = div()
             .v_flex()
             .gap_2()
             .child(div().font_semibold().child(line.purpose.title()))
             .child(editor)
+            .when_some(preview, |col, preview| col.child(preview))
             .when_some(line.error.clone(), |col, error| {
                 col.child(div().text_sm().text_color(theme.danger).child(error))
             })
@@ -173,6 +188,50 @@ impl Janner {
                     .child(line.purpose.hint()),
             );
         self.panel(640., content, cx)
+    }
+
+    /// A note being written, drawn as it will show: under a quiet
+    /// heading, scrolling once it's long.
+    fn note_preview(&self, text: String, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::component::text::{TextView, TextViewStyle};
+        let theme = cx.theme().clone();
+        let style = TextViewStyle {
+            paragraph_gap: rems(0.4),
+            highlight_theme: theme.highlight_theme.clone(),
+            is_dark: theme.is_dark(),
+            ..TextViewStyle::default()
+        }
+        .heading_font_size(|level, base| match level {
+            1 => base * 1.2,
+            2 => base * 1.1,
+            _ => base,
+        });
+        div()
+            .v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("As it will show"),
+            )
+            .child(
+                div()
+                    .id("note-preview")
+                    .max_h(px(NOTE_PREVIEW_HEIGHT))
+                    .overflow_y_scroll()
+                    .p_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.border.opacity(0.6))
+                    .text_sm()
+                    .child(
+                        TextView::markdown("note-preview-text", text)
+                            .style(style)
+                            .selectable(false),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The help: every key, in two columns of groups.

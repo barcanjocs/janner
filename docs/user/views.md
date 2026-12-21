@@ -334,6 +334,10 @@ code blocks. A `- [ ]` item is a checkbox: a click ticks it (or unticks
 `- [x]`), saved into the note, and `u` undoes it. A link opens in your
 browser. The terminal app shows a note as it was typed.
 
+Writing or editing a note in the desktop app, the box highlights its
+Markdown as you type (headings, `**bold**`, `code`, lists), and under it
+the note shows as it will look, updating with each key.
+
 ## Order and closed tasks
 
 In a project's list, and in Projects, tasks are in the order you put

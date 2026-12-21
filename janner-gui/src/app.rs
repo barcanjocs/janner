@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 
@@ -133,7 +133,9 @@ pub use janner_core::input::{After, Purpose};
 /// The text of the open box: a line, or a note's text.
 pub enum Editor {
     Line(Entity<InputState>),
-    Text(Entity<TextareaState>),
+    /// A note's: several lines, its Markdown highlighted as it's typed,
+    /// and drawn as it will show under it (overlays.rs).
+    Text(Entity<EditorState>),
 }
 
 pub struct LineBox {
@@ -908,8 +910,11 @@ impl Janner {
         let editor = match purpose.multiline() {
             true => {
                 let state = cx.new(|cx| {
-                    TextareaState::new(window, cx)
-                        .auto_grow(3, 14)
+                    EditorState::new(window, cx)
+                        .language("markdown")
+                        .line_number(false)
+                        .folding(false)
+                        .soft_wrap(true)
                         .submit_on_enter(true)
                         .placeholder(purpose.placeholder())
                 });
@@ -919,8 +924,11 @@ impl Janner {
                     state.focus(window, cx);
                 });
                 let sub = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
-                    if let InputEvent::PressEnter { shift: false, .. } = event {
-                        this.submit(window, cx);
+                    match event {
+                        InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
+                        // The preview under it follows.
+                        InputEvent::Change => cx.notify(),
+                        _ => {}
                     }
                 });
                 self._subscriptions.push(sub);
