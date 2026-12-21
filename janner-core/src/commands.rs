@@ -287,7 +287,7 @@ pub const HELP_RIGHT: &[Group] = &[
             ("1 … 8", "Overview, Inbox … Dailies"),
             ("←→  h l", "day (week, month)"),
             ("[  ]", "week / month before, after"),
-            (".", "show closed and archived"),
+            (".", "hide or show closed and archived"),
             ("<  >", "move the pane's border"),
         ],
     ),

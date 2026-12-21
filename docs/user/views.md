@@ -256,8 +256,8 @@ are boards; `/board` again goes back to the list. In the desktop app, the
 - `e`, `n`, `w`, `x` and the rest work on the selected card as on a task.
 
 A card is a top-level task; its subtasks count on it (`1/3`). Done holds
-what was done in the last week; `.` shows every closed task, dropped
-ones too.
+every closed task, dropped ones too; with `.` hiding closed tasks, it
+holds what was done in the last week.
 
 ## Dailies
 
@@ -339,8 +339,8 @@ browser. The terminal app shows a note as it was typed.
 In a project's list, and in Projects, tasks are in the order you put
 them in (`J` `K`; see [Putting tasks in order](tasks.md#putting-tasks-in-order)),
 under their sections' headings. In the other views, within a group:
-tasks being done, then to do, then closed; the soonest first. Done and dropped tasks, and archived projects, are hidden; `.`
-shows them in every view.
+tasks being done, then to do, then closed; the soonest first. Done and dropped tasks, and archived projects, are shown; `.`
+hides them in every view, and shows them again.
 
 ## The palette and help
 

@@ -38,6 +38,9 @@ impl TestApp {
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open_at(&dir.join("janner.db")).unwrap();
         let mut app = App::new(Planner::new(db).unwrap());
+        // Closed tasks hidden, as `.` leaves them: the tests of done and
+        // dropped tasks check what hides them.
+        app.cursor.show_closed = false;
         // Most tests are about tasks, added plain: the Inbox has them (a
         // project's in Projects, a day's in the Overview; `select` looks
         // there too). The views' own tests switch to theirs.
@@ -251,6 +254,21 @@ fn editing_opens_the_task_as_a_line() {
     assert_eq!(task.title, "plan the week");
     assert_eq!(task.repeat, None);
     assert!(t.app.planner.bookings().is_empty());
+}
+
+#[test]
+fn closed_tasks_show_by_default() {
+    let dir = std::env::temp_dir().join(format!(
+        "janner-app-test-{}-{}",
+        std::process::id(),
+        TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open_at(&dir.join("janner.db")).unwrap();
+    let app = App::new(Planner::new(db).unwrap());
+    assert!(app.cursor.show_closed);
+    drop(app);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

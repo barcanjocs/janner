@@ -47,7 +47,7 @@ impl Cursor {
     pub fn new(planner: &Planner) -> Self {
         let mut cursor = Self {
             view: View::Overview,
-            show_closed: false,
+            show_closed: true,
             sidebar: Vec::new(),
             rows: Vec::new(),
             columns: Vec::new(),
