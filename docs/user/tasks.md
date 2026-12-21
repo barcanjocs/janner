@@ -248,7 +248,8 @@ name, and deleting the `a:` word takes the project out again.
   one area's tasks, and their counts in the sidebar with them; their
   titles say which (`Today · Work`). `F` again goes to the next area, and
   after the last, back to everything. On an area in the sidebar, `F`
-  focuses that one (again: off). The Inbox, projects, areas and the
+  focuses that one (again: off). A task in no project is in no area, so
+  focus doesn't hide it. The Inbox, projects, areas and the
   day's timeline stay whole: what's booked is your day, whatever the
   area. Janner remembers the focus.
 

@@ -105,23 +105,54 @@ impl TestApp {
     }
 
     /// Selects the first row containing `text`: in the view shown, or,
-    /// from the Inbox or Projects, in Projects (projects' tasks) or the
-    /// Overview (those with a day and no project).
+    /// from the Inbox or Projects, in Projects (projects' tasks), the
+    /// Overview, or the days (those with a day and no project).
     fn select(&mut self, text: &str) -> &mut Self {
         let find = |t: &Self| {
             (0..t.app.cursor.rows.len()).find(|&i| line_text(&t.app.list_line(i)).contains(text))
         };
+        // The week and the month: a task in a day's column, by its title.
+        let in_columns = |t: &mut Self| {
+            let found = t
+                .app
+                .cursor
+                .columns
+                .iter()
+                .enumerate()
+                .find_map(|(day, column)| {
+                    column
+                        .iter()
+                        .position(|row| match row {
+                            Row::Task(id) => t
+                                .app
+                                .planner
+                                .task(*id)
+                                .is_some_and(|x| x.title.contains(text)),
+                            _ => false,
+                        })
+                        .map(|i| (day, i))
+                });
+            found.map(|(day, i)| {
+                t.app.cursor.week_day = day;
+                i
+            })
+        };
         let index = match find(self) {
             Some(index) => index,
-            None if matches!(self.app.cursor.view, View::Projects | View::INBOX) => {
-                [View::Projects, View::Overview]
-                    .into_iter()
-                    .find_map(|view| {
-                        self.app.show_view(view);
-                        find(self)
-                    })
-                    .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen()))
-            }
+            None if matches!(self.app.cursor.view, View::Projects | View::INBOX) => [
+                View::Projects,
+                View::Overview,
+                View::Today,
+                View::Tomorrow,
+                View::Week,
+                View::Month,
+            ]
+            .into_iter()
+            .find_map(|view| {
+                self.app.show_view(view);
+                find(self).or_else(|| in_columns(self))
+            })
+            .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen())),
             None => panic!("no row with {text:?} in\n{}", self.screen()),
         };
         self.app.cursor.selected = index;
@@ -344,7 +375,13 @@ fn finishing_a_repeating_task_says_when_the_next_is() {
         .map(|b| b.day)
         .collect::<Vec<_>>();
     assert_eq!(days, [tomorrow]);
-    assert_eq!(t.rows()[1], "  [ ] water plants  on tomorrow · every day");
+    // Its next one is on tomorrow's list.
+    t.keys("4");
+    assert!(
+        t.rows().iter().any(|r| r.starts_with("  [ ] water plants")),
+        "{:?}",
+        t.rows()
+    );
 }
 
 #[test]
@@ -467,16 +504,6 @@ fn the_overview_has_what_needs_a_decision_and_today_only_today() {
             // Only what's not filed: the two on a day are out of it.
             "Inbox  1 open",
             "  [~] someday",
-            // Every task without a project is here: those a day filed too.
-            "On a day, no project  booked or due, so out of the Inbox; p gives it a project",
-            "  [ ] water plants  on today",
-            &format!(
-                "  [ ] later  on {}",
-                janner_core::days::fmt_day(
-                    t.app.planner.today() + chrono::Days::new(9),
-                    t.app.planner.today()
-                )
-            ) as &str,
         ]
     );
     let screen = t.screen_at(120, 20);
@@ -666,15 +693,14 @@ fn the_sidebar_picks_what_the_list_shows() {
         "{:?}",
         t.rows()
     );
-    t.keys("1");
-    let rows = t.rows();
-    let at = rows
-        .iter()
-        .position(|r| r.starts_with("On a day, no project"))
-        .unwrap();
-    assert_eq!(rows[at + 1], "  [ ] water plants  on today", "{rows:?}");
+    // On a day, it's filed by it: its day shows it, project or not.
     t.keys("3");
     assert_eq!(t.app.cursor.view, View::Today);
+    assert!(
+        t.rows().iter().any(|r| r.contains("water plants")),
+        "{:?}",
+        t.rows()
+    );
 }
 
 #[test]

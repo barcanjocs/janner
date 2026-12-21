@@ -183,8 +183,7 @@ impl Planner {
                 | Heading::Overdue
                 | Heading::Missed
                 | Heading::NeedsBooking
-                | Heading::LeftFromToday
-                | Heading::NoProject,
+                | Heading::LeftFromToday,
             )
             | None => String::new(),
         }

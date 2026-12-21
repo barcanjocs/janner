@@ -869,12 +869,13 @@ mod tests {
         };
         let dated = add("call mum on:tomorrow");
         let unfiled = add("someday maybe");
-        // Work in focus: neither is in an area, yet both are in the
-        // Overview, to file.
+        // Work in focus: neither is in an area, yet the unfiled one's in
+        // the Overview's Inbox, and the dated one on its day.
         let views = Views::new(&tmp.planner, false).focused(Some(area));
         let rows = views.build_rows(View::Overview);
-        assert!(rows.contains(&Row::Task(dated)), "{rows:?}");
         assert!(rows.contains(&Row::Task(unfiled)), "{rows:?}");
+        let rows = views.build_rows(View::Tomorrow);
+        assert!(rows.contains(&Row::Task(dated)), "{rows:?}");
     }
 
     #[test]

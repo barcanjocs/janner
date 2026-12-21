@@ -202,9 +202,6 @@ pub enum Heading {
     /// (Tomorrow).
     LeftFromToday,
     Day(NaiveDate),
-    /// Tasks with no project, out of the Inbox for a day or a due date
-    /// (the Overview): "On a day, no project".
-    NoProject,
 }
 
 impl Planner {
@@ -231,7 +228,6 @@ impl Planner {
             Heading::Overdue => "Overdue".to_string(),
             Heading::Missed => "Missed".to_string(),
             Heading::NeedsBooking => "Needs booking".to_string(),
-            Heading::NoProject => "On a day, no project".to_string(),
             Heading::LeftFromToday => "Left from today".to_string(),
             Heading::Section(id) => self
                 .section(Some(id))
@@ -329,9 +325,12 @@ impl<'a> Views<'a> {
             Some(parent) => parent.project_id,
             None => task.project_id,
         };
-        self.planner
-            .project(project)
-            .is_some_and(|p| p.area_id == Some(area))
+        // A task in no project is in no area: focus is for narrowing the
+        // areas down, not for hiding it (it would be nowhere).
+        match self.planner.project(project) {
+            Some(p) => p.area_id == Some(area),
+            None => true,
+        }
     }
 
     /// Whether the views show `task`: open ones always, closed ones with
@@ -590,22 +589,11 @@ impl<'a> Views<'a> {
                         self.push_group(&mut rows, heading, tasks);
                     }
                 }
-                // Everything with no project is here (and only here, with
-                // the Inbox's own list), to file (asked for 2026-12-21):
-                // the Inbox, then those a day took out of it. Whatever
-                // area's in focus: they're in none, and would be nowhere.
+                // The Inbox: what's not filed, whatever area's in focus.
+                // (A task on a day is filed, by its day, project or not:
+                // its days show it, focus or not; asked for 2026-12-21.)
                 if !attention.inbox.is_empty() {
                     self.push_group(&mut rows, Heading::Project(None), attention.inbox);
-                }
-                let no_project = self
-                    .focused(None)
-                    .top_tasks()
-                    .into_iter()
-                    .filter(|t| t.project_id.is_none() && !t.status.is_closed())
-                    .filter(|t| !self.planner.in_inbox(t))
-                    .collect::<Vec<_>>();
-                if !no_project.is_empty() {
-                    self.push_group(&mut rows, Heading::NoProject, no_project);
                 }
             }
             // Just today: what's booked or due, timed first.

@@ -100,12 +100,10 @@ needs one; then the groups that have something:
   still need (`2h to book`; `o` books a slot).
 - **In progress**: every task you've worked on (`w`) and not finished,
   whatever day it's on (one overdue is under Overdue instead).
-- **Inbox**: all of it, what isn't filed yet.
-- **On a day, no project**: tasks with a day or a due date but no project.
-
-So every task without a project is here, whatever area is in focus
-(`F`): they're in none, and the focus would hide them everywhere else. To file one, `p` gives it a
-project, or, in the desktop app, drag it onto a project in the sidebar.
+- **Inbox**: all of it, what isn't filed yet, whatever area is in focus
+  (`F`). To file one, `p` gives it a project, or, in the desktop app,
+  drag it onto a project in the sidebar; a day or a due date files it
+  too.
 
 A task leaves its group once it's dealt with. Its count in the sidebar is
 red while something's overdue. Janner opens here.
@@ -197,8 +195,8 @@ The tasks not filed yet: no project, no day booked and no due date.
 Where a task goes when you're not sure where it belongs: one added with
 neither `p:` nor `on:`/`due:` lands here, and the Overview shows its
 first few. Giving it a project, a day or a due date files it, and it
-leaves; one with a day but no project shows on its day (Today, Week,
-Month) and under *On a day, no project* in the Overview.
+leaves; one with a day but no project shows on its days (Today,
+Tomorrow, Week, Month), whatever area is in focus.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,
@@ -226,7 +224,8 @@ Once it's filed, it leaves the Inbox, and the next task is selected.
 
 The Projects entry lists every project's tasks, by project, in their
 order, with how many open tasks each has. The Inbox isn't a project and
-isn't here, nor are tasks with no project: the Overview has those. Each
+isn't here, nor are tasks with no project: they're in the Inbox, or on
+their days. Each
 project under it in the sidebar lists only its own tasks.
 
 Projects are renamed (`e`), archived (`z`) and deleted (`d`) from the
