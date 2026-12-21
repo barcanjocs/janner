@@ -611,6 +611,9 @@ impl Janner {
                 true => line.bg(theme.list_active),
                 false => line.bg(theme.muted),
             })
+            .when(!selected, |line| {
+                line.hover(|line| line.bg(theme.list_hover))
+            })
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
             })
