@@ -1006,70 +1006,73 @@ impl Janner {
                 );
                 let selected = self.cursor.selected == index;
                 let id = *id;
-                Some(
-                    div()
-                        .id(ElementId::named_usize("day-detail", index))
-                        .h_flex()
-                        .gap_2()
-                        .px_1()
-                        .py_0p5()
-                        .rounded_sm()
-                        .text_sm()
-                        .when(task.parent_id.is_some(), |row| row.pl_5())
-                        .when(selected, |row| row.bg(theme.list_active))
-                        .hover(|row| row.bg(theme.list_hover))
-                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            this.click_row(Some(day_index), index, cx);
-                            if event.click_count() >= 2 {
-                                this.run_command(janner_core::control::Command::Edit, window, cx);
-                            }
-                        }))
-                        .cursor_pointer()
-                        .items_start()
-                        // Centred on the title's first line: beside it a
-                        // zero-width character in the same text, so the
-                        // box is that line's height, whatever the font's.
-                        .child(
-                            div()
-                                .flex_none()
-                                .h_flex()
-                                .items_center()
-                                .child(div().w(px(0.)).overflow_hidden().child("\u{200B}"))
-                                .child(self.status_mark("day-detail-done", id, task.status, cx)),
-                        )
-                        // The pane's narrow: the title wraps, what it says
-                        // (its time, project) on a line under it.
-                        .child(
-                            div()
-                                .v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .when(task.status.is_closed(), |t| {
-                                            t.line_through().text_color(theme.muted_foreground)
-                                        })
-                                        .child(task.title.clone()),
-                                )
-                                .when(!details.is_empty(), |text| {
-                                    text.child(
-                                        div().h_flex().flex_wrap().gap_1().text_xs().children(
-                                            details.into_iter().enumerate().flat_map(
-                                                |(i, said)| {
-                                                    let sep = (i > 0).then(|| {
-                                                        div()
-                                                            .text_color(theme.muted_foreground)
-                                                            .child("·")
-                                                    });
-                                                    let part = style::said(said, cx);
-                                                    sep.into_iter().chain(std::iter::once(part))
-                                                },
-                                            ),
-                                        ),
-                                    )
-                                }),
-                        ),
-                )
+                // Its menu, as in the week's column: on this day.
+                let menu = self.task_menu(task, Some(day));
+                let row = div()
+                    .id(ElementId::named_usize("day-detail", index))
+                    .h_flex()
+                    .gap_2()
+                    .px_1()
+                    .py_0p5()
+                    .rounded_sm()
+                    .text_sm()
+                    .when(task.parent_id.is_some(), |row| row.pl_5())
+                    .when(selected, |row| row.bg(theme.list_active))
+                    .hover(|row| row.bg(theme.list_hover))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.click_row(Some(day_index), index, cx);
+                        if event.click_count() >= 2 {
+                            this.run_command(janner_core::control::Command::Edit, window, cx);
+                        }
+                    }))
+                    .cursor_pointer()
+                    .items_start()
+                    // Centred on the title's first line: beside it a
+                    // zero-width character in the same text, so the
+                    // box is that line's height, whatever the font's.
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_flex()
+                            .items_center()
+                            .child(div().w(px(0.)).overflow_hidden().child("\u{200B}"))
+                            .child(self.status_mark("day-detail-done", id, task.status, cx)),
+                    )
+                    // The pane's narrow: the title wraps, what it says
+                    // (its time, project) on a line under it.
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .when(task.status.is_closed(), |t| {
+                                        t.line_through().text_color(theme.muted_foreground)
+                                    })
+                                    .child(task.title.clone()),
+                            )
+                            .when(!details.is_empty(), |text| {
+                                text.child(div().h_flex().flex_wrap().gap_1().text_xs().children(
+                                    details.into_iter().enumerate().flat_map(|(i, said)| {
+                                        let sep = (i > 0).then(|| {
+                                            div().text_color(theme.muted_foreground).child("·")
+                                        });
+                                        let part = style::said(said, cx);
+                                        sep.into_iter().chain(std::iter::once(part))
+                                    }),
+                                ))
+                            }),
+                    );
+                Some(self.with_menu(
+                    row,
+                    menu,
+                    crate::context::Place::Row {
+                        day: Some(day_index),
+                        index,
+                    },
+                    cx,
+                ))
             })
             .collect::<Vec<_>>();
         let empty = rows.is_empty();
