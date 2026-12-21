@@ -15,13 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The Macs' terminal builds are the mac job's, with the app: two
+        # macOS jobs a release, not four, as GitHub gives this account
+        # few macOS runners at once (four left some queued until they
+        # were cancelled, 2026-12-21).
         include:
-          - target: aarch64-apple-darwin
-            os: macos-15
-          # Built on Apple Silicon too: Apple's clang cross-compiles the
-          # bundled SQLite for Intel without extra setup.
-          - target: x86_64-apple-darwin
-            os: macos-15
           # glibc builds on the oldest supported Ubuntu, so they run on any
           # distro from about 2022 on.
           - target: x86_64-unknown-linux-gnu
@@ -48,7 +46,6 @@ jobs:
       # The TUI and core: the GUI is built by the app job, on macOS
       # only, as GPUI would need Linux's window system libraries here.
       - run: cargo test -p janner -p janner-core --locked
-        if: matrix.target != 'x86_64-apple-darwin' # can't run on this runner
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
         shell: bash
@@ -63,8 +60,10 @@ jobs:
           name: janner-${{ matrix.target }}
           path: janner-${{ matrix.target }}.tar.gz*
 
-  # The desktop app, Janner.app, zipped, for each Mac. Its own job: should
-  # GPUI fail to build, the release still goes out, without the app.
+  # Each Mac's builds in one job: the janner command's archive and the
+  # desktop app, Janner.app, zipped (bundle.sh builds both). Both Macs
+  # build on Apple Silicon: Apple's clang cross-compiles the bundled
+  # SQLite for Intel without extra setup.
   app:
     strategy:
       fail-fast: false
@@ -73,24 +72,43 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      # `janner --version` says Cargo.toml's version: the tag must match.
+      - name: Check the tag against Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "${{ github.ref_name }}" != "v$version" ]; then
+            echo "Tag ${{ github.ref_name }} doesn't match Cargo.toml's $version" >&2
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - run: cargo test -p janner -p janner-core --locked
+        if: matrix.target == 'aarch64-apple-darwin' # the runner's own
       - run: janner-gui/bundle.sh --target ${{ matrix.target }}
       - name: Package
+        shell: bash
         run: |
-          name=Janner-${{ matrix.target }}
-          ditto -c -k --keepParent target/bundle/Janner.app "$name.zip"
-          shasum -a 256 "$name.zip" > "$name.zip.sha256"
+          name=janner-${{ matrix.target }}
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/janner" README.md "$name/"
+          tar czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          app=Janner-${{ matrix.target }}
+          ditto -c -k --keepParent target/bundle/Janner.app "$app.zip"
+          shasum -a 256 "$app.zip" > "$app.zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: app-${{ matrix.target }}
-          path: Janner-${{ matrix.target }}.zip*
+          name: mac-${{ matrix.target }}
+          path: |
+            janner-${{ matrix.target }}.tar.gz*
+            Janner-${{ matrix.target }}.zip*
 
   release:
     needs: [build, app]
-    # Without the app if its job failed, never without the builds.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    # Every build there, or none: a Mac's job has its terminal build too.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.app.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
       # Only for the release notes, beside the archives (not over them).
