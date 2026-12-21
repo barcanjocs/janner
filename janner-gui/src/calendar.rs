@@ -33,6 +33,10 @@ const LABEL_WIDTH: f32 = 26.;
 /// How wide Today's worked strip is, beside its bookings.
 const STRIP_WIDTH: f32 = 4.;
 
+/// The most a day's task list takes in the details before it scrolls,
+/// so its timeline keeps the rest.
+const DAY_TASKS_MOST: f32 = 200.;
+
 /// A timeline's scrolling, and what it last opened on: a day (or the
 /// week from it, with its length), so it opens where `timeline_opens`
 /// says once, then stays where it's scrolled. One that `fills` takes
@@ -949,23 +953,25 @@ impl Janner {
         div()
             .v_flex()
             .gap_2()
+            .size_full()
             .child(
                 div()
+                    .flex_none()
                     .text_lg()
                     .font_semibold()
                     .child(janner_core::days::day_heading(day, self.planner.today())),
             )
             // Its tasks first, then its schedule, as Today and Tomorrow
-            // have them.
-            .child(self.day_tasks(day, cx))
-            .child(div().pt_2().child(self.timeline(
-                day,
-                true,
-                None,
-                Use::Day,
-                &self.details_timeline,
-                cx,
-            )))
+            // have them; the schedule takes the height left.
+            .child(div().flex_none().child(self.day_tasks(day, cx)))
+            .child(
+                div()
+                    .pt_2()
+                    .flex_1()
+                    .min_h_0()
+                    .v_flex()
+                    .child(self.timeline(day, true, None, Use::Day, &self.details_timeline, cx)),
+            )
             .into_any_element()
     }
 
@@ -1091,7 +1097,17 @@ impl Janner {
                         .child("None that day."),
                 )
             })
-            .children(rows)
+            // As tall as its tasks, up to a cap, then they scroll: the
+            // timeline under them keeps its room however many there are.
+            .child(
+                div()
+                    .id("day-tasks")
+                    .v_flex()
+                    .gap_0p5()
+                    .max_h(px(DAY_TASKS_MOST))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
             .into_any_element()
     }
 

@@ -283,7 +283,7 @@ impl Janner {
             details_scroll: ScrollHandle::new(),
             panel_scroll: ScrollHandle::new(),
             list_timeline: crate::calendar::TimelineScroll::filling(),
-            details_timeline: Default::default(),
+            details_timeline: crate::calendar::TimelineScroll::filling(),
             booker_timeline: Default::default(),
             _subscriptions: Vec::new(),
             _appearance: appearance,

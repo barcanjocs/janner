@@ -966,8 +966,17 @@ impl Janner {
         if let Some(event) = self.shown_meeting().cloned() {
             return panel.child(content.child(self.meeting_details(&event, cx)));
         }
+        // A day: not one scroll for all, but its tasks and its timeline
+        // each scrolling in the pane's height.
         if self.pane != Pane::Sidebar && self.cursor.shows_day() {
-            return panel.child(content.child(self.render_day(cx)));
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .v_flex()
+                    .p_4()
+                    .child(self.render_day(cx)),
+            );
         }
         if self.pane != Pane::Sidebar
             && let Some(id) = self.cursor.selected_section()
