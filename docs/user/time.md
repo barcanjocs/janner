@@ -52,6 +52,14 @@ While one runs:
 - The menu bar's panel has a card with the time large, a bar across, and
   a dot for each pomodoro done today.
 
+The desktop app (macOS) also sends a notification at each turn, with a
+sound: in hard, when work stops for a break and when the break ends; in
+soft, when a break's earned and when one taken is over. macOS asks once
+whether Janner may; System Settings → Notifications changes it later.
+`silent` in the line drops the sound (`soft 25/5 silent`), `sound`
+brings it back. A turn Janner catches up on after being closed isn't
+told.
+
 A stretch counts from when that work started: `w` on another task
 starts a new one. Only work started after pomodoros were turned on
 counts, so turning `hard` on doesn't cut short what's already run longer.

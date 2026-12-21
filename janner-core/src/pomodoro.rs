@@ -59,6 +59,9 @@ pub struct Pomodoro {
     /// When they were last turned on (or changed mode): work from before
     /// isn't theirs.
     pub since: Option<DateTime<Utc>>,
+    /// Whether the desktop app's notifications of their turns sound
+    /// (`silent` turns it off, `sound` on).
+    pub sound: bool,
 }
 
 impl Default for Pomodoro {
@@ -68,6 +71,7 @@ impl Default for Pomodoro {
             work: WORK_DEFAULT,
             rest: BREAK_DEFAULT,
             since: None,
+            sound: true,
         }
     }
 }
@@ -75,7 +79,8 @@ impl Default for Pomodoro {
 impl Pomodoro {
     /// As typed and shown: `soft 25/5`, `off`.
     pub fn line(&self) -> String {
-        format!("{} {}/{}", self.mode.as_str(), self.work, self.rest)
+        let silent = if self.sound { "" } else { " silent" };
+        format!("{} {}/{}{silent}", self.mode.as_str(), self.work, self.rest)
     }
 
     /// In words, for the status line: `Pomodoros soft: 25m work, 5m
@@ -84,10 +89,11 @@ impl Pomodoro {
         match self.mode {
             Mode::Off => "Pomodoros off.".to_string(),
             mode => format!(
-                "Pomodoros {}: {} work, {} break.",
+                "Pomodoros {}: {} work, {} break{}.",
                 mode.as_str(),
                 quick_add::format_estimate(i64::from(self.work)),
-                quick_add::format_estimate(i64::from(self.rest))
+                quick_add::format_estimate(i64::from(self.rest)),
+                if self.sound { "" } else { ", silent" }
             ),
         }
     }
@@ -128,6 +134,10 @@ impl Pomodoro {
                 next.mode = mode;
                 continue;
             }
+            if matches!(word.as_str(), "silent" | "sound") {
+                next.sound = word == "sound";
+                continue;
+            }
             match word.split_once('/') {
                 Some((work, rest)) => {
                     next.work = minutes(work)?;
@@ -136,7 +146,11 @@ impl Pomodoro {
                 None if word.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
                     next.work = minutes(&word)?;
                 }
-                None => return Err(format!("{word}: off, hard or soft, or minutes as 25/5.")),
+                None => {
+                    return Err(format!(
+                        "{word}: off, hard or soft, minutes as 25/5, or silent or sound."
+                    ));
+                }
             }
         }
         Ok(next)
@@ -368,6 +382,13 @@ mod tests {
         assert!(p.parse("", now).is_err());
         assert!(p.parse("0/5", now).is_err());
         assert!(p.parse("sometimes", now).is_err());
+        // Silent, and back.
+        let quiet = hard.parse("silent", later).unwrap();
+        assert_eq!(
+            (quiet.line(), quiet.sound),
+            ("hard 50/10 silent".to_string(), false)
+        );
+        assert!(quiet.parse("sound", later).unwrap().sound);
         assert_eq!(hard.describe(), "Pomodoros hard: 50m work, 10m break.");
         // Half through 50 minutes: half a pie.
         let half = Phase::Working {

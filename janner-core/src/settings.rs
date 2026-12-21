@@ -167,6 +167,11 @@ impl Settings {
                         }
                     }
                 }
+                "pomodoro_sound" => match value {
+                    "on" => settings.pomodoro.sound = true,
+                    "off" => settings.pomodoro.sound = false,
+                    _ => {}
+                },
                 "pomodoro_since" => {
                     settings.pomodoro.since = chrono::DateTime::parse_from_rfc3339(value)
                         .ok()
@@ -213,7 +218,9 @@ impl Settings {
              pomodoro_work={}\n\
              pomodoro_break={}\n\
              # when they were turned on: work from before isn't theirs\n\
-             pomodoro_since={}\n",
+             pomodoro_since={}\n\
+             # the desktop app's notifications of them: with a sound, on or off\n\
+             pomodoro_sound={}\n",
             self.sidebar_percent,
             self.details_percent,
             if self.hints { "on" } else { "off" },
@@ -232,6 +239,7 @@ impl Settings {
             self.pomodoro
                 .since
                 .map_or(String::new(), |at| at.to_rfc3339()),
+            if self.pomodoro.sound { "on" } else { "off" },
         )
     }
 
@@ -316,6 +324,7 @@ mod tests {
                 work: 50,
                 rest: 10,
                 since: chrono::DateTime::from_timestamp(1_800_000_000, 0),
+                sound: false,
             },
             ..Settings::default()
         };

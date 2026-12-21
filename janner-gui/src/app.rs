@@ -409,6 +409,11 @@ pub struct Janner {
     /// What a hard pomodoro's step did, to say once there's a window to
     /// say it in (the tick has none).
     pub pomodoro_said: Option<String>,
+    /// The system's notifications (notify.rs): none outside an app bundle.
+    notifier: Option<crate::notify::Notifier>,
+    /// The pomodoro's phase at the last tick, with its session: a turn is
+    /// told when it changes, not on opening.
+    last_phase: Option<(i64, std::mem::Discriminant<janner_core::pomodoro::Phase>)>,
     /// The day the planner was last backed up (opening backs it up).
     backed_up: NaiveDate,
     pub pane: Pane,
@@ -546,9 +551,16 @@ impl Janner {
             away_watch: Watch::default(),
             noted_active: None,
             pomodoro_said: None,
+            notifier: crate::notify::Notifier::new(),
+            last_phase: None,
             backed_up: chrono::Local::now().date_naive(),
         };
         janner.ask_about_left_running();
+        if janner.settings.pomodoro.mode != janner_core::pomodoro::Mode::Off
+            && let Some(notifier) = &janner.notifier
+        {
+            notifier.ask();
+        }
         // Driven, for screenshots: the panel can't be clicked open from a
         // script (the menu bar isn't the window's), so it asks for it.
         #[cfg(feature = "driver")]
@@ -584,21 +596,7 @@ impl Janner {
         if self.focus_view && !self.focus_shown() {
             self.focus_view = false;
         }
-        // Hard pomodoros: work stops for its break, the break ends.
-        match self
-            .planner
-            .pomodoro_step(&self.settings.pomodoro, chrono::Utc::now())
-        {
-            Ok(Some(done)) => {
-                if let Err(e) = self.planner.record(done.change) {
-                    eprintln!("janner: {e}");
-                }
-                self.cursor.rebuild(&self.planner, true);
-                self.pomodoro_said = Some(done.summary);
-            }
-            Ok(None) => {}
-            Err(e) => eprintln!("janner: {e}"),
-        }
+        self.pomodoro_tick();
         self.watch_away();
         // Open past midnight: the new day's backup (backup.rs; opening
         // made the first).
@@ -611,6 +609,95 @@ impl Janner {
         }
         self.refresh_menu_bar();
         cx.notify();
+    }
+
+    /// Hard pomodoros' steps (work stopped for its break, the break
+    /// ended), and each turn told by a notification: those, and soft
+    /// ones' break earned and break over. Not on opening, nor for a step
+    /// long past (a Janner closed meanwhile catching up).
+    fn pomodoro_tick(&mut self) {
+        use janner_core::pomodoro::Phase;
+        let pomodoro = self.settings.pomodoro;
+        let now = chrono::Utc::now();
+        let fresh = chrono::TimeDelta::minutes(2);
+        let before = self.planner.pomodoro(&pomodoro, now);
+        let name = self
+            .planner
+            .running()
+            .map(|s| self.planner.session_name(s))
+            .unwrap_or_default();
+        match self.planner.pomodoro_step(&pomodoro, now) {
+            Ok(Some(done)) => {
+                if let Err(e) = self.planner.record(done.change) {
+                    eprintln!("janner: {e}");
+                }
+                self.cursor.rebuild(&self.planner, true);
+                let told = match before {
+                    Some(Phase::Earned { over }) if over < fresh => Some((
+                        "Pomodoro done: break time",
+                        done.summary
+                            .trim_start_matches("Pomodoro done: ")
+                            .to_string(),
+                    )),
+                    Some(Phase::Rested { over }) if over < fresh => Some((
+                        "Break's over",
+                        match self.planner.last_work_task() {
+                            Some(task) => format!(
+                                "Back to {}? r gets back to it, w on something else.",
+                                task.title
+                            ),
+                            None => "w starts on something.".to_string(),
+                        },
+                    )),
+                    _ => None,
+                };
+                if let Some((title, body)) = told {
+                    self.notify(title, &body);
+                }
+                self.pomodoro_said = Some(done.summary);
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("janner: {e}"),
+        }
+        // Soft ones' turns: the phase changing under the same session.
+        let after = self.planner.pomodoro(&pomodoro, now);
+        let session = self.planner.running().map(|s| s.id);
+        let seen = session
+            .zip(after)
+            .map(|(id, p)| (id, std::mem::discriminant(&p)));
+        let last = std::mem::replace(&mut self.last_phase, seen);
+        let same_session = last.zip(seen).is_some_and(|(a, b)| a.0 == b.0);
+        if pomodoro.mode == janner_core::pomodoro::Mode::Soft && same_session && last != seen {
+            match after {
+                Some(Phase::Earned { .. }) => self.notify(
+                    "Break earned",
+                    &format!(
+                        "{} on {name}. b takes the break.",
+                        janner_core::quick_add::format_estimate(i64::from(pomodoro.work))
+                    ),
+                ),
+                Some(Phase::Rested { .. }) => {
+                    let body = match self.planner.last_work_task() {
+                        Some(task) => {
+                            format!(
+                                "Back to {}? r gets back to it, w on something else.",
+                                task.title
+                            )
+                        }
+                        None => "w starts on something.".to_string(),
+                    };
+                    self.notify("Break's over", &body)
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A notification, with the pomodoros' sound setting.
+    fn notify(&self, title: &str, body: &str) {
+        if let Some(notifier) = &self.notifier {
+            notifier.send(title, body, self.settings.pomodoro.sound);
+        }
     }
 
     /// Janner's data dir: where the settings are.
@@ -824,6 +911,11 @@ impl Janner {
         match self.settings.pomodoro.parse(text, chrono::Utc::now()) {
             Ok(pomodoro) => {
                 self.close_line(window, cx);
+                if pomodoro.mode != janner_core::pomodoro::Mode::Off
+                    && let Some(notifier) = &self.notifier
+                {
+                    notifier.ask();
+                }
                 self.settings.pomodoro = pomodoro;
                 self.save_settings(window, cx);
                 self.notice(pomodoro.describe(), window, cx);

@@ -623,6 +623,7 @@ mod tests {
             work: 25,
             rest: 5,
             since: None,
+            sound: true,
         };
         let soft = Pomodoro {
             mode: Mode::Soft,

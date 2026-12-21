@@ -16,6 +16,7 @@ mod context;
 mod dailies;
 mod drag;
 mod menubar;
+mod notify;
 mod overlays;
 mod panel;
 mod render;
