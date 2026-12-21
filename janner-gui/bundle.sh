@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds Janner.app, the desktop app as macOS wants it: janner-gui, its
-# icon (icon/Janner.icns) and an Info.plist, signed ad hoc (Apple Silicon
+# Builds Janner.app, the desktop app as macOS wants it: janner-gui, the
+# janner command beside it, its icon (icon/Janner.icns) and an
+# Info.plist, signed ad hoc (Apple Silicon
 # runs nothing unsigned; it isn't notarized).
 #
 #   janner-gui/bundle.sh                 builds target/bundle/Janner.app
@@ -34,18 +35,23 @@ done
 # The workspace's version, as `janner --version` says it.
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 
+# The app and, beside it, the `janner` command (the app links it into
+# ~/.local/bin when it starts).
 if [ -n "$target" ]; then
-    cargo build --release --locked -p janner-gui --target "$target"
+    cargo build --release --locked -p janner-gui -p janner --target "$target"
     binary="target/$target/release/janner-gui"
+    cli="target/$target/release/janner"
 else
-    cargo build --release --locked -p janner-gui
+    cargo build --release --locked -p janner-gui -p janner
     binary="target/release/janner-gui"
+    cli="target/release/janner"
 fi
 
 app="target/bundle/Janner.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/janner-gui"
+cp "$cli" "$app/Contents/MacOS/janner"
 cp janner-gui/icon/Janner.icns "$app/Contents/Resources/Janner.icns"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

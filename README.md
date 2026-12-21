@@ -48,6 +48,12 @@ settings; one of the two is open at a time. It's signed ad hoc, not by
 Apple: installed this way it opens as is, but a copy downloaded with a
 browser needs a right-click → Open the first time.
 
+The app carries the `janner` command too: when it starts, it links
+`~/.local/bin/janner` to its own copy, so `janner` works in a terminal
+(with `~/.local/bin` on your PATH) without installing it separately. A
+`janner` already there that isn't such a link, like the installer's copy,
+is left alone.
+
 From source, in a clone, with Rust 1.100 or newer:
 
 ```sh

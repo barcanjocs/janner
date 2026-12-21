@@ -13,6 +13,8 @@ mod away;
 mod board;
 mod calendar;
 mod capture;
+#[cfg(unix)]
+mod cli;
 mod context;
 mod dailies;
 mod details;
@@ -59,6 +61,11 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // `janner` in a terminal, with the app.
+    #[cfg(unix)]
+    if let Err(e) = cli::link() {
+        eprintln!("janner: {e}");
+    }
     let settings_path = dir.join(files::SETTINGS);
     let themes_dir = dir.join("themes");
     let settings = match Settings::load(&settings_path) {
