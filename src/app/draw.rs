@@ -93,21 +93,18 @@ const INPUT_MAX_ROWS: u16 = 6;
 /// As tall for a note, which can run to paragraphs.
 const NOTE_MAX_ROWS: u16 = 14;
 
-/// How wide Today's timeline (two lanes) and Tomorrow's are, centred
-/// under their tasks.
-const TIMELINE_LANES_WIDTH: u16 = 72;
 /// The hours a day's timeline shows at once, at most: it opens on now,
 /// or the morning, and runs on to midnight.
 const TIMELINE_HOURS: u16 = 12;
+/// How wide a day's timeline is, centred under its tasks.
 const TIMELINE_WIDTH: u16 = 40;
 
-/// A stretch of the worked lane (see `App::worked_spans`).
+/// A stretch of the worked strip (see `App::worked_spans`).
 struct WorkedSpan {
     from: i64,
     to: i64,
     mark: char,
     style: Style,
-    name: String,
 }
 
 /// Narrower than this, the details give their room to the list.
@@ -547,13 +544,10 @@ impl App {
             None => (area, None),
         };
         if let Some((day, below)) = timeline {
-            // Centred, as wide as it reads well: two lanes in Today.
+            // Centred, as wide as it reads well; Today's with the worked
+            // strip beside its bookings.
             let lanes = self.cursor.view == View::Today;
-            let width = match lanes {
-                true => TIMELINE_LANES_WIDTH,
-                false => TIMELINE_WIDTH,
-            }
-            .min(below.width);
+            let width = TIMELINE_WIDTH.min(below.width);
             let below = Rect {
                 x: below.x + (below.width - width) / 2,
                 width,
@@ -1530,16 +1524,7 @@ impl App {
             lines.remove(0);
             rows.remove(0);
         }
-        // Only the booked lane takes the mouse: the worked one shows what
-        // was, not where to book.
-        let booked = match worked {
-            true => Rect {
-                width: (area.width.saturating_sub(3) / 2 + 3).min(area.width),
-                ..area
-            },
-            false => area,
-        };
-        self.hits.borrow_mut().timelines.push((booked, day, rows));
+        self.hits.borrow_mut().timelines.push((area, day, rows));
         frame.render_widget(Paragraph::new(lines), area);
     }
 
@@ -1554,11 +1539,10 @@ impl App {
         worked: bool,
         opens: i64,
     ) -> (Vec<Line<'_>>, super::mouse::TimelineRows) {
-        // With two lanes, the booked one takes half after the hour.
-        let lane = match worked {
-            true => width.saturating_sub(3) / 2 + 3,
-            false => width,
-        };
+        // With `worked`, a column after the hour (and now's mark) shows
+        // what was worked then: a strip, the booked lane the full width.
+        let lane = width;
+        let strip = usize::from(worked);
         let worked_spans = match worked {
             true => self.worked_spans(day),
             false => Vec::new(),
@@ -1588,24 +1572,6 @@ impl App {
                 theme::DETAIL,
             )],
         };
-        let mut heading = heading;
-        if worked {
-            let used = heading
-                .iter()
-                .map(|s| s.content.chars().count())
-                .sum::<usize>();
-            let total: i64 = worked_spans
-                .iter()
-                .filter(|w| w.mark != '░' && w.mark != '!')
-                .map(|w| w.to - w.from)
-                .sum();
-            heading.push(Span::raw(" ".repeat(lane.saturating_sub(used) + 1)));
-            heading.push(Span::styled("Worked", theme::HEADING));
-            heading.push(Span::styled(
-                format!("  {}", quick_add::format_estimate(total)),
-                theme::DETAIL,
-            ));
-        }
         let mut lines = vec![Line::from(heading)];
         let mut times = vec![None];
         // A slot being dragged out with the mouse, shaded as it goes.
@@ -1656,11 +1622,22 @@ impl App {
                 Span::styled(label, label_style),
                 Span::styled(if here { "▶" } else { " " }, theme::TITLE),
             ];
+            // The worked strip: what was worked in the row, one starting
+            // in it first (so each stretch shows where it begins), else
+            // what runs through it.
+            if worked {
+                let starting = worked_spans.iter().find(|w| (row..next).contains(&w.from));
+                let through = || worked_spans.iter().find(|w| w.from < next && w.to > row);
+                spans_out.push(match starting.or_else(through) {
+                    Some(w) => Span::styled(w.mark.to_string(), w.style),
+                    None => Span::raw(" "),
+                });
+            }
             let taken = spans.iter().find(|&&(a, b, _)| a < next && b > row);
             let drag = dragged.is_some_and(|(from, to)| from < next && to > row);
             match taken {
                 _ if drag => spans_out.push(Span::styled(
-                    "▒".repeat(width.saturating_sub(3)),
+                    "▒".repeat(width.saturating_sub(3 + strip)),
                     theme::NOTICE,
                 )),
                 Some(&(a, _, title)) => {
@@ -1668,7 +1645,7 @@ impl App {
                     // The name on the row it starts in (or the first one
                     // shown, when it starts before the day does).
                     if (row..next).contains(&a) || (a < start && row == start) {
-                        let room = lane.saturating_sub(5);
+                        let room = lane.saturating_sub(5 + strip);
                         spans_out.push(Span::styled(
                             format!(" {}", truncate(title, room)),
                             theme::VALUE,
@@ -1676,30 +1653,6 @@ impl App {
                     }
                 }
                 None => spans_out.push(Span::styled("·", theme::BORDER)),
-            }
-            if worked {
-                let used = spans_out
-                    .iter()
-                    .map(|s| s.content.chars().count())
-                    .sum::<usize>();
-                spans_out.push(Span::raw(" ".repeat(lane.saturating_sub(used) + 1)));
-                // One starting in the row first, so each stretch of work
-                // shows where it begins; else what runs through it.
-                let starting = worked_spans.iter().find(|w| (row..next).contains(&w.from));
-                let through = || worked_spans.iter().find(|w| w.from < next && w.to > row);
-                match starting.or_else(through) {
-                    Some(w) => {
-                        spans_out.push(Span::styled(w.mark.to_string(), w.style));
-                        if (row..next).contains(&w.from) {
-                            let room = width.saturating_sub(lane + 3);
-                            spans_out.push(Span::styled(
-                                format!(" {}", truncate(&w.name, room)),
-                                theme::DETAIL,
-                            ));
-                        }
-                    }
-                    None => spans_out.push(Span::styled("·", theme::BORDER)),
-                }
             }
             lines.push(Line::from(spans_out));
             times.push(Some((row, next)));
@@ -1734,7 +1687,6 @@ impl App {
                     to: w.to,
                     mark,
                     style,
-                    name: w.name,
                 }
             })
             .collect()

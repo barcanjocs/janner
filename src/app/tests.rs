@@ -2129,13 +2129,15 @@ fn today_shows_how_the_day_is_going() {
             screen.contains("worked 1h of 1h booked · 15m unplanned"),
             "{screen}"
         );
-        // The worked lane beside the booked one, unplanned work shaded:
-        // drawn from 08:00 (on screen it opens an hour before now).
+        // The worked strip beside the bookings, unplanned work shaded,
+        // planned solid (drawn from 08:00: on screen it opens an hour
+        // before now); no Worked lane.
         let today = t.app.planner.today();
         let (lines, _) = t.app.timeline(today, 80, 60, true, 8 * 60);
         let text = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
-        assert!(text.contains("Worked  1h"), "{text}");
+        assert!(text.contains("09 ██ review"), "{text}");
         assert!(text.contains('▓'), "{text}");
+        assert!(!text.contains("Worked"), "{text}");
     }
 }
 
@@ -2153,9 +2155,7 @@ fn today_scrolls_its_tasks_above_the_timeline() {
     let review = screen
         .lines()
         .position(|l| l.contains("[ ] review") || l.contains("[ ] task 29"));
-    let timeline = screen
-        .lines()
-        .position(|l| l.contains("Booked") && l.contains("Worked"));
+    let timeline = screen.lines().position(|l| l.contains("Booked"));
     assert!(screen.contains("task 29"), "{screen}");
     assert!(!screen.contains("task 00"), "{screen}");
     assert!(review.unwrap() < timeline.unwrap(), "{screen}");
@@ -2169,12 +2169,11 @@ fn the_timeline_is_centred_under_the_tasks() {
     let hits = t.app.hits.borrow();
     let (area, ..) = &hits.timelines[0];
     let list = hits.list;
-    // Centred, 72 wide in two lanes; only the booked one (the left)
-    // takes the mouse: the worked one isn't for booking.
+    // Centred, one lane (the worked strip in it), all of it the mouse's.
     let left = area.x - list.x;
-    let right = list.right() - (area.x + 72);
+    let right = list.right() - area.right();
     assert!(left.abs_diff(right) <= 1, "{left} {right}");
-    assert_eq!(area.width, (72 - 3) / 2 + 3);
+    assert_eq!(area.width, 40);
 }
 
 #[test]

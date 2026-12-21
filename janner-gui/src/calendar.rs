@@ -30,15 +30,8 @@ const FILL_LEAST: f32 = 8. * ROW;
 /// The hours' column, at the rows' left.
 const LABEL_WIDTH: f32 = 26.;
 
-/// The line between Booked and Worked, down the heading and every row.
-fn lane_divider(cx: &App) -> Div {
-    div()
-        .flex_none()
-        .w(px(1.))
-        .h_full()
-        .mx_2()
-        .bg(cx.theme().muted_foreground.opacity(0.5))
-}
+/// How wide Today's worked strip is, beside its bookings.
+const STRIP_WIDTH: f32 = 4.;
 
 /// A timeline's scrolling, and what it last opened on: a day (or the
 /// week from it, with its length), so it opens where `timeline_opens`
@@ -150,59 +143,18 @@ impl Janner {
             None => scroll.open((day, 1), views.timeline_opens(&[day], STEP)),
         }
         let total: i64 = views.day_bookings(day).iter().map(|b| b.minutes).sum();
-        let worked_spans = match worked {
-            true => views.worked(day),
-            false => Vec::new(),
-        };
         let mut column = div().v_flex().w_full().text_xs();
-        let worked_total: i64 = worked_spans
-            .iter()
-            .filter(|w| matches!(w.kind, WorkKind::Planned | WorkKind::Unplanned))
-            .map(|w| w.to - w.from)
-            .sum();
-        // As wide as the rows' parts, so each lane's name heads it; the
-        // booked one's from the hours' column.
         column = column.child(
             div()
                 .h_flex()
-                .gap_1()
+                .gap_2()
+                .pb_1()
                 .text_sm()
-                .child(div().w(px(LABEL_WIDTH)).flex_none())
-                .child(
-                    // Its name and total from the hours' column, taking no
-                    // room, so the lane's width matches the rows'.
-                    div().flex_1().px_1().relative().h(px(24.)).child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(px(-LABEL_WIDTH - 4.))
-                            .h_flex()
-                            .gap_2()
-                            .whitespace_nowrap()
-                            .child(div().font_semibold().child("Booked"))
-                            .child(div().text_color(theme.muted_foreground).child(match total {
-                                0 => "nothing yet".to_string(),
-                                n => quick_add::format_estimate(n),
-                            })),
-                    ),
-                )
-                .when(worked, |head| {
-                    head.child(lane_divider(cx)).child(
-                        div()
-                            .flex_1()
-                            .h_flex()
-                            .gap_2()
-                            .h(px(24.))
-                            .items_start()
-                            .px_1()
-                            .child(div().font_semibold().child("Worked"))
-                            .child(
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(quick_add::format_estimate(worked_total)),
-                            ),
-                    )
-                }),
+                .child(div().font_semibold().child("Booked"))
+                .child(div().text_color(theme.muted_foreground).child(match total {
+                    0 => "nothing yet".to_string(),
+                    n => quick_add::format_estimate(n),
+                })),
         );
         column = column
             .child(
@@ -320,11 +272,11 @@ impl Janner {
                     })
                     .child(label),
             )
-            .child(self.booked_cell(rows, row, cx))
+            // Today's: what was worked, a strip beside the bookings.
             .when(rows.worked, |line| {
-                line.child(lane_divider(cx))
-                    .child(self.worked_cell(rows, row, cx))
+                line.child(self.worked_strip(rows, row, cx))
             })
+            .child(self.booked_cell(rows, row, cx))
             // Now: a line across the lanes, at the minute.
             .when_some(rows.now.filter(|_| here), |line, now| {
                 line.child(
@@ -396,10 +348,12 @@ impl Janner {
             })
     }
 
-    /// The worked lane's cell: what was worked then, in its colour, named
-    /// where it starts. Not a place to book: a press here stops at it,
-    /// and on a task's work, picks the task.
-    fn worked_cell(&self, rows: &DayRows, row: i64, cx: &mut Context<Self>) -> Div {
+    /// The worked strip's piece of the row: what was worked then, in
+    /// its colour (planned, unplanned, a break or meeting, an
+    /// interruption), one starting in the row first so each stretch shows
+    /// where it begins. Not a place to book: a press here stops at it, and
+    /// on a task's work, picks the task.
+    fn worked_strip(&self, rows: &DayRows, row: i64, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let next = row + STEP;
         let starting = rows.spans.iter().find(|w| (row..next).contains(&w.from));
@@ -407,25 +361,17 @@ impl Janner {
         let span = starting.or_else(through);
         let task = span.and_then(|w| w.task);
         div()
-            .flex_1()
+            .w(px(STRIP_WIDTH))
+            .flex_none()
             .h_full()
-            .px_1()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .border_t_1()
-            .border_color(theme.border.opacity(0.5))
-            .when(is_night(row), |cell| cell.bg(theme.muted.opacity(0.35)))
-            .when_some(span, |cell, w| {
-                // Each block's text in the colour made to sit on it.
-                let (bg, ink) = match w.kind {
-                    WorkKind::Planned => (style::booked(cx), theme.primary_foreground),
-                    WorkKind::Unplanned => (style::unplanned(cx), theme.warning_foreground),
-                    WorkKind::Away => (theme.muted, theme.foreground),
-                    WorkKind::Interruption => (theme.danger.opacity(0.6), theme.danger_foreground),
-                };
-                cell.bg(bg).text_color(ink)
+            .when_some(span, |strip, w| {
+                strip.bg(match w.kind {
+                    WorkKind::Planned => style::booked(cx),
+                    WorkKind::Unplanned => style::unplanned(cx),
+                    WorkKind::Away => theme.muted_foreground.opacity(0.4),
+                    WorkKind::Interruption => theme.danger,
+                })
             })
-            .when_some(starting, |cell, w| cell.child(w.name.clone()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -435,7 +381,7 @@ impl Janner {
                     }
                 }),
             )
-            .when(task.is_some(), |cell| cell.cursor_pointer())
+            .when(task.is_some(), |strip| strip.cursor_pointer())
     }
 
     /// What a press on the row does. A day's: on a booking, grab it (to

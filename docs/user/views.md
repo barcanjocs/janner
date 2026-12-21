@@ -106,11 +106,12 @@ Today, and how it's going:
   before now on today and from 08:00 (or the first booking, when
   earlier) on other days; the desktop app's scrolls. Now is marked: `▶`
   in the terminal, a red line at the minute in the desktop app. The
-  night (before 07:00, from 22:00) is shaded, so the day stands out. In
-  two lanes: **Booked** (filled where it's booked, the task's name where
-  each booking starts) and **Worked** (what you worked on, when: work on
-  a task booked today `█`, unplanned work `▓`, breaks and meetings `░`,
-  an interruption `!`). Then the time booked at no set time.
+  night (before 07:00, from 22:00) is shaded, so the day stands out.
+  What's booked fills its rows, the task's name where each booking
+  starts; beside them, a thin strip shows what you worked, when: work on
+  a task booked today solid (`█`), unplanned work shaded (`▓`), breaks
+  and meetings faint (`░`), an interruption red (`!`). A click on the
+  strip shows that task. Then the time booked at no set time.
 
 The timeline takes about half the pane; the tasks above it scroll to
 keep the selected one in view. Each task shows its project after its
@@ -163,8 +164,8 @@ fit. It opens on this month, on the selected task's day (or today's).
 - `a` adds a task for the selected day. A click picks a day or a task.
 
 As in the Week, the details pane shows the selected task, or, with the
-day itself selected, that day: how many tasks, its timeline (two lanes
-on today), where dragging books a slot as anywhere, and its tasks under
+day itself selected, that day: how many tasks, its timeline (the worked
+strip on today), where dragging books a slot as anywhere, and its tasks under
 it, a click on one showing it.
 
 The boxes are narrow with the details beside them: `>` (from the list)

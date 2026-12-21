@@ -446,10 +446,12 @@ to work on it, as a task may take several sittings before it's done.
   sidebar count red while something's overdue. Janner opens on it.
 - **Today** is only today: its tasks, a line pointing to the Overview
   when it has something, and how the day's going (`day_summary`), with
-  a worked lane beside the booked one in its timeline (`worked_spans`).
-  Today's and Tomorrow's timelines sit under their tasks, centred (72
-  and 40 wide), about half the pane's height; the tasks above scroll on
-  their own.
+  what was worked shown as a thin strip beside the bookings in its
+  timeline (`worked_spans`; a Worked lane until 2026-12-21, when it went:
+  it halved the timeline and was mostly empty while planning; the full
+  worked picture is for a review view, to come). Today's and Tomorrow's
+  timelines sit under their tasks, centred (40 wide in the TUI), the
+  tasks above scrolling on their own.
   This is the "how the day is going" view; there's no separate Day.
 - **Tomorrow** (asked for 2026-11-22: the maintainer plans the next day
   at the end of the one before): tomorrow's tasks and timeline, what's
