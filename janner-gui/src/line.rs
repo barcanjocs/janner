@@ -250,31 +250,33 @@ impl Janner {
     /// The details' item `index` on its own line, as it's written in quick
     /// add, or the note.
     pub fn open_item(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.details_task().cloned() else {
-            return;
-        };
-        let task = &task;
-        let items = self.planner.items(task);
+        let items = self.detail_items();
         let Some(item) = items.get(index.min(items.len().saturating_sub(1))).copied() else {
             return;
         };
         self.detail_item = index;
-        let (purpose, text) = match item {
-            Item::Field(field) => (
-                Purpose::Field(task.id, field),
-                self.planner.field_text(task, field),
-            ),
-            Item::Note(id) => {
+        let scope = self.scope();
+        let task = self.details_task().cloned();
+        let (purpose, text) = match (item, scope, task) {
+            (Item::Note(id), _, _) => {
                 let note = self.planner.notes().iter().find(|n| n.id == id);
                 (
                     Purpose::EditNote(id),
                     note.map(|n| n.text.clone()).unwrap_or_default(),
                 )
             }
-            Item::Description => (
+            (Item::Description, Some(on), _) => {
+                (Purpose::DescribeOn(on), self.planner.description_of(on))
+            }
+            (Item::Field(field), None, Some(task)) => (
+                Purpose::Field(task.id, field),
+                self.planner.field_text(&task, field),
+            ),
+            (Item::Description, None, Some(task)) => (
                 Purpose::Describe(task.id),
                 task.description.clone().unwrap_or_default(),
             ),
+            _ => return,
         };
         let cursor = text.chars().count();
         self.open(purpose, text, cursor, window, cx);

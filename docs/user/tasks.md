@@ -239,6 +239,10 @@ task's are (see [Notes](views.md#notes)).
   description or a note, `e` opens it, and an emptied note is deleted.
   A click picks one too, and a click on a `- [ ]` box ticks it.
 
+In the desktop app, clicking a project in the sidebar shows its page
+the same way; its right-click menu has *Description…* and *Add a
+note…*.
+
 An area has a page the same way, with its own description and notes.
 All of it is in the [export](cli.md#export), and the
 [commands](cli.md#describe) write it too.

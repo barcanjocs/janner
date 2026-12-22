@@ -665,6 +665,8 @@ impl Janner {
             .cursor_pointer()
             .when(task.parent_id.is_some(), |row| row.pl_8())
             .when(selected, |row| match self.pane {
+                // The details on a project's page, not on this task.
+                Pane::Details if self.scope().is_some() => row.bg(theme.muted.opacity(0.6)),
                 Pane::List | Pane::Details => row.bg(theme.list_active),
                 Pane::Sidebar => row.bg(theme.muted.opacity(0.6)),
             })
@@ -954,7 +956,7 @@ impl Janner {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.pane = Pane::Details;
+                    this.set_pane(Pane::Details);
                     cx.notify();
                 }),
             );
@@ -966,6 +968,9 @@ impl Janner {
             .p_4();
         if let Some(event) = self.shown_meeting().cloned() {
             return panel.child(content.child(self.meeting_details(&event, cx)));
+        }
+        if let Some(on) = self.scope() {
+            return panel.child(content.child(self.scope_details(on, cx)));
         }
         // A day: not one scroll for all, but its tasks and its timeline
         // each scrolling in the pane's height.
@@ -1098,10 +1103,13 @@ impl Janner {
                 let project = self.cursor.selected_project(self.pane).is_some();
                 match self.pane {
                     Pane::Sidebar if matches!(self.cursor.view, View::Area(_)) => {
-                        "F focus on it · e rename · J K move · d delete · ? help"
+                        "F focus on it · e rename · D describe · n note · J K move · d delete · ? help"
                     }
                     Pane::Sidebar if project => {
-                        "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
+                        "Enter its tasks · e rename · D describe · n note · z archive · d delete · ? help"
+                    }
+                    Pane::Details if self.scope().is_some() => {
+                        "j k pick · e edit · D describe · n note · Esc list · ? help"
                     }
                     Pane::Sidebar => {
                         "j k pick · Enter its tasks · a add a task · + new project · ? help"

@@ -1,7 +1,8 @@
 //! The details pane on a task: title, status and buttons, its fields,
 //! the time on it, its subtasks, its bookings and how they went, its
 //! sessions and its notes. The items (fields, notes) pick and open, as
-//! the keys do (core's `details`).
+//! the keys do (core's `details`). On a project or an area picked in the
+//! sidebar, its page: its summary, its description and its notes.
 
 use chrono::Local;
 use gpui_kit::component::button::Button;
@@ -10,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use janner_core::describe::fmt_booked;
 use janner_core::details::{Field, Item, fields};
-use janner_core::task::{Status, Task};
+use janner_core::task::{NoteOn, Status, Task};
 
 use crate::app::{Janner, Pane};
 use crate::style;
@@ -80,7 +81,7 @@ impl Janner {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.pane = Pane::Details;
+        self.set_pane(Pane::Details);
         self.detail_item = index;
         if clicks >= 2 {
             self.open_item(index, window, cx);
@@ -103,7 +104,12 @@ impl Janner {
             .v_flex()
             .gap_1()
             .children(self.details_header(task, &picking, cx))
-            .children(self.details_description(task, &picking, cx))
+            .children(self.details_description(
+                NoteOn::Task(task.id),
+                task.description.clone(),
+                &picking,
+                cx,
+            ))
             .children(self.details_fields(task, &picking, cx))
             .children(self.details_facts(task, cx))
             // The sections, inset as the rows above are (theirs is the
@@ -116,8 +122,60 @@ impl Janner {
                     .children(self.details_subtasks(task, cx))
                     .children(self.details_bookings(task, cx))
                     .children(self.details_sessions(task, cx))
-                    .children(self.details_notes(task, &picking, cx)),
+                    .children(self.details_notes(
+                        self.planner.task_notes(task.id).cloned().collect(),
+                        &picking,
+                        cx,
+                    )),
             )
+            .into_any_element()
+    }
+
+    /// A project's or an area's page: its summary (its open tasks, its
+    /// target), its description and its notes, picked and opened as a
+    /// task's are.
+    pub fn scope_details(&self, on: NoteOn, cx: &mut Context<Self>) -> AnyElement {
+        let items = self.planner.scope_items(on);
+        let picked = (self.pane == Pane::Details)
+            .then(|| {
+                items
+                    .get(self.detail_item.min(items.len().saturating_sub(1)))
+                    .copied()
+            })
+            .flatten();
+        let picking = Picking { items, picked };
+        let rows = match self.cursor.view {
+            janner_core::views::View::Week | janner_core::views::View::Month => {
+                self.cursor.columns.concat()
+            }
+            _ => self.cursor.rows.clone(),
+        };
+        let said = self.views().summary(self.cursor.view, &rows);
+        let description = match self.planner.description_of(on) {
+            text if text.is_empty() => None,
+            text => Some(text),
+        };
+        div()
+            .v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .pb_3()
+                    .children(said.into_iter().enumerate().map(|(i, said)| {
+                        div()
+                            .when(i == 0, |line| line.text_lg().font_semibold())
+                            .text_color(style::tone(said.tone, cx))
+                            .child(said.text)
+                    })),
+            )
+            .children(self.details_description(on, description, &picking, cx))
+            .child(div().v_flex().gap_1().px_1().children(self.details_notes(
+                self.planner.notes_on(on).cloned().collect(),
+                &picking,
+                cx,
+            )))
             .into_any_element()
     }
 
@@ -496,21 +554,28 @@ impl Janner {
     /// there to click (`D` too).
     fn details_description(
         &self,
-        task: &Task,
+        on: NoteOn,
+        description: Option<String>,
         picking: &Picking,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let theme = cx.theme().clone();
         let index = picking.index(Item::Description);
         let picked = picking.is(Item::Description);
-        let has = task.description.is_some();
-        let body = match &task.description {
+        let has = description.is_some();
+        let body = match description {
             Some(text) => {
-                let id = task.id;
+                let id = match on {
+                    NoteOn::Task(id) | NoteOn::Project(id) | NoteOn::Area(id) => id,
+                };
                 self.markdown(
                     ElementId::named_usize("description", id as usize),
-                    text.clone(),
-                    move |planner, text| planner.describe(id, text),
+                    text,
+                    move |planner, text| match on {
+                        NoteOn::Task(id) => planner.describe(id, text),
+                        NoteOn::Project(id) => planner.describe_project(id, text),
+                        NoteOn::Area(id) => planner.describe_area(id, text),
+                    },
                     cx,
                 )
             }
@@ -551,13 +616,13 @@ impl Janner {
     }
 
     /// Its notes, under the day of each, each picked and opened.
-    fn details_notes(&self, task: &Task, picking: &Picking, cx: &mut Context<Self>) -> Vec<Div> {
+    fn details_notes(
+        &self,
+        notes: Vec<janner_core::task::Note>,
+        picking: &Picking,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let theme = cx.theme().clone();
-        let notes = self
-            .planner
-            .task_notes(task.id)
-            .cloned()
-            .collect::<Vec<_>>();
         let count = match notes.len() {
             0 => String::new(),
             n => n.to_string(),
