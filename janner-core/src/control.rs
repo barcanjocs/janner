@@ -228,6 +228,10 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Char('[') if month => C::MoveMonth(-1),
         K::Char(']') if month => C::MoveMonth(1),
         K::Enter if !sidebar && cursor.selected_section().is_some() => C::ToggleFolded,
+        // In an area, a project's heading: Enter opens the project.
+        K::Enter if list && let Some(id) = cursor.selected_project_heading() => {
+            C::ShowView(View::Project(Some(id)))
+        }
         K::Char('J') if !sidebar => C::MoveSelected(false),
         K::Char('K') if !sidebar => C::MoveSelected(true),
         K::Char('S') => C::AddSection,

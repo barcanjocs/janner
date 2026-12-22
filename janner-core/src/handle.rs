@@ -101,9 +101,16 @@ impl Cursor {
     }
 
     /// The project or area the sidebar is on, when it's on one, or the
-    /// list is with no row selected: what `n` and `D` write on there, and
-    /// the details show.
+    /// list's with no row selected, or the project whose heading is
+    /// selected in an area: what `n` and `D` write on there, and the
+    /// details show.
     pub fn scope(&self, pane: Pane) -> Option<NoteOn> {
+        // In an area's list, a project's heading: that project.
+        if pane != Pane::Sidebar
+            && let Some(id) = self.selected_project_heading()
+        {
+            return Some(NoteOn::Project(id));
+        }
         if pane != Pane::Sidebar && !self.unselected() {
             return None;
         }

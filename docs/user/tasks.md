@@ -254,6 +254,10 @@ the same way; its right-click menu has *Description…* and *Add a
 note…*.
 
 An area has a page the same way, with its own description and notes.
+In an area's list, each project's name is a row too: `j` `k` or a
+click picks it and the details show that project's page, where `e`,
+`D`, `n`, `z` and `d` work on it as in the sidebar; `Enter` or a double
+click opens it.
 All of it is in the [export](cli.md#export), and the
 [commands](cli.md#describe) write it too.
 

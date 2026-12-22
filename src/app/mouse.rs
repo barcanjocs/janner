@@ -22,6 +22,7 @@ use super::markdown::{Tick, ticked};
 use super::{App, Overlay, Pane};
 use janner_core::details::Item;
 use janner_core::task::NoteOn;
+use janner_core::views::{Heading, Row, View};
 
 /// Two clicks on the same thing this close together are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -268,17 +269,23 @@ impl App {
                 }
             }
             Target::Row(row) => {
-                // A heading isn't picked.
-                if !matches!(
-                    self.cursor.rows.get(row),
-                    Some(janner_core::views::Row::Task(_))
-                ) {
+                // A heading isn't picked, but for a project's in an area.
+                let project = match (self.cursor.view, self.cursor.rows.get(row)) {
+                    (View::Area(_), Some(Row::Heading(Heading::Project(Some(id))))) => Some(*id),
+                    _ => None,
+                };
+                if project.is_none() && !matches!(self.cursor.rows.get(row), Some(Row::Task(_))) {
                     return;
                 }
                 self.focus = Pane::List;
                 self.cursor.selected = row;
-                if double {
-                    self.run(janner_core::control::Command::Edit);
+                match (double, project) {
+                    // A project's heading, twice: the project.
+                    (true, Some(id)) => self.show_view(View::Project(Some(id))),
+                    (true, None) => {
+                        self.run(janner_core::control::Command::Edit);
+                    }
+                    (false, _) => {}
                 }
             }
             Target::Day(day, row) => {

@@ -2072,6 +2072,11 @@ impl App {
                     (None, None, Pane::Sidebar) if project => {
                         "Enter its tasks · a add · e rename · D describe · n note · z archive · d delete · ? help"
                     }
+                    (None, None, Pane::List)
+                        if self.cursor.selected_project_heading().is_some() =>
+                    {
+                        "Enter opens it · e edit · D describe · n note · z archive · d delete · Esc the area · ? help"
+                    }
                     (None, None, Pane::List) if self.scope().is_some() => {
                         "j k pick a task · a add · D describe · n note · Esc its page · ? help"
                     }

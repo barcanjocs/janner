@@ -549,7 +549,7 @@ impl Janner {
         )
     }
 
-    fn heading_row(&self, heading: Heading, cx: &mut Context<Self>) -> AnyElement {
+    fn heading_row(&self, index: usize, heading: Heading, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let today = self.planner.today();
         let mut parts: Vec<(String, Hsla)> = Vec::new();
@@ -600,7 +600,15 @@ impl Janner {
             _ => None,
         };
         let over = theme.primary.opacity(0.18);
+        // In an area, a project's heading is a row to select, as a
+        // section's: its page in the details; a double click opens it.
+        let pickable = match (heading, self.cursor.view) {
+            (Heading::Project(Some(id)), View::Area(_)) => Some(id),
+            _ => None,
+        };
+        let selected = pickable.is_some() && self.cursor.selected == index;
         div()
+            .id(ElementId::named_usize("heading", index))
             .h_flex()
             .gap_3()
             .px_4()
@@ -609,6 +617,21 @@ impl Janner {
             .border_b_1()
             .border_color(theme.border.opacity(0.6))
             .mx_2()
+            .when_some(pickable, |row, id| {
+                row.rounded_md()
+                    .cursor_pointer()
+                    .when(selected, |row| match self.pane {
+                        Pane::List | Pane::Details => row.bg(theme.list_active),
+                        Pane::Sidebar => row.bg(theme.muted.opacity(0.6)),
+                    })
+                    .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.click_row(None, index, cx);
+                        if event.click_count() >= 2 {
+                            this.show_view(View::Project(Some(id)), cx);
+                        }
+                    }))
+            })
             .when_some(drop_project, |row, project| {
                 row.drag_over::<crate::drag::DraggedTask>(move |style, _, _, _| style.bg(over))
                     .on_drop(cx.listener(
@@ -858,7 +881,7 @@ impl Janner {
                         }
                         Row::Heading(heading) => {
                             under = Some(*heading);
-                            self.heading_row(*heading, cx)
+                            self.heading_row(index, *heading, cx)
                         }
                         Row::Task(id) => match self.planner.task(*id) {
                             Some(task) => self.task_row(index, task, under, cx),
@@ -1130,6 +1153,9 @@ impl Janner {
                     }
                     Pane::Sidebar if project => {
                         "Enter its tasks · e rename · D describe · n note · z archive · d delete · ? help"
+                    }
+                    Pane::List if self.cursor.selected_project_heading().is_some() => {
+                        "Enter opens it · e edit · D describe · n note · z archive · d delete · Esc the area · ? help"
                     }
                     Pane::List if self.scope().is_some() => {
                         "j k pick a task · a add · D describe · n note · ? help"

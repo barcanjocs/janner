@@ -420,13 +420,7 @@ impl Cursor {
             self.selected = self.selected.saturating_add_signed(delta).min(last);
             return;
         }
-        // What can be selected: a task, a daily, a section's heading.
-        let is_task = |cursor: &Self, i: usize| {
-            matches!(
-                cursor.rows.get(i),
-                Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_)))
-            )
-        };
+        let is_task = |cursor: &Self, i: usize| cursor.pickable(i);
         let mut at = self.selected.min(last);
         for _ in 0..delta.unsigned_abs() {
             let next = match delta > 0 {
@@ -457,14 +451,26 @@ impl Cursor {
         let back = if last { -1 } else { 1 };
         self.move_by(0);
         // move_by(0) goes down first: from the end, go up instead.
-        if last
-            && !self.is_grid()
-            && !matches!(
-                self.selected_row(),
-                Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_)))
-            )
-        {
+        if last && !self.is_grid() && !self.pickable(self.selected) {
             self.move_by(back);
+        }
+    }
+
+    /// Whether row `i` of a list can be selected: a task, a daily, a
+    /// section's heading, and in an area a project's (its page).
+    fn pickable(&self, i: usize) -> bool {
+        match self.rows.get(i) {
+            Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_))) => true,
+            Some(Row::Heading(Heading::Project(Some(_)))) => matches!(self.view, View::Area(_)),
+            _ => false,
+        }
+    }
+
+    /// The project whose heading is selected, in an area's list.
+    pub fn selected_project_heading(&self) -> Option<i64> {
+        match (self.view, self.selected_row()?) {
+            (View::Area(_), Row::Heading(Heading::Project(id))) => id,
+            _ => None,
         }
     }
 

@@ -3232,3 +3232,59 @@ fn an_areas_page_takes_a_description_and_notes() {
     t.keys("n");
     assert!(t.app.input.is_none());
 }
+
+#[test]
+fn in_an_area_a_projects_heading_is_picked_with_its_page() {
+    let mut t = TestApp::new();
+    t.add("fix the tap p:kitchen").add("paint p:hall");
+    let kitchen = t
+        .app
+        .planner
+        .projects()
+        .iter()
+        .find(|p| p.name == "kitchen")
+        .unwrap()
+        .id;
+    t.app.focus = Pane::Sidebar;
+    t.app.show_view(View::Project(Some(kitchen)));
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" a:Home")
+        .key(KeyCode::Enter);
+    let hall = t
+        .app
+        .planner
+        .projects()
+        .iter()
+        .find(|p| p.name == "hall")
+        .unwrap()
+        .id;
+    t.app.show_view(View::Project(Some(hall)));
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" a:Home")
+        .key(KeyCode::Enter);
+    let home = t.app.planner.areas()[0].id;
+    t.app.show_view(View::Area(home));
+    t.key(KeyCode::Enter);
+    assert_eq!(t.app.focus, Pane::List);
+    // The area's page first; j picks the first project's heading, and
+    // the details are that project's page.
+    assert!(t.app.cursor.unselected());
+    t.keys("j");
+    let first = t.app.cursor.selected_project_heading().unwrap();
+    assert!(t.screen_at(140, 30).contains("1 task open"));
+    // Its tasks and the next project's heading, in turn.
+    t.keys("j");
+    assert!(t.app.selected_task().is_some());
+    t.keys("j");
+    let second = t.app.cursor.selected_project_heading().unwrap();
+    assert_ne!(first, second);
+    // D writes on that project; Enter opens it.
+    t.keys("D").keys("Walls first.").key(KeyCode::Enter);
+    let described = t.app.planner.project(Some(second)).unwrap();
+    assert_eq!(described.description.as_deref(), Some("Walls first."));
+    assert!(t.screen_at(140, 30).contains("Walls first."));
+    t.key(KeyCode::Enter);
+    assert_eq!(t.app.cursor.view, View::Project(Some(second)));
+}
