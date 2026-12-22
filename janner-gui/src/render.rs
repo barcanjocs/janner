@@ -762,7 +762,13 @@ impl Janner {
                     .child(self.list_title());
                 // A project's or an area's name: a click shows its page.
                 match matches!(view, View::Project(Some(_)) | View::Area(_)) {
+                    // Its hover as a task's row has it, the padding for it
+                    // taken back so the name stays where it was.
                     true => title
+                        .px_2()
+                        .mx_neg_2()
+                        .rounded_md()
+                        .hover(|title| title.bg(theme.list_hover))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cursor.deselect();
