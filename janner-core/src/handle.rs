@@ -13,6 +13,7 @@ use crate::input::Purpose;
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::settings::Settings;
+use crate::task::NoteOn;
 use crate::views::{Heading, Row, View};
 
 /// What's left to do once the planner has changed: given it, the cursor
@@ -99,6 +100,16 @@ impl Cursor {
         }
     }
 
+    /// The project or area the sidebar is on, when it's on one: what
+    /// `n` and `D` write on there, and the details show.
+    pub fn scope(&self, pane: Pane) -> Option<NoteOn> {
+        match (pane, self.view) {
+            (Pane::Sidebar, View::Project(Some(id))) => Some(NoteOn::Project(id)),
+            (Pane::Sidebar, View::Area(id)) => Some(NoteOn::Area(id)),
+            _ => None,
+        }
+    }
+
     /// The area the sidebar is on.
     pub fn selected_area(&self, pane: Pane) -> Option<i64> {
         match (pane, self.view) {
@@ -169,6 +180,11 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
             }
             None => error("Select a task to add a subtask to."),
         },
+        // On a project or an area picked in the sidebar: its own.
+        C::Note if let Some(on) = cursor.scope(pane) => open(Purpose::NoteOn(on), String::new()),
+        C::Describe if let Some(on) = cursor.scope(pane) => {
+            open(Purpose::DescribeOn(on), planner.description_of(on))
+        }
         C::Note => match task_id {
             Some(id) => open(Purpose::Note(id), String::new()),
             None => error("Select a task to write a note on."),

@@ -18,8 +18,9 @@ use janner_core::dailies;
 use janner_core::pomodoro::Phase;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
-use janner_core::task::{Booking, Status, Task};
+use janner_core::task::{Booking, Note, NoteOn, Status, Task};
 
+use super::details::Subject;
 use super::help::draw_help;
 use super::markdown::Tick;
 use super::modal::{
@@ -780,7 +781,9 @@ impl App {
             Pane::List | Pane::Details => self.selected_task(),
             Pane::Sidebar => None,
         };
-        if self.focus != Pane::Sidebar
+        let scope = self.scope();
+        if scope.is_none()
+            && self.focus != Pane::Sidebar
             && let Some(id) = self.cursor.selected_section()
         {
             let lines = self
@@ -799,6 +802,7 @@ impl App {
             return frame.render_widget(Paragraph::new(lines), inner);
         }
         if self.cursor.view == View::Dailies
+            && scope.is_none()
             && self.focus != Pane::Sidebar
             && let Some(id) = self.cursor.selected_daily()
         {
@@ -818,20 +822,23 @@ impl App {
                 .collect::<Vec<_>>();
             return frame.render_widget(Paragraph::new(lines), inner);
         }
-        let Some(task) = task else {
-            return frame.render_widget(Paragraph::new(self.view_summary()), inner);
+        let (subject, rows) = match (scope, task) {
+            (Some(on), _) => (Subject::Scope(on), self.scope_details(on, width)),
+            (None, Some(task)) => (Subject::Task(task.id), self.task_details(task, width)),
+            (None, None) => {
+                return frame.render_widget(Paragraph::new(self.view_summary()), inner);
+            }
         };
         // The selected item highlighted while the pane is focused.
         let selected = self.selected_item().filter(|_| focused);
-        let rows = self.task_details(task, width);
         let height = usize::from(inner.height).max(1);
         self.detail_height.set(height);
         // Scrolled to the selected item when it (or the task) changes;
         // otherwise where Ctrl+D and Ctrl+U left it.
-        let seen = Some((task.id, selected.map(|_| self.detail_item)));
+        let seen = Some((subject, selected.map(|_| self.detail_item)));
         let mut first = self.detail_scroll.get();
         if self.detail_seen.get() != seen {
-            if self.detail_seen.get().map(|(id, _)| id) != Some(task.id) {
+            if self.detail_seen.get().map(|(was, _)| was) != Some(subject) {
                 first = 0;
             }
             let on = |(_, item, _): &DetailRow| item.is_some() && *item == selected;
@@ -870,12 +877,59 @@ impl App {
             rows.into_iter().map(|(line, item)| (line, item, None))
         };
         let mut lines = plain(self.detail_title(task, width)).collect::<Vec<_>>();
-        lines.extend(self.detail_description(task, width));
+        lines.extend(self.detail_description(task.description.as_deref(), width));
         lines.extend(plain(self.detail_fields(task)));
         lines.extend(plain(self.detail_subtasks(task, width)));
         lines.extend(plain(self.detail_bookings(task, width)));
         lines.extend(plain(self.detail_sessions(task, width)));
-        lines.extend(self.detail_notes(task, width));
+        let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
+        lines.extend(self.detail_notes(notes, width));
+        lines
+    }
+
+    /// A project's or an area's page: what its summary says (its open
+    /// tasks, its target), its description and its notes; `D` and `n`
+    /// write them.
+    pub(super) fn scope_details(&self, on: NoteOn, width: usize) -> Vec<DetailRow<'_>> {
+        let mut lines = self
+            .view_summary()
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, line)| {
+                // Its name as a title, the rest wrapped under it.
+                let text = line
+                    .spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>();
+                let style = match i {
+                    0 => theme::TITLE,
+                    _ => line.spans.first().map_or(theme::DETAIL, |s| s.style),
+                };
+                wrap_text(&text, width).into_iter().map(move |row| {
+                    (
+                        Line::from(Span::styled(row.trim_end().to_string(), style)),
+                        None,
+                        None,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        lines.push((Line::default(), None, None));
+        let description = match on {
+            NoteOn::Project(id) => self
+                .planner
+                .project(Some(id))
+                .and_then(|p| p.description.clone()),
+            NoteOn::Area(id) => self
+                .planner
+                .area(Some(id))
+                .and_then(|a| a.description.clone()),
+            NoteOn::Task(id) => self.planner.task(id).and_then(|t| t.description.clone()),
+        };
+        lines.extend(self.detail_description(description.as_deref(), width));
+        let notes = self.planner.notes_on(on).collect::<Vec<_>>();
+        lines.extend(self.detail_notes(notes, width));
         lines
     }
 
@@ -905,9 +959,9 @@ impl App {
     /// Its description, its Markdown drawn as the desktop app draws it
     /// (markdown.rs), under the title; with none yet, a quiet line to add
     /// one.
-    fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<DetailRow<'a>> {
+    fn detail_description<'a>(&self, text: Option<&str>, width: usize) -> Vec<DetailRow<'a>> {
         let item = Some(Item::Description);
-        let Some(text) = &task.description else {
+        let Some(text) = text else {
             let add = match self.settings.hints {
                 true => "Add a description (D)",
                 false => "Add a description",
@@ -1046,8 +1100,7 @@ impl App {
 
     /// Notes last, a heading a day, each note under the time it was
     /// written, its Markdown drawn beside it (markdown.rs).
-    fn detail_notes<'a>(&'a self, task: &Task, width: usize) -> Vec<DetailRow<'a>> {
-        let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
+    fn detail_notes<'a>(&'a self, notes: Vec<&Note>, width: usize) -> Vec<DetailRow<'a>> {
         let count = match notes.len() {
             0 => String::new(),
             n => n.to_string(),

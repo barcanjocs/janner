@@ -246,6 +246,9 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Char('r') => C::Resume,
         K::Char('{') => C::ShiftStart(-SHIFT_MINUTES),
         K::Char('}') => C::ShiftStart(SHIFT_MINUTES),
+        // On a project or an area: a note on it, its description.
+        K::Char('n') if sidebar && cursor.scope(pane).is_some() => C::Note,
+        K::Char('D') if sidebar && cursor.scope(pane).is_some() => C::Describe,
         // The rest are for tasks, in the list or its details.
         _ if sidebar => return None,
         K::Char('w') => C::WorkOnSelected,

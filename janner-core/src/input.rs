@@ -8,6 +8,7 @@ use crate::actions::Done;
 use crate::db::DbError;
 use crate::details::Field;
 use crate::planner::Planner;
+use crate::task::NoteOn;
 use crate::views::{Heading, Row, View};
 
 /// What the box is for: the line it holds goes there when saved.
@@ -45,6 +46,19 @@ pub enum Purpose {
     Calendars,
     /// A task's description (Markdown).
     Describe(i64),
+    /// A new note on a project or an area.
+    NoteOn(NoteOn),
+    /// A project's or an area's description.
+    DescribeOn(NoteOn),
+}
+
+/// "the project", as a box's title says what it's on.
+fn on_kind(on: NoteOn) -> &'static str {
+    match on {
+        NoteOn::Task(_) => "the task",
+        NoteOn::Project(_) => "the project",
+        NoteOn::Area(_) => "the area",
+    }
 }
 
 impl Purpose {
@@ -59,6 +73,8 @@ impl Purpose {
             Purpose::Note(_) => "New note".to_string(),
             Purpose::EditNote(_) => "Edit the note".to_string(),
             Purpose::Describe(_) => "Description".to_string(),
+            Purpose::NoteOn(on) => format!("New note on {}", on_kind(on)),
+            Purpose::DescribeOn(on) => format!("Description of {}", on_kind(on)),
             Purpose::Field(_, field) => field.title().to_string(),
             Purpose::Rename(_) => "Edit the project".to_string(),
             Purpose::AddDaily => "Add a daily".to_string(),
@@ -78,7 +94,11 @@ impl Purpose {
     pub fn multiline(self) -> bool {
         matches!(
             self,
-            Purpose::Note(_) | Purpose::EditNote(_) | Purpose::Describe(_)
+            Purpose::Note(_)
+                | Purpose::EditNote(_)
+                | Purpose::Describe(_)
+                | Purpose::NoteOn(_)
+                | Purpose::DescribeOn(_)
         )
     }
 
@@ -95,6 +115,8 @@ impl Purpose {
             Purpose::Calendars => "https://calendar.google.com/calendar/ical/…/basic.ics",
             Purpose::Note(_) => "what you did, tried, or learned",
             Purpose::Describe(_) => "what it is, what done looks like, links",
+            Purpose::NoteOn(_) => "progress, decisions, what changed",
+            Purpose::DescribeOn(_) => "what it's for, what done looks like, links",
             Purpose::Field(_, Field::Booked) => "mon 14:00 45m, wed, 16:00",
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
             Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
@@ -112,8 +134,10 @@ impl Purpose {
             Purpose::Rename(_) => {
                 "Enter saves · Esc cancels · @ sets its tasks' activity · Tab completes @"
             }
-            Purpose::Note(_) => "Enter saves · Shift+Enter new line · Esc cancels",
-            Purpose::Describe(_) => {
+            Purpose::Note(_) | Purpose::NoteOn(_) => {
+                "Enter saves · Shift+Enter new line · Esc cancels"
+            }
+            Purpose::Describe(_) | Purpose::DescribeOn(_) => {
                 "Enter saves · Shift+Enter new line · Esc cancels · empty takes it away"
             }
             Purpose::EditNote(_) => {
@@ -181,6 +205,12 @@ impl Planner {
             Purpose::Note(id) => self.note(id, text),
             Purpose::EditNote(note) => self.edit_note(note, text),
             Purpose::Describe(id) => self.describe(id, text),
+            Purpose::NoteOn(on) => self.note_on(on, text),
+            Purpose::DescribeOn(on) => match on {
+                NoteOn::Task(id) => self.describe(id, text),
+                NoteOn::Project(id) => self.describe_project(id, text),
+                NoteOn::Area(id) => self.describe_area(id, text),
+            },
             Purpose::Field(id, field) => self.edit_field(id, field, text),
             Purpose::Capture => self.capture(text),
             Purpose::Rename(id) => self.rename_project(id, text),

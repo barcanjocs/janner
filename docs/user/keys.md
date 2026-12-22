@@ -46,7 +46,10 @@ See [Tracking time](time.md).
 See [Tasks and projects](tasks.md).
 
 In the sidebar, `a`, `e`, `z`, `d` and `u` work on the selected project;
-the other task keys need the list.
+`n` writes a note on it and `D` its description (an area's too, on an
+area). The details show its page meanwhile, and `Shift+Tab` focuses it,
+to pick its description and notes with `j` `k` and open one with `e`.
+The other task keys need the list.
 
 ## Panes and views
 

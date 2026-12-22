@@ -470,6 +470,17 @@ impl Planner {
             .filter(move |n| n.on == NoteOn::Task(id))
     }
 
+    /// The description of what `on` is (a task, a project, an area), as
+    /// it's edited: empty when it has none.
+    pub fn description_of(&self, on: NoteOn) -> String {
+        match on {
+            NoteOn::Task(id) => self.task(id).and_then(|t| t.description.clone()),
+            NoteOn::Project(id) => self.project(Some(id)).and_then(|p| p.description.clone()),
+            NoteOn::Area(id) => self.area(Some(id)).and_then(|a| a.description.clone()),
+        }
+        .unwrap_or_default()
+    }
+
     /// The notes on `on` (a project, an area), newest first.
     pub fn notes_on(&self, on: NoteOn) -> impl Iterator<Item = &Note> {
         self.notes.iter().rev().filter(move |n| n.on == on)

@@ -90,6 +90,14 @@ impl Planner {
         items
     }
 
+    /// A project's or an area's items, on its page in the details: its
+    /// description, then its notes, newest first.
+    pub fn scope_items(&self, on: crate::task::NoteOn) -> Vec<Item> {
+        let mut items = vec![Item::Description];
+        items.extend(self.notes_on(on).map(|n| Item::Note(n.id)));
+        items
+    }
+
     /// `field` of `task` as it's edited: as quick add writes it, empty
     /// when it isn't set.
     pub fn field_text(&self, task: &Task, field: Field) -> String {

@@ -16,7 +16,7 @@ use super::*;
 use chrono::{Datelike, Local, Utc};
 use janner_core::db::Db;
 use janner_core::details::{self, Item};
-use janner_core::task::Status;
+use janner_core::task::{NoteOn, Status};
 use janner_core::views::week_start;
 
 static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -3058,4 +3058,107 @@ fn export_saves_the_project_shown_in_the_export_folder() {
         text.contains("## janner") && !text.contains("garden"),
         "{text}"
     );
+}
+
+#[test]
+fn a_projects_page_has_its_description_target_and_notes() {
+    let mut t = TestApp::new();
+    t.add("plant bulbs p:garden");
+    let garden = t.app.planner.projects()[0].id;
+    t.app.show_view(View::Project(Some(garden)));
+    t.app.focus = Pane::Sidebar;
+    // The page, before there's anything on it.
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("Add a description (D)"), "{screen}");
+
+    // D and n from the sidebar write on the project.
+    t.keys("D");
+    assert_eq!(
+        t.app.input.as_ref().unwrap().purpose.title(),
+        "Description of the project"
+    );
+    t.keys("Grow **food**.")
+        .key_with(KeyCode::Enter, KeyModifiers::SHIFT)
+        .key_with(KeyCode::Enter, KeyModifiers::SHIFT)
+        .keys("- [ ] order seeds")
+        .key(KeyCode::Enter);
+    t.keys("n").keys("Beds dug.").key(KeyCode::Enter);
+    let project = t.app.planner.projects()[0].clone();
+    assert_eq!(
+        project.description.as_deref(),
+        Some("Grow **food**.\n\n- [ ] order seeds")
+    );
+    assert_eq!(t.app.planner.notes_on(NoteOn::Project(garden)).count(), 1);
+    // A target from its line.
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" due:2027-03-01")
+        .key(KeyCode::Enter);
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("Grow food."), "{screen}");
+    assert!(screen.contains("[ ] order seeds"), "{screen}");
+    assert!(screen.contains("Beds dug."), "{screen}");
+    assert!(screen.contains("target 1 Mar 2027"), "{screen}");
+
+    // Shift+Tab: the page focused, on the note just written; its items
+    // picked as a task's are; e on the note opens it.
+    t.key(KeyCode::BackTab);
+    assert_eq!(t.app.focus, Pane::Details);
+    assert!(matches!(t.app.selected_item(), Some(Item::Note(_))));
+    t.keys("k");
+    assert_eq!(t.app.selected_item(), Some(Item::Description));
+    t.keys("j").keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "Beds dug.");
+    t.key(KeyCode::Esc);
+    // Still the page, not the list's task.
+    assert!(t.screen_at(140, 30).contains("Beds dug."));
+
+    // Its box ticks with a click, and undoes.
+    let (x, y) = find(&t, "order seeds");
+    click(&mut t, x - 4, y, Instant::now());
+    let description = |t: &TestApp| t.app.planner.projects()[0].description.clone().unwrap();
+    assert!(
+        description(&t).ends_with("- [x] order seeds"),
+        "{}",
+        description(&t)
+    );
+    t.keys("u");
+    assert!(description(&t).ends_with("- [ ] order seeds"));
+
+    // From the list, the details are the task's again.
+    t.key(KeyCode::Esc);
+    assert_eq!(t.app.focus, Pane::List);
+    assert!(!t.screen_at(140, 30).contains("Beds dug."));
+}
+
+#[test]
+fn an_areas_page_takes_a_description_and_notes() {
+    let mut t = TestApp::new();
+    t.add("fix the tap p:kitchen");
+    let kitchen = t.app.planner.projects()[0].id;
+    t.app.show_view(View::Project(Some(kitchen)));
+    t.app.focus = Pane::Sidebar;
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" a:Home")
+        .key(KeyCode::Enter);
+    let home = t.app.planner.areas()[0].id;
+    t.app.show_view(View::Area(home));
+    t.app.focus = Pane::Sidebar;
+    t.keys("D").keys("Where we live.").key(KeyCode::Enter);
+    t.keys("n").keys("Moving in May.").key(KeyCode::Enter);
+    assert_eq!(
+        t.app.planner.areas()[0].description.as_deref(),
+        Some("Where we live.")
+    );
+    let screen = t.screen_at(140, 30);
+    assert!(
+        screen.contains("Where we live.") && screen.contains("Moving in May."),
+        "{screen}"
+    );
+    // On a view that isn't a project or an area, n is for tasks.
+    t.app.show_view(View::Today);
+    t.app.focus = Pane::Sidebar;
+    t.keys("n");
+    assert!(t.app.input.is_none());
 }

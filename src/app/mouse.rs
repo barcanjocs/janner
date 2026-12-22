@@ -17,9 +17,11 @@ use ratatui::layout::{Position, Rect};
 
 use janner_core::settings::Divider;
 
+use super::details::Subject;
 use super::markdown::{Tick, ticked};
 use super::{App, Overlay, Pane};
 use janner_core::details::Item;
+use janner_core::task::NoteOn;
 
 /// Two clicks on the same thing this close together are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -279,11 +281,11 @@ impl App {
                 }
             }
             Target::Item(item) => {
-                let Some(task) = self.selected_task() else {
-                    return;
-                };
-                if let Some(index) = self.planner.items(task).iter().position(|i| *i == item) {
+                // On a project's or an area's page, it stays that.
+                let scope = self.scope().is_some();
+                if let Some(index) = self.item_index(item) {
                     self.focus = Pane::Details;
+                    self.details_of_sidebar = scope;
                     self.detail_item = index;
                     if double {
                         self.open_item();
@@ -297,26 +299,29 @@ impl App {
     /// selected task's description or one of its notes, and saves it.
     /// Undone like any edit.
     fn tick(&mut self, item: Item, tick: &Tick) {
-        let Some(task) = self.selected_task() else {
-            return;
+        let on = match self.subject() {
+            Some(Subject::Task(id)) => NoteOn::Task(id),
+            Some(Subject::Scope(on)) => on,
+            None => return,
         };
-        let id = task.id;
         let text = match item {
-            Item::Description => task.description.clone(),
+            Item::Description => Some(self.planner.description_of(on)),
             Item::Note(note) => self
                 .planner
                 .notes()
                 .iter()
                 .find(|n| n.id == note)
                 .map(|n| n.text.clone()),
-            _ => None,
+            Item::Field(_) => None,
         };
         let Some(text) = text.and_then(|text| ticked(&text, &tick.marker)) else {
             return;
         };
-        let result = match item {
-            Item::Note(note) => self.planner.edit_note(note, &text),
-            _ => self.planner.describe(id, &text),
+        let result = match (item, on) {
+            (Item::Note(note), _) => self.planner.edit_note(note, &text),
+            (_, NoteOn::Task(id)) => self.planner.describe(id, &text),
+            (_, NoteOn::Project(id)) => self.planner.describe_project(id, &text),
+            (_, NoteOn::Area(id)) => self.planner.describe_area(id, &text),
         };
         self.act(result);
     }

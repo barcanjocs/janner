@@ -295,6 +295,7 @@ pub const HELP_RIGHT: &[Group] = &[
             ("e  Enter", "details: edit the field"),
             ("Ctrl+D  Ctrl+U", "scroll the details"),
             ("Enter", "sidebar: open the list"),
+            ("n  D", "sidebar: note on, describe a project"),
             ("Backspace", "back to the sidebar"),
             ("↑↓  j k", "move"),
             ("Home End  g G", "first / last"),

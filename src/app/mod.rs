@@ -86,7 +86,10 @@ pub struct App {
     /// (the task, and the item when focused): `draw` scrolls to the item
     /// when that changes, and `Ctrl+D` `Ctrl+U` scroll it by hand.
     detail_scroll: Cell<usize>,
-    detail_seen: Cell<Option<(i64, Option<usize>)>>,
+    detail_seen: Cell<Option<(details::Subject, Option<usize>)>>,
+    /// The details were focused from the sidebar, so they show its
+    /// project's or area's page (details.rs).
+    details_of_sidebar: bool,
     /// The details' height on the last frame, for half a page.
     detail_height: Cell<usize>,
     /// The columns the input box's text wrapped to on the last frame, for
@@ -189,6 +192,7 @@ impl App {
             detail_item: 0,
             detail_scroll: Cell::new(0),
             detail_seen: Cell::new(None),
+            details_of_sidebar: false,
             detail_height: Cell::new(0),
             input_width: Cell::new(60),
             details_shown: Cell::new(true),
@@ -432,11 +436,17 @@ impl App {
     /// Runs `command` (a key's, or the palette's): true when Janner
     /// should quit.
     pub(super) fn run(&mut self, command: Command) -> bool {
+        // On a project's or an area's page, the details act as the
+        // sidebar does: n and D write on that.
+        let pane = match self.scope() {
+            Some(_) => Pane::Sidebar,
+            None => self.focus,
+        };
         let here = Here {
             planner: &mut self.planner,
             cursor: &mut self.cursor,
             settings: &mut self.settings,
-            pane: self.focus,
+            pane,
         };
         handle(here, command)
             .into_iter()
@@ -487,11 +497,15 @@ impl App {
             // Sidebar → list → details (when shown), and round.
             C::NextPane => match self.focus {
                 Pane::Sidebar => self.focus = Pane::List,
-                Pane::List if self.details_shown.get() => self.focus = Pane::Details,
+                Pane::List if self.details_shown.get() => self.focus_details(),
                 Pane::List | Pane::Details => self.focus = Pane::Sidebar,
             },
             C::PreviousPane => match self.focus {
-                Pane::Sidebar if self.details_shown.get() => self.focus = Pane::Details,
+                // From a project or an area, its page.
+                Pane::Sidebar if self.details_shown.get() => {
+                    self.focus = Pane::Details;
+                    self.details_of_sidebar = self.cursor.scope(Pane::Sidebar).is_some();
+                }
                 Pane::Sidebar | Pane::Details => self.focus = Pane::List,
                 Pane::List => self.focus = Pane::Sidebar,
             },
@@ -735,6 +749,16 @@ impl App {
         let (summary, task, note) = (done.summary.clone(), done.task, done.note);
         self.changed(done.change, done.summary);
         match self.planner.after_input(purpose, task, note) {
+            // A note just written on a project's or an area's page is
+            // picked there.
+            After::Nothing
+                if let Some(note) = note
+                    && self.scope().is_some() =>
+            {
+                if let Some(at) = self.item_index(Item::Note(note)) {
+                    self.detail_item = at;
+                }
+            }
             After::Keep | After::Nothing => {}
             After::LastRow => self.select_end(true),
             After::Show(view) => {

@@ -223,6 +223,26 @@ how many open tasks it has.
   project. A project with time tracked on its tasks can't be deleted,
   only archived, so the time keeps its project.
 
+## A project's page
+
+With a project picked in the sidebar, the details are its page: how many
+tasks it has open, its target, then its description and its notes, as a
+task's are (see [Notes](views.md#notes)).
+
+- `D` writes its **description**: what it's for, what done looks like,
+  in Markdown, as a task's. Empty takes it away.
+- `n` writes a **note** on it: progress and decisions about the project
+  as a whole, kept under the day and time it was written.
+- Its **target** is `due:` on its line (`e`). Past it with tasks still
+  open, the page says so in red.
+- `Shift+Tab` from the sidebar focuses the page: `j` `k` pick the
+  description or a note, `e` opens it, and an emptied note is deleted.
+  A click picks one too, and a click on a `- [ ]` box ticks it.
+
+An area has a page the same way, with its own description and notes.
+All of it is in the [export](cli.md#export), and the
+[commands](cli.md#describe) write it too.
+
 ## Project colours
 
 Each project has a dot beside its name: in the sidebar, on its heading in

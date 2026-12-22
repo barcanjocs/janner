@@ -448,6 +448,11 @@ impl<'a> Views<'a> {
                 Tone::Detail,
             ),
         ];
+        if let View::Project(Some(id)) = view
+            && let Some(target) = planner.project(Some(id)).and_then(|p| p.target)
+        {
+            said.push(target_said(target, planner.today(), !open.is_empty()));
+        }
         let estimated = open
             .iter()
             .filter_map(|t| t.estimate_minutes)
@@ -822,6 +827,27 @@ impl Planner {
             facts.push((name, day(done)));
         }
         facts
+    }
+}
+
+/// A project's target date as its summary says it: when, and how far
+/// off; past it with tasks `open`, said as gone wrong.
+pub fn target_said(target: NaiveDate, today: NaiveDate, open: bool) -> Said {
+    let when = fmt_day(target, today);
+    let days = (target - today).num_days();
+    let away = |days: i64| match days {
+        1 => "1 day".to_string(),
+        2..14 => format!("{days} days"),
+        _ => plural(((days + 3) / 7) as usize, "week"),
+    };
+    match days {
+        ..0 if open => Said::new(
+            format!("past its target, {when} ({} ago)", away(-days)),
+            Tone::Bad,
+        ),
+        ..0 => Said::new(format!("target was {when}"), Tone::Detail),
+        0 => Said::new("target today", Tone::Warn),
+        _ => Said::new(format!("target {when} (in {})", away(days)), Tone::Detail),
     }
 }
 
