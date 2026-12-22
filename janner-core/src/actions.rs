@@ -298,11 +298,24 @@ impl Planner {
             true => Status::Todo,
             false => status,
         };
+        // Closing it closes its open subtasks too (Db::set_status).
+        let open_subtasks = match status.is_closed() && !task.status.is_closed() {
+            true => self
+                .tasks()
+                .iter()
+                .filter(|t| t.parent_id == Some(id) && !t.status.is_closed())
+                .count(),
+            false => 0,
+        };
+        let with = match open_subtasks {
+            0 => String::new(),
+            n => format!(" and its {}", plural(n, "open subtask")),
+        };
         let mut summary = match status {
             Status::Todo => format!("Reopened {}.", task.title),
             Status::Doing => format!("Started {}.", task.title),
-            Status::Done => format!("Finished {}.", task.title),
-            Status::Dropped => format!("Dropped {}.", task.title),
+            Status::Done => format!("Finished {}{with}.", task.title),
+            Status::Dropped => format!("Dropped {}{with}.", task.title),
         };
         if let Some(rule) = task.repeat
             && status.is_closed()
@@ -1257,6 +1270,47 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_task_closes_its_open_subtasks_in_one_undo() {
+        let mut tmp = Tmp::new();
+        let id = tmp
+            .act(|p| p.add("write the paper p:paper", None))
+            .task
+            .unwrap();
+        let mut subs = Vec::new();
+        for title in ["draft", "figures", "references"] {
+            subs.push(tmp.act(|p| p.add(title, Some(id))).task.unwrap());
+        }
+        // One already done stays as it was.
+        tmp.act(|p| p.toggle_status(subs[0], Status::Done));
+        let status = |p: &Planner, id: i64| p.task(id).unwrap().status;
+        let done = tmp.act(|p| p.toggle_status(id, Status::Done));
+        assert_eq!(
+            done.summary,
+            "Finished write the paper and its 2 open subtasks."
+        );
+        for &sub in &subs {
+            assert_eq!(status(&tmp.planner, sub), Status::Done);
+        }
+        // One undo: the task and the two subtasks open again; the first
+        // stays done.
+        tmp.planner.undo().unwrap();
+        assert_eq!(status(&tmp.planner, id), Status::Todo);
+        assert_eq!(status(&tmp.planner, subs[0]), Status::Done);
+        assert_eq!(status(&tmp.planner, subs[1]), Status::Todo);
+        assert_eq!(status(&tmp.planner, subs[2]), Status::Todo);
+        // Dropped, they're dropped; reopened, they stay so.
+        let dropped = tmp.act(|p| p.toggle_status(id, Status::Dropped));
+        assert_eq!(
+            dropped.summary,
+            "Dropped write the paper and its 2 open subtasks."
+        );
+        assert_eq!(status(&tmp.planner, subs[2]), Status::Dropped);
+        tmp.act(|p| p.toggle_status(id, Status::Dropped));
+        assert_eq!(status(&tmp.planner, id), Status::Todo);
+        assert_eq!(status(&tmp.planner, subs[2]), Status::Dropped);
+    }
+
+    #[test]
     fn actions_say_what_they_did_and_about_which_task() {
         let mut tmp = Tmp::new();
         let added = tmp.act(|p| p.add("call the bank p:home", None));
@@ -1273,7 +1327,10 @@ mod tests {
         assert!(noted.note.is_some());
 
         let done = tmp.act(|p| p.toggle_status(id, Status::Done));
-        assert_eq!(done.summary, "Finished call the bank.");
+        assert_eq!(
+            done.summary,
+            "Finished call the bank and its 1 open subtask."
+        );
         // Again: back to to do.
         let reopened = tmp.act(|p| p.toggle_status(id, Status::Done));
         assert_eq!(reopened.summary, "Reopened call the bank.");

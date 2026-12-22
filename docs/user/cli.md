@@ -216,7 +216,8 @@ garden is due 2027-03-01
 
 Marks the tasks given done, or the current task (see *current*) when no
 id is given, as `x` does: work running on one stops, and a repeating
-task's next one is made and printed after a `Next:`. Every id is checked
+task's next one is made and printed after a `Next:`. A task's open
+subtasks are done with it, each printed under it. Every id is checked
 first, so a typo marks none.
 
 ```

@@ -111,7 +111,8 @@ COMMANDS
                                      (a day as due: takes it; none clears)
   janner done [<id>] ...             mark tasks done (else the current one);
                                      stops work on them, and a repeating
-                                     task's next one is made and printed
+                                     task's next one is made and printed;
+                                     open subtasks are done with it
   janner book <id> <when>            book time to work on a task, as quick
                                      add's on: takes it: mon, mon 14:00,
                                      mon 14:00 45m, 14:00 (today); several
@@ -855,16 +856,28 @@ fn done(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, S
         data.task(id)?;
     }
     let mut made = Vec::new();
+    // Its open subtasks, done with it.
+    let mut with = Vec::new();
     for &id in &ids {
+        let open = data
+            .tasks
+            .iter()
+            .filter(|t| t.parent_id == Some(id) && !t.status.is_closed())
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
         let change = db
             .set_status(id, Status::Done, today)
             .map_err(|e| e.to_string())?;
         made.extend_from_slice(change.created_tasks());
+        with.push(open);
     }
     let data = Data::load(db)?;
     let mut lines = Vec::new();
-    for &id in &ids {
+    for (&id, with) in ids.iter().zip(&with) {
         lines.push(format!("Done: {}", data.line(data.task(id)?, today)));
+        for &sub in with {
+            lines.push(format!("  with it: {}", data.line(data.task(sub)?, today)));
+        }
     }
     // Only the next task itself: its subtasks' copies come with it.
     for &id in &made {

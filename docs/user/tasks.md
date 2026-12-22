@@ -70,6 +70,9 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
   task to another project moves its subtasks too.
 - A subtask can't repeat; its task can.
 - A task shows how many of its subtasks are finished, like `1/3`.
+- Finishing a task (`x`) finishes its open subtasks with it, and
+  dropping it drops them; one `u` undoes it all. Reopening the task
+  leaves them as they are.
 - Deleting a task deletes its subtasks.
 
 ## Repeating tasks

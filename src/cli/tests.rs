@@ -345,10 +345,13 @@ fn done_on_a_repeating_task_prints_the_next_one() {
     cli.ok(&["add", "--under", &id.to_string(), "fill the can"]);
     let out = cli.ok(&["done", &id.to_string()]);
     let lines = out.lines().collect::<Vec<_>>();
-    assert_eq!(lines.len(), 2, "{out}");
+    assert_eq!(lines.len(), 3, "{out}");
     assert!(lines[0].starts_with(&format!("Done: {id}  [x] water plants")));
+    // Its open subtask, done with it; the next one's is open.
+    assert!(lines[1].starts_with("  with it: "), "{out}");
+    assert!(lines[1].contains("[x] fill the can"), "{out}");
     assert!(
-        lines[1].contains("[ ] water plants due:2026-12-23 every:week"),
+        lines[2].contains("[ ] water plants due:2026-12-23 every:week"),
         "{out}"
     );
 }

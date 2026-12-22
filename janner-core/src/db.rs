@@ -631,6 +631,21 @@ impl Db {
                 }
             }
         }
+        // Done or dropped, its open subtasks are too, in the same change
+        // (one undo): a closed task holds nothing left open.
+        if status.is_closed() && !before.status.is_closed() {
+            for mut sub in subtasks(&tx, id)? {
+                if sub.status.is_closed() {
+                    continue;
+                }
+                if !change.tasks_before.iter().any(|t| t.id == sub.id) {
+                    change.tasks_before.push(sub.clone());
+                }
+                sub.status = status;
+                sub.done_at = Some(now());
+                upsert_task(&tx, &sub)?;
+            }
+        }
         upsert_task(&tx, &changed)?;
         // Done or dropped, its work stops.
         if status.is_closed()
