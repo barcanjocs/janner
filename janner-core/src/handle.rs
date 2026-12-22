@@ -538,6 +538,19 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
 
 /// A project's line as it's edited: name, `@activity`, `a:area`,
 /// `c:colour`, `due:` its target.
+/// What opens to edit `on`'s name and fields, from its page: a
+/// project's line (as `e` in the sidebar), an area's name.
+pub fn edit_line(planner: &Planner, on: NoteOn) -> Option<(Purpose, String)> {
+    match on {
+        NoteOn::Project(id) => Some((Purpose::Rename(id), project_line(planner, id))),
+        NoteOn::Area(id) => Some((
+            Purpose::RenameArea(id),
+            planner.area(Some(id))?.name.clone(),
+        )),
+        NoteOn::Task(_) => None,
+    }
+}
+
 fn project_line(planner: &Planner, id: i64) -> String {
     let Some(project) = planner.project(Some(id)) else {
         return String::new();

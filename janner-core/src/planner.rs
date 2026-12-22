@@ -470,17 +470,6 @@ impl Planner {
             .filter(move |n| n.on == NoteOn::Task(id))
     }
 
-    /// How many of the lines a project's or an area's summary starts
-    /// with go above its description on its page, as a task's title and
-    /// status do: its name, its open tasks and (a project's) its target.
-    pub fn page_head(&self, on: NoteOn) -> usize {
-        let target = match on {
-            NoteOn::Project(id) => self.project(Some(id)).and_then(|p| p.target).is_some(),
-            NoteOn::Area(_) | NoteOn::Task(_) => false,
-        };
-        2 + usize::from(target)
-    }
-
     /// The description of what `on` is (a task, a project, an area), as
     /// it's edited: empty when it has none.
     pub fn description_of(&self, on: NoteOn) -> String {
@@ -1093,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_summary_says_the_time_worked_on_it() {
+    fn a_projects_page_says_the_time_worked_on_it() {
         let mut tmp = Tmp::new();
         let done = tmp.planner.add_project("garden @outdoors").unwrap();
         tmp.planner.record(done.change).unwrap();
@@ -1104,16 +1093,17 @@ mod tests {
             .find(|p| p.name == "garden")
             .unwrap()
             .id;
-        let texts = |p: &Planner| {
-            crate::views::Views::new(p, false)
-                .summary(crate::views::View::Project(Some(garden)), &[])
-                .into_iter()
-                .map(|s| s.text)
-                .collect::<Vec<_>>()
-        };
-        let said = texts(&tmp.planner);
-        assert!(said.contains(&"@outdoors".to_string()), "{said:?}");
-        assert!(said.contains(&"not worked on yet".to_string()), "{said:?}");
+        let on = crate::task::NoteOn::Project(garden);
+        let facts = |p: &Planner| p.page(on).unwrap().facts;
+        let page = tmp.planner.page(on).unwrap();
+        assert!(
+            page.fields
+                .iter()
+                .any(|(n, v)| *n == "activity" && v.as_ref().unwrap().text == "outdoors"),
+            "{page:?}"
+        );
+        // Not worked on: no spent, as a task's.
+        assert!(!facts(&tmp.planner).iter().any(|(n, _)| *n == "spent"));
         // Worked on: said, with when.
         let done = tmp.planner.capture("weed the beds p:garden").unwrap();
         tmp.planner.record(done.change).unwrap();
@@ -1126,13 +1116,12 @@ mod tests {
             .id;
         let done = tmp.planner.work_on(id).unwrap();
         tmp.planner.record(done.change).unwrap();
-        let said = texts(&tmp.planner);
+        let facts = facts(&tmp.planner);
         assert!(
-            said.iter()
-                .any(|s| s.starts_with("worked 0m in all, since today")),
-            "{said:?}"
+            facts.contains(&("spent", "0m since today".to_string())),
+            "{facts:?}"
         );
-        assert!(said.contains(&"last worked today".to_string()), "{said:?}");
+        assert!(facts.contains(&("last", "today".to_string())), "{facts:?}");
     }
 
     #[test]

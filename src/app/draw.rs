@@ -887,58 +887,51 @@ impl App {
         lines
     }
 
-    /// A project's or an area's page: what its summary says (its open
-    /// tasks, its target), its description and its notes; `D` and `n`
-    /// write them.
+    /// A project's or an area's page, as a task's details are laid out
+    /// (janner_core::page): its name and status, its description, its
+    /// fields and facts, its notes. Its name and fields are its line
+    /// (`e` opens it); `D` and `n` write the rest.
     pub(super) fn scope_details(&self, on: NoteOn, width: usize) -> Vec<DetailRow<'_>> {
-        let summary = self
-            .view_summary()
-            .into_iter()
-            .enumerate()
-            .flat_map(|(i, line)| {
-                // Its name as a title, the rest wrapped under it.
-                let text = line
-                    .spans
-                    .iter()
-                    .map(|s| s.content.as_ref())
-                    .collect::<String>();
-                let style = match i {
-                    0 => theme::TITLE,
-                    _ => line.spans.first().map_or(theme::DETAIL, |s| s.style),
-                };
-                wrap_text(&text, width).into_iter().map(move |row| {
-                    let line = Line::from(Span::styled(row.trim_end().to_string(), style));
-                    (i, (line, None, None))
-                })
-            })
-            .collect::<Vec<(usize, DetailRow)>>();
-        let description = match on {
-            NoteOn::Project(id) => self
-                .planner
-                .project(Some(id))
-                .and_then(|p| p.description.clone()),
-            NoteOn::Area(id) => self
-                .planner
-                .area(Some(id))
-                .and_then(|a| a.description.clone()),
-            NoteOn::Task(id) => self.planner.task(id).and_then(|t| t.description.clone()),
+        let Some(page) = self.planner.page(on) else {
+            return Vec::new();
         };
-        // Its name, open tasks and target, then its description, as a
-        // task's title and status come before its own; then the rest.
-        let head = self.planner.page_head(on);
-        let mut lines = Vec::new();
-        let mut rest = Vec::new();
-        for (i, line) in summary {
-            match i < head {
-                true => lines.push(line),
-                false => rest.push(line),
-            }
-        }
+        let line = Some(Item::Line);
+        let mut lines = wrap_text(&page.title, width)
+            .into_iter()
+            .map(|row| {
+                let title = Line::from(Span::styled(row.trim_end().to_string(), theme::TITLE));
+                (title, line, None)
+            })
+            .collect::<Vec<DetailRow>>();
+        lines.push((
+            Line::from(Span::styled(page.status.text, tone_style(page.status.tone))),
+            None,
+            None,
+        ));
         lines.push((Line::default(), None, None));
+        let description = match self.planner.description_of(on) {
+            text if text.is_empty() => None,
+            text => Some(text),
+        };
         lines.extend(self.detail_description(description.as_deref(), width));
-        if !rest.is_empty() {
-            lines.push((Line::default(), None, None));
-            lines.extend(rest);
+        // Its fields as a task's: unset ones only while the pane has the
+        // keys, to set; then the facts.
+        let row = |name: &'static str, value: Span<'static>| {
+            Line::from(vec![
+                Span::styled(format!("{name:<10}"), theme::DETAIL),
+                value,
+            ])
+        };
+        for (name, value) in page.fields {
+            let value = match value {
+                Some(said) => Span::styled(said.text, tone_style(said.tone)),
+                None if self.focus == Pane::Details => Span::styled("—", theme::NONE),
+                None => continue,
+            };
+            lines.push((row(name, value), line, None));
+        }
+        for (name, value) in page.facts {
+            lines.push((row(name, Span::raw(value)), None, None));
         }
         let notes = self.planner.notes_on(on).collect::<Vec<_>>();
         lines.extend(self.detail_notes(notes, width));

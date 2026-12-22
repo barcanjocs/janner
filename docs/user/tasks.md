@@ -225,9 +225,12 @@ how many open tasks it has.
 
 ## A project's page
 
-With a project picked in the sidebar, the details are its page: how many
-tasks it has open, its target, then its description and its notes, as a
-task's are (see [Notes](views.md#notes)).
+With a project picked in the sidebar, the details are its page, laid out
+as a task's: its name, how many tasks it has open, its description, its
+fields (area, target, activity), the time on it (estimated, spent, this
+week, last worked, booked, done, added), then its notes (see
+[Notes](views.md#notes)). Its name and fields are its line: a double
+click (or `e` on them) opens it to edit.
 
 A project opens with no task selected, so its page stays in the details
 in the list too, till `j` or `k` (or a click) picks a task; `Esc`, or a

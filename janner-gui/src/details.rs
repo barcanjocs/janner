@@ -131,10 +131,15 @@ impl Janner {
             .into_any_element()
     }
 
-    /// A project's or an area's page: its summary (its open tasks, its
-    /// target), its description and its notes, picked and opened as a
-    /// task's are.
+    /// A project's or an area's page, laid out as a task's details
+    /// (janner_core::page): its name and status, its description, its
+    /// fields and facts, its notes. Its name and fields are its line: a
+    /// click picks them, a double click (or `e`) opens it.
     pub fn scope_details(&self, on: NoteOn, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Some(page) = self.planner.page(on) else {
+            return div().into_any_element();
+        };
         let items = self.planner.scope_items(on);
         let picked = (self.pane == Pane::Details)
             .then(|| {
@@ -144,51 +149,64 @@ impl Janner {
             })
             .flatten();
         let picking = Picking { items, picked };
-        let rows = match self.cursor.view {
-            janner_core::views::View::Week | janner_core::views::View::Month => {
-                self.cursor.columns.concat()
-            }
-            _ => self.cursor.rows.clone(),
-        };
-        let said = self.views().summary(self.cursor.view, &rows);
+        let line_index = picking.index(Item::Line);
+        let line_picked = picking.is(Item::Line);
+        let title = div()
+            .id("title")
+            .text_lg()
+            .font_semibold()
+            .rounded_sm()
+            .px_1()
+            .when(line_picked, |t| t.bg(theme.list_active))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.pick_item(line_index, event.click_count(), window, cx)
+            }))
+            .child(page.title);
+        let status = div()
+            .px_1()
+            .pb_3()
+            .text_sm()
+            .text_color(style::tone(page.status.tone, cx))
+            .child(page.status.text);
         let description = match self.planner.description_of(on) {
             text if text.is_empty() => None,
             text => Some(text),
         };
-        // Its name, open tasks and target, then its description, as a
-        // task's title and status come before its own; then the rest.
-        let head = self.planner.page_head(on);
-        let lines = said
+        // The fields, set or not, each picking (and opening) the line.
+        let fields = page
+            .fields
             .into_iter()
             .enumerate()
-            .map(|(i, said)| {
-                (
-                    i,
+            .map(|(i, (name, value))| {
+                let tone = value.as_ref().map(|said| said.tone);
+                div().child(
                     div()
-                        .when(i == 0, |line| line.text_lg().font_semibold())
-                        .text_color(style::tone(said.tone, cx))
-                        .child(said.text),
+                        .id(ElementId::named_usize("page-field", i))
+                        .rounded_sm()
+                        .px_1()
+                        .when(line_picked, |r| r.bg(theme.list_active))
+                        .hover(|r| r.bg(theme.list_hover))
+                        .when_some(tone, |r, tone| r.text_color(style::tone(tone, cx)))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            this.pick_item(line_index, event.click_count(), window, cx)
+                        }))
+                        .child(row(&theme, name, value.map(|said| said.text))),
                 )
             })
             .collect::<Vec<_>>();
-        let (top, rest): (Vec<_>, Vec<_>) = lines.into_iter().partition(|(i, _)| *i < head);
+        let facts = page
+            .facts
+            .into_iter()
+            .map(|(name, value)| div().px_1().child(row(&theme, name, Some(value))))
+            .collect::<Vec<_>>();
         div()
             .v_flex()
             .gap_1()
-            .child(
-                div()
-                    .v_flex()
-                    .gap_1()
-                    .pb_3()
-                    .children(top.into_iter().map(|(_, line)| line)),
-            )
+            .child(title)
+            .child(status)
             .children(self.details_description(on, description, &picking, cx))
-            .child(
-                div()
-                    .v_flex()
-                    .gap_1()
-                    .children(rest.into_iter().map(|(_, line)| line)),
-            )
+            .children(fields)
+            .children(facts)
             .child(div().v_flex().gap_1().px_1().children(self.details_notes(
                 self.planner.notes_on(on).cloned().collect(),
                 &picking,

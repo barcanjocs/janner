@@ -29,6 +29,7 @@ pub mod files;
 pub mod handle;
 pub mod input;
 pub mod lock;
+pub mod page;
 pub mod planner;
 pub mod pomodoro;
 pub mod quick_add;

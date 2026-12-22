@@ -265,6 +265,10 @@ impl Janner {
                     note.map(|n| n.text.clone()).unwrap_or_default(),
                 )
             }
+            (Item::Line, Some(on), _) => match janner_core::handle::edit_line(&self.planner, on) {
+                Some(line) => line,
+                None => return,
+            },
             (Item::Description, Some(on), _) => {
                 (Purpose::DescribeOn(on), self.planner.description_of(on))
             }

@@ -92,7 +92,14 @@ impl App {
                 let text = note.map(|n| n.text.clone()).unwrap_or_default();
                 (Purpose::EditNote(id), text)
             }
+            (Subject::Scope(on), Item::Line) => {
+                match janner_core::handle::edit_line(&self.planner, on) {
+                    Some(line) => line,
+                    None => return,
+                }
+            }
             (Subject::Scope(on), _) => (Purpose::DescribeOn(on), self.planner.description_of(on)),
+            (Subject::Task(_), Item::Line) => return,
             (Subject::Task(id), Item::Field(field)) => {
                 let Some(task) = self.planner.task(id) else {
                     return;

@@ -3101,7 +3101,8 @@ fn a_projects_page_has_its_description_target_and_notes() {
     assert!(screen.contains("Grow food."), "{screen}");
     assert!(screen.contains("[ ] order seeds"), "{screen}");
     assert!(screen.contains("Beds dug."), "{screen}");
-    assert!(screen.contains("target 1 Mar 2027"), "{screen}");
+    // Its fields as a task's: the target among them.
+    assert!(screen.contains("target    1 Mar 2027 (in"), "{screen}");
 
     // Shift+Tab: the page focused, on the note just written; its items
     // picked as a task's are; e on the note opens it.
@@ -3192,7 +3193,7 @@ fn a_project_opens_with_no_task_picked_and_esc_lets_go() {
     let screen = t.screen_at(140, 30);
     let at = |text: &str| screen.lines().position(|l| l.contains(text)).unwrap();
     assert!(at("3 tasks open") < at("Bulbs and beds."), "{screen}");
-    assert!(at("Bulbs and beds.") < at("not worked on yet"), "{screen}");
+    assert!(at("Bulbs and beds.") < at("added"), "{screen}");
     t.keys("j");
     // Elsewhere a row stays picked: Esc does nothing in the Inbox.
     t.app.show_view(View::Project(None));

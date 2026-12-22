@@ -28,6 +28,9 @@ pub enum Item {
     Description,
     /// A note, by id.
     Note(i64),
+    /// A project's or an area's name and fields, on its page: opened, its
+    /// line (`handle::edit_line`).
+    Line,
 }
 
 impl Field {
@@ -91,9 +94,10 @@ impl Planner {
     }
 
     /// A project's or an area's items, on its page in the details: its
-    /// description, then its notes, newest first.
+    /// name and fields (its line), its description, then its notes,
+    /// newest first.
     pub fn scope_items(&self, on: crate::task::NoteOn) -> Vec<Item> {
-        let mut items = vec![Item::Description];
+        let mut items = vec![Item::Line, Item::Description];
         items.extend(self.notes_on(on).map(|n| Item::Note(n.id)));
         items
     }
