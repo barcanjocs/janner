@@ -95,6 +95,18 @@ impl App {
                 }
                 return;
             }
+            // A subtask's project, its task's: opened, it goes there, on
+            // the subtask (it moves with its task, not on its own).
+            (Shown::Task(id), Item::Field(Field::Project))
+                if let Some(task) = self.planner.task(id)
+                    && task.parent_id.is_some() =>
+            {
+                let project = self.planner.top_of(task).project_id;
+                self.show_view(janner_core::views::View::Project(project));
+                self.cursor.select(janner_core::views::Row::Task(id), false);
+                self.set_focus(Pane::List);
+                return;
+            }
             (Shown::Task(id), Item::Field(field)) => {
                 let Some(task) = self.planner.task(id) else {
                     return;

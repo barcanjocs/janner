@@ -638,7 +638,10 @@ impl Planner {
                 .parent_id
                 .and_then(|p| self.task(p))
                 .map(|p| p.title.clone()),
-            Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
+            // A subtask's is its task's.
+            Field::Project => self
+                .project(self.top_of(task).project_id)
+                .map(|p| p.name.clone()),
             Field::Booked => {
                 let slots = self
                     .bookings_of(task.id)

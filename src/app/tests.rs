@@ -1139,7 +1139,7 @@ fn the_details_edit_a_tasks_fields() {
 }
 
 #[test]
-fn a_subtask_has_no_project_or_repeat_to_edit() {
+fn a_subtask_shows_its_tasks_project_and_has_no_repeat() {
     let mut t = TestApp::new();
     t.add("release p:jiary")
         .select("release")
@@ -1147,12 +1147,30 @@ fn a_subtask_has_no_project_or_repeat_to_edit() {
         .keys("notes")
         .key(KeyCode::Enter);
     let sub = t.app.selected_task().unwrap();
-    let fields = details::fields(sub);
-    assert!(!fields.contains(&Field::Project));
+    let sub = sub.clone();
+    let fields = details::fields(&sub);
     assert!(!fields.contains(&Field::Repeat));
-    // Its task instead, the parent.
-    assert!(fields.contains(&Field::Parent));
-    assert_eq!(fields.len(), 6);
+    // Its task, the parent, then its project: its task's.
+    assert_eq!(fields[1..3], [Field::Parent, Field::Project]);
+    assert_eq!(fields.len(), 7);
+    assert_eq!(
+        t.app.planner.field_value(&sub, Field::Project).as_deref(),
+        Some("jiary")
+    );
+    // Opened, it goes to the project, on the subtask; nothing to edit.
+    t.app.show_view(View::Today);
+    assert!(t.app.cursor.go_to(&t.app.planner, sub.id));
+    t.key(KeyCode::Tab);
+    for _ in 0..10 {
+        if t.app.selected_item() == Some(Item::Field(Field::Project)) {
+            break;
+        }
+        t.keys("j");
+    }
+    t.keys("e");
+    assert!(t.app.input.is_none());
+    assert!(matches!(t.app.cursor.view, View::Project(Some(_))));
+    assert_eq!(t.app.selected_task().map(|t| t.id), Some(sub.id));
 }
 
 #[test]

@@ -74,8 +74,10 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
   Tomorrow, Week, Month) and in the Overview's groups (Missed, Overdue,
   Needs booking, In progress) on its own, as a task, naming its project.
   Where its task is listed too, it shows under it instead, once.
-- A subtask's details have its task as a field, `parent`, where a task
-  has its project: `e` on it (or a double click) goes to the task.
+- A subtask's details have its task as a field, `parent`, then its
+  `project`, its task's: `e` on either (or a double click) goes there,
+  the task or the project's list. A subtask moves with its task, so its
+  project isn't edited on its own.
 - Finishing a task (`x`) finishes its open subtasks with it, and
   dropping it drops them; one `u` undoes it all. Reopening the task
   leaves them as they are.

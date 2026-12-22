@@ -96,14 +96,15 @@ impl Field {
     }
 }
 
-/// The fields `task` has, in order. A subtask's project and repeat are
-/// its task's, so it has neither; it has its task, its parent.
+/// The fields `task` has, in order. A subtask has its task, its parent;
+/// its project is its task's (shown, opened to go there, not edited),
+/// and it has no repeat.
 pub fn fields(task: &Task) -> Vec<Field> {
     let top = task.parent_id.is_none();
     [
         (Field::Title, true),
         (Field::Parent, !top),
-        (Field::Project, top),
+        (Field::Project, true),
         (Field::Booked, true),
         (Field::Due, true),
         (Field::Estimate, true),

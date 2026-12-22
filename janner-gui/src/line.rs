@@ -277,6 +277,18 @@ impl Janner {
             (Item::Description, Some(on), _) => {
                 (Purpose::DescribeOn(on), self.planner.description_of(on))
             }
+            // A subtask's project, its task's: opened, it goes there, on
+            // the subtask (it moves with its task, not on its own).
+            (Item::Field(Field::Project), None, Some(task)) if task.parent_id.is_some() => {
+                let project = self.planner.top_of(&task).project_id;
+                self.show_view(janner_core::views::View::Project(project), cx);
+                self.cursor
+                    .select(janner_core::views::Row::Task(task.id), false);
+                self.set_pane(Pane::List);
+                self.scroll_to_selection();
+                cx.notify();
+                return;
+            }
             // A subtask's task: opened, it goes there.
             (Item::Field(Field::Parent), None, Some(task)) => {
                 if let Some(parent) = task.parent_id {
