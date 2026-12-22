@@ -1296,14 +1296,18 @@ mod tests {
         );
         assert!(!tmp.planner.nested(&today_rows, 1));
         assert_eq!(tmp.planner.open_listed(&today_rows).len(), 1);
-        // It says its project and its task.
+        // It names its project (its task's), as a task does.
         let task = tmp.planner.task(figures).unwrap().clone();
         let said = Views::new(&tmp.planner, false)
             .row_details(&task, Some(Heading::Day(today)), true)
             .into_iter()
             .map(|s| s.text)
             .collect::<Vec<_>>();
-        assert_eq!(said[..2], ["research", "of write the paper"]);
+        assert_eq!(said[0], "research");
+        assert!(
+            !said.iter().any(|s| s.contains("write the paper")),
+            "{said:?}"
+        );
         // The one missed: under Missed, on its own.
         let overview = rows(&tmp.planner, View::Overview);
         let missed = overview
