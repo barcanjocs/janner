@@ -65,6 +65,9 @@ pub struct App {
     /// tests, which keep theirs in memory.
     settings: Settings,
     settings_path: Option<std::path::PathBuf>,
+    /// Where `:export` saves (export.rs); none in tests unless they set
+    /// one.
+    pub(super) export_dir: Option<std::path::PathBuf>,
     /// The calendars kept fresh (calendar.rs), once the data dir's known.
     calendars: Option<janner_core::calendar::Sync>,
     /// When a use with work running was last noted (`last_active`).
@@ -177,6 +180,7 @@ impl App {
             hits: RefCell::default(),
             settings: Settings::default(),
             settings_path: None,
+            export_dir: None,
             calendars: None,
             noted_active: None,
             dragging: None,
@@ -210,6 +214,8 @@ impl App {
         }
         self.calendars = path.parent().map(janner_core::calendar::Sync::new);
         self.settings_path = Some(path);
+        // Set up with the settings: only a real run saves exports.
+        self.export_dir = janner_core::export::default_dir();
         self.catch_up_calendars();
     }
 
@@ -453,6 +459,12 @@ impl App {
             }
             Effect::Select(row) => self.cursor.select(row, true),
             Effect::Undone => self.rating = None,
+            Effect::Export(export) => {
+                match janner_core::export::save_and_say(self.export_dir.as_deref(), &export) {
+                    Ok(said) => self.notice(said),
+                    Err(said) => self.error(said),
+                }
+            }
             Effect::Then(then) => {
                 let more = then(&mut self.planner, &mut self.cursor, &mut self.settings);
                 return more.into_iter().any(|effect| self.apply(effect));

@@ -20,8 +20,9 @@ use janner_core::quick_add;
 use janner_core::task::{Booking, Note, Project, Section, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
-pub const COMMANDS: [&str; 11] = [
-    "current", "find", "show", "add", "rename", "describe", "note", "done", "book", "work", "stop",
+pub const COMMANDS: [&str; 12] = [
+    "current", "find", "show", "export", "add", "rename", "describe", "note", "done", "book",
+    "work", "stop",
 ];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
@@ -30,6 +31,8 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
   janner find [--all] <words>      tasks whose title or project has every word
                                    (open ones; --all: done and dropped too)
   janner show <id>                 a task, its subtasks and its notes
+  janner export <project>          a project, all of it, as Markdown (its
+                                   name, or inbox; > a file to keep it)
   janner add [--under <id>] <line>...
                                    a task per line, in quick add's syntax;
                                    --under makes them subtasks. Prints the ids.
@@ -60,6 +63,9 @@ COMMANDS
   janner find [--all] <words>        open tasks whose title or project has
                                      every word (--all: done/dropped too)
   janner show <id>                   a task, its subtasks and its notes
+  janner export "<project>"          a whole project as Markdown: every
+                                     task (done and dropped too), with
+                                     descriptions, notes, bookings and time
   janner add [--under <id>] "<line>" ...
                                      one task per argument; prints the new
                                      ids, one per line. --under <id> makes
@@ -215,6 +221,7 @@ pub fn run(
         "current" => current(db, rest, today)?,
         "find" => find(db, rest, today)?,
         "show" => show(db, rest, today)?,
+        "export" => export(db, rest, now)?,
         "add" => add(db, rest, today)?,
         "rename" => rename(db, rest, today)?,
         "describe" => describe(db, rest, input, today)?,
@@ -355,6 +362,63 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
         }
     }
     Ok(lines)
+}
+
+/// `janner export <project>`: the project (by name, any case; or the
+/// Inbox) as the apps' `:export` writes it.
+fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, String> {
+    let name = args.join(" ");
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("export takes a project's name (or inbox).".to_string());
+    }
+    let projects = db.projects().map_err(|e| e.to_string())?;
+    let project = match projects.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+        Some(project) => Some(project.id),
+        None if name.eq_ignore_ascii_case("inbox") => None,
+        None => {
+            // Else the one whose name has it, if only one does.
+            let lower = name.to_lowercase();
+            let like = projects
+                .iter()
+                .filter(|p| p.name.to_lowercase().contains(&lower))
+                .collect::<Vec<_>>();
+            match like.as_slice() {
+                [project] => Some(project.id),
+                [] => return Err(format!("There's no project '{name}'.")),
+                more => {
+                    let names = more.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+                    return Err(format!(
+                        "'{name}' could be {}: give its whole name.",
+                        names.join(", ")
+                    ));
+                }
+            }
+        }
+    };
+    let load = || {
+        Ok::<_, janner_core::db::DbError>((
+            db.areas()?,
+            db.sections()?,
+            db.tasks()?,
+            db.notes()?,
+            db.bookings()?,
+            db.sessions()?,
+        ))
+    };
+    let (areas, sections, tasks, notes, bookings, sessions) = load().map_err(|e| e.to_string())?;
+    let records = janner_core::export::Records {
+        areas: &areas,
+        projects: &projects,
+        sections: &sections,
+        tasks: &tasks,
+        notes: &notes,
+        bookings: &bookings,
+        sessions: &sessions,
+    };
+    let export = janner_core::export::project(&records, project, now)
+        .ok_or_else(|| format!("There's no project '{name}'."))?;
+    Ok(vec![export.text.trim_end_matches('\n').to_string()])
 }
 
 fn add(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {

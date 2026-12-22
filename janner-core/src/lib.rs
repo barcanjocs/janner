@@ -24,6 +24,7 @@ pub mod search;
 #[cfg(debug_assertions)]
 pub mod demo;
 pub mod details;
+pub mod export;
 pub mod files;
 pub mod handle;
 pub mod input;

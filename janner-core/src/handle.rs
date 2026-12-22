@@ -44,6 +44,9 @@ pub enum Effect {
     Undone,
     /// Run after what came before, on the planner as it is then.
     Then(Then),
+    /// An export (export.rs), for the front end to save where it saves
+    /// them and say where.
+    Export(crate::export::Export),
     /// Not core's to do: the front end's own command.
     Front(Command),
 }
@@ -434,6 +437,28 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
                 false => "The list. :board for the board.",
             };
             vec![Effect::SaveSettings, Effect::Notice(said.to_string())]
+        }
+        C::Export => {
+            // The project shown, else the one picked in a list of them,
+            // else the selected task's.
+            let project = match cursor.view {
+                View::Project(id) => Some(id),
+                _ => cursor.selected_project(pane).map(Some).or_else(|| {
+                    let task = cursor.selected_task(planner)?;
+                    let top = task
+                        .parent_id
+                        .and_then(|id| planner.task(id))
+                        .unwrap_or(task);
+                    top.project_id.map(Some)
+                }),
+            };
+            let Some(project) = project else {
+                return error("Open a project to export it, or select one of its tasks.");
+            };
+            match crate::export::project(&planner.records(), project, planner.now()) {
+                Some(export) => vec![Effect::Export(export)],
+                None => Vec::new(),
+            }
         }
         C::Hints => {
             settings.hints = !settings.hints;

@@ -296,6 +296,11 @@ impl Planner {
     }
 
     /// Project `project`'s sections, in order.
+    /// Every project's sections, by position.
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
+    }
+
     pub fn sections_of(&self, project: i64) -> impl Iterator<Item = &Section> {
         self.sections
             .iter()

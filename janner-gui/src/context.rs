@@ -177,6 +177,9 @@ fn key_name(key: Key) -> String {
     }
 }
 
+/// A project's menu item that saves it as Markdown (export.rs).
+const EXPORT: &str = "Export as Markdown";
+
 impl Janner {
     /// `element`, with `entries` on a right click (none: no menu).
     pub fn with_menu<E>(
@@ -415,7 +418,10 @@ impl Janner {
             _ => "Show as a board",
         };
         match view {
-            View::Project(None) => vec![Entry::Named(board.to_string(), Command::Board)],
+            View::Project(None) => vec![
+                Entry::Named(board.to_string(), Command::Board),
+                Entry::Named(EXPORT.to_string(), Command::Export),
+            ],
             View::Project(Some(id)) => {
                 let archived = self
                     .planner
@@ -424,6 +430,7 @@ impl Janner {
                 vec![
                     Entry::Named(board.to_string(), Command::Board),
                     run("New section…", 'S'),
+                    Entry::Named(EXPORT.to_string(), Command::Export),
                     Entry::Separator,
                     run("Edit…", 'e'),
                     Entry::Colors(id, self.planner.project(Some(id)).and_then(|p| p.color)),

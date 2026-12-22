@@ -410,3 +410,36 @@ fn describe_sets_a_description_show_prints() {
     );
     assert!(cli.err(&["describe", "99", "x"]).contains("no task #99"));
 }
+
+#[test]
+fn export_prints_a_project_as_markdown() {
+    let mut cli = Cli::new();
+    let id = cli.add("write the notes p:\"Home office\"");
+    cli.add("buy a lamp p:\"Home office\"");
+    cli.add("elsewhere p:garden");
+    cli.ok(&["done", &id.to_string()]);
+    cli.ok(&["note", &id.to_string(), "all *done*"]);
+    // Its whole name in any case, or a part only it has.
+    let text = cli.ok(&["export", "home", "OFFICE"]);
+    assert_eq!(cli.ok(&["export", "offi"]), text);
+    assert!(text.starts_with("# Home office\n"), "{text}");
+    assert!(text.contains("2 tasks: 1 to do, 1 done"), "{text}");
+    assert!(text.contains("- [ ] buy a lamp"), "{text}");
+    assert!(text.contains("- [x] write the notes"), "{text}");
+    assert!(text.contains("  all *done*"), "{text}");
+    assert!(!text.contains("elsewhere"), "{text}");
+    assert!(text.ends_with("\n") && !text.ends_with("\n\n"), "{text:?}");
+
+    cli.add("unfiled");
+    assert!(cli.ok(&["export", "inbox"]).contains("- [ ] unfiled"));
+    assert_eq!(
+        cli.err(&["export"]),
+        "export takes a project's name (or inbox)."
+    );
+    assert_eq!(cli.err(&["export", "nope"]), "There's no project 'nope'.");
+    cli.add("x p:\"Office party\"");
+    assert_eq!(
+        cli.err(&["export", "office"]),
+        "'office' could be Home office, Office party: give its whole name."
+    );
+}

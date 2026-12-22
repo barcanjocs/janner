@@ -542,6 +542,13 @@ impl Janner {
             Effect::SaveSettings => self.save_settings(window, cx),
             Effect::Select(row) => self.cursor.select(row, true),
             Effect::Undone => self.rating = None,
+            Effect::Export(export) => {
+                let dir = janner_core::export::default_dir();
+                match janner_core::export::save_and_say(dir.as_deref(), &export) {
+                    Ok(said) => self.notice(said, window, cx),
+                    Err(said) => self.error(said, window, cx),
+                }
+            }
             Effect::Then(then) => {
                 let more = then(&mut self.planner, &mut self.cursor, &mut self.settings);
                 for effect in more {

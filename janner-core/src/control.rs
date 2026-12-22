@@ -124,6 +124,9 @@ pub enum Command {
     ToggleStatus(Status),
     /// By name: a project's list as a board, or back.
     Board,
+    /// By name, and a project's menu: the project shown (else the
+    /// selected task's) as Markdown, saved by the front end (export.rs).
+    Export,
     NewProject,
     NewArea,
     Hints,

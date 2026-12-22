@@ -825,7 +825,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("50 commands"),
+        t.screen_at(80, 24).contains("51 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -2987,4 +2987,39 @@ fn a_note_shows_as_it_will_under_its_box() {
     let below = screen.split("As it will show").nth(1).unwrap();
     assert!(below.lines().nth(1).unwrap().contains("Trip"), "{screen}");
     assert!(!below.contains("# Trip"), "{screen}");
+}
+
+#[test]
+fn export_saves_the_project_shown_in_the_export_folder() {
+    let mut t = TestApp::new();
+    t.add("write the notes p:janner").add("plan p:garden");
+    // Nowhere set (as in tests): it says so, and saves nothing.
+    t.select("write the notes")
+        .keys(":export")
+        .key(KeyCode::Enter);
+    assert!(t.status().contains("no Downloads"), "{}", t.status());
+
+    let dir = t.dir.join("exports");
+    std::fs::create_dir_all(&dir).unwrap();
+    t.app.export_dir = Some(dir.clone());
+    // On a list of many projects, the selected task's.
+    t.select("write the notes")
+        .keys(":export")
+        .key(KeyCode::Enter);
+    let files = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect::<Vec<_>>();
+    let [file] = files.as_slice() else {
+        panic!("{files:?}");
+    };
+    let name = file.file_name().unwrap().to_string_lossy().to_string();
+    assert!(
+        name.starts_with("janner ") && name.ends_with(".md"),
+        "{name}"
+    );
+    assert!(t.status().starts_with("Exported to "), "{}", t.status());
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.contains("- [ ] write the notes"), "{text}");
+    assert!(!text.contains("plan"), "{text}");
 }
