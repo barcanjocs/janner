@@ -3,7 +3,10 @@
 //! bold rather than big, list markers stepped back in color (`•` `◦` `▪`,
 //! `1.` then `A.` then `a.` as lists nest), a task's box in place of its
 //! bullet with a done one muted, quotes behind a bar, code on a shaded
-//! block, links underlined in the accent.
+//! block, links underlined in the accent. A task's box says where it is
+//! (`Tick`), to tick with a click.
+
+use std::ops::Range;
 
 use markdown::mdast::Node;
 use ratatui::style::{Color, Modifier, Style};
@@ -25,6 +28,53 @@ const RULE: Style = Style::new().fg(Color::DarkGray);
 
 /// `text` as lines `width` wide.
 pub(super) fn lines(text: &str, width: usize) -> Vec<Line<'static>> {
+    rows(text, width)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// A task's box on a row: where it's drawn, and its `[ ]` in the source,
+/// to tick with a click as the desktop does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Tick {
+    /// The columns the box takes, from the row's start.
+    pub(super) columns: Range<u16>,
+    /// Its `[ ]` or `[x]`, in bytes of the text.
+    pub(super) marker: Range<usize>,
+}
+
+impl Tick {
+    /// The box shifted right by a prefix `by` columns wide.
+    pub(super) fn shifted(self, by: usize) -> Self {
+        let by = by as u16;
+        Self {
+            columns: self.columns.start + by..self.columns.end + by,
+            ..self
+        }
+    }
+}
+
+/// `text` with the box flipped at `marker`; `None` if `marker` isn't a box
+/// there (the text changed since it was drawn).
+pub(super) fn ticked(text: &str, marker: &Range<usize>) -> Option<String> {
+    let flipped = match text.get(marker.clone())? {
+        "[ ]" => "[x]",
+        "[x]" | "[X]" => "[ ]",
+        _ => return None,
+    };
+    Some(format!(
+        "{}{flipped}{}",
+        &text[..marker.start],
+        &text[marker.end..]
+    ))
+}
+
+/// A line, and the box on it if a task starts there.
+pub(super) type Row = (Line<'static>, Option<Tick>);
+
+/// `text` as lines `width` wide, each with its task's box.
+pub(super) fn rows(text: &str, width: usize) -> Vec<Row> {
     let width = width.max(1);
     // The parser panics on a few inputs; the desktop shows those as typed.
     let parsed =
@@ -32,13 +82,13 @@ pub(super) fn lines(text: &str, width: usize) -> Vec<Line<'static>> {
     match parsed {
         Ok(Ok(root)) => {
             let mut out = Vec::new();
-            blocks(children(&root), width, Style::new(), 0, &mut out);
+            blocks(text, children(&root), width, Style::new(), 0, &mut out);
             out
         }
         _ => text
             .lines()
             .flat_map(|line| wrap_text(line, width))
-            .map(|row| Line::from(row.trim_end().to_string()))
+            .map(|row| (Line::from(row.trim_end().to_string()), None))
             .collect(),
     }
 }
@@ -47,49 +97,73 @@ fn children(node: &Node) -> &[Node] {
     node.children().map(Vec::as_slice).unwrap_or(&[])
 }
 
+fn plain(lines: impl IntoIterator<Item = Line<'static>>) -> impl Iterator<Item = Row> {
+    lines.into_iter().map(|line| (line, None))
+}
+
+/// `prefix` before `row`, its box moved along.
+fn prefixed(prefix: Span<'static>, (line, tick): Row) -> Row {
+    let width = prefix.content.chars().count();
+    let mut spans = vec![prefix];
+    spans.extend(line.spans);
+    (Line::from(spans), tick.map(|t| t.shifted(width)))
+}
+
+/// Where a task item's `[ ]` is in `src`: the first `[` on its first line.
+fn marker(src: &str, item: &markdown::mdast::ListItem) -> Option<Range<usize>> {
+    let start = item.position.as_ref()?.start.offset;
+    let line = src.get(start..)?.lines().next()?;
+    let at = start + line.find('[')?;
+    let marker = at..at + 3;
+    matches!(src.get(marker.clone())?, "[ ]" | "[x]" | "[X]").then_some(marker)
+}
+
 /// Blocks one under another, a blank line between (none after a
 /// heading, which sits close over its section).
-fn blocks(nodes: &[Node], width: usize, base: Style, depth: usize, out: &mut Vec<Line<'static>>) {
+fn blocks(src: &str, nodes: &[Node], width: usize, base: Style, depth: usize, out: &mut Vec<Row>) {
     let mut after_heading = true;
     for node in nodes {
-        let mut lines = Vec::new();
-        block(node, width, base, depth, &mut lines);
-        if lines.is_empty() {
+        let mut rows = Vec::new();
+        block(src, node, width, base, depth, &mut rows);
+        if rows.is_empty() {
             continue;
         }
         if !after_heading {
-            out.push(Line::default());
+            out.push((Line::default(), None));
         }
         after_heading = matches!(node, Node::Heading(_));
-        out.extend(lines);
+        out.extend(rows);
     }
 }
 
-fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Line<'static>>) {
+fn block(src: &str, node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Row>) {
     match node {
-        Node::Paragraph(p) => out.extend(paragraph(&p.children, width, base)),
+        Node::Paragraph(p) => out.extend(plain(paragraph(&p.children, width, base))),
         Node::Heading(h) => {
             let mut style = base.add_modifier(Modifier::BOLD);
             if h.depth >= 6 {
                 style = style.fg(theme::MUTED);
             }
-            out.extend(paragraph(&h.children, width, style));
+            out.extend(plain(paragraph(&h.children, width, style)));
         }
-        Node::ThematicBreak(_) => out.push(Line::from(Span::styled("─".repeat(width), RULE))),
+        Node::ThematicBreak(_) => {
+            out.push((Line::from(Span::styled("─".repeat(width), RULE)), None))
+        }
         Node::Blockquote(q) => {
             let mut inner = Vec::new();
             blocks(
+                src,
                 &q.children,
                 width.saturating_sub(2),
                 base.fg(theme::MUTED),
                 depth,
                 &mut inner,
             );
-            out.extend(inner.into_iter().map(|line| {
-                let mut spans = vec![Span::styled("│ ", RULE)];
-                spans.extend(line.spans);
-                Line::from(spans)
-            }));
+            out.extend(
+                inner
+                    .into_iter()
+                    .map(|row| prefixed(Span::styled("│ ", RULE), row)),
+            );
         }
         Node::List(list) => {
             let items = list
@@ -98,13 +172,13 @@ fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Lin
                 .filter(|n| matches!(n, Node::ListItem(_)));
             let count = items.clone().count();
             let start = list.start;
-            let marker = |ix: usize| match list.ordered {
+            let marker_text = |ix: usize| match list.ordered {
                 true => ordinal(ix, start, depth),
                 false => BULLETS[depth.min(BULLETS.len() - 1)].to_string(),
             };
             // Markers right-aligned in a column as wide as the widest.
             let column = (0..count)
-                .map(|ix| marker(ix).chars().count())
+                .map(|ix| marker_text(ix).chars().count())
                 .max()
                 .unwrap_or(1)
                 + 1;
@@ -118,21 +192,29 @@ fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Lin
                     Some(false) => (Span::styled("[ ] ", theme::DETAIL), base),
                     None => (
                         Span::styled(
-                            format!("{:>w$} ", marker(ix), w = column - 1),
+                            format!("{:>w$} ", marker_text(ix), w = column - 1),
                             theme::DETAIL,
                         ),
                         base,
                     ),
                 };
+                let tick = item
+                    .checked
+                    .and_then(|_| marker(src, item))
+                    .map(|marker| Tick {
+                        columns: 0..3,
+                        marker,
+                    });
                 let lead_width = lead.content.chars().count();
                 let indent = " ".repeat(lead_width);
                 let mut body = Vec::new();
                 // Items sit close; a loose list's paragraphs keep their gaps.
                 for (child_ix, child) in item.children.iter().enumerate() {
                     if child_ix > 0 && item.spread && !matches!(child, Node::List(_)) {
-                        body.push(Line::default());
+                        body.push((Line::default(), None));
                     }
                     block(
+                        src,
                         child,
                         width.saturating_sub(lead_width),
                         body_style,
@@ -141,19 +223,19 @@ fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Lin
                     );
                 }
                 if body.is_empty() {
-                    body.push(Line::default());
+                    body.push((Line::default(), None));
                 }
                 if ix > 0 && list.spread {
-                    out.push(Line::default());
+                    out.push((Line::default(), None));
                 }
                 for (row, line) in body.into_iter().enumerate() {
-                    let first = match row {
-                        0 => lead.clone(),
-                        _ => Span::raw(indent.clone()),
-                    };
-                    let mut spans = vec![first];
-                    spans.extend(line.spans);
-                    out.push(Line::from(spans));
+                    match row {
+                        0 => {
+                            let (line, _) = prefixed(lead.clone(), line);
+                            out.push((line, tick.clone()));
+                        }
+                        _ => out.push(prefixed(Span::raw(indent.clone()), line)),
+                    }
                 }
             }
         }
@@ -163,15 +245,17 @@ fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Lin
             let room = width.saturating_sub(2).max(1);
             let pad = |row: String| {
                 let fill = room.saturating_sub(row.chars().count());
-                Line::from(Span::styled(format!(" {row}{} ", " ".repeat(fill)), CODE))
+                let line = Line::from(Span::styled(format!(" {row}{} ", " ".repeat(fill)), CODE));
+                (line, None)
             };
             if let Some(lang) = code.lang.as_deref().filter(|l| !l.is_empty()) {
                 let lang = truncate(lang, room);
                 let fill = room.saturating_sub(lang.chars().count());
-                out.push(Line::from(vec![
+                let line = Line::from(vec![
                     Span::styled(format!(" {}", " ".repeat(fill)), CODE),
                     Span::styled(format!("{lang} "), CODE.fg(theme::MUTED)),
-                ]));
+                ]);
+                out.push((line, None));
             }
             for line in code.value.lines() {
                 let chars = line.chars().collect::<Vec<_>>();
@@ -183,21 +267,25 @@ fn block(node: &Node, width: usize, base: Style, depth: usize, out: &mut Vec<Lin
                 }
             }
         }
-        Node::Math(math) => out.extend(
+        Node::Math(math) => out.extend(plain(
             math.value
                 .lines()
                 .map(|l| Line::from(Span::styled(l.to_string(), CODE))),
-        ),
-        Node::Html(html) => out.extend(
+        )),
+        Node::Html(html) => out.extend(plain(
             html.value
                 .lines()
                 .flat_map(|line| wrap_text(line, width))
                 .map(|row| Line::from(Span::styled(row.trim_end().to_string(), base))),
-        ),
-        Node::Table(_) => table(node, width, base, out),
+        )),
+        Node::Table(_) => {
+            let mut lines = Vec::new();
+            table(node, width, base, &mut lines);
+            out.extend(plain(lines));
+        }
         // Link definitions and front matter draw nothing.
         Node::Definition(_) | Node::Toml(_) | Node::Yaml(_) => {}
-        other => blocks(children(other), width, base, depth, out),
+        other => blocks(src, children(other), width, base, depth, out),
     }
 }
 
@@ -429,6 +517,35 @@ mod tests {
         assert_eq!(plain("> said", 20), ["│ said"]);
         assert_eq!(plain("---", 3), ["───"]);
         assert_eq!(plain("```rs\nfn x\n```", 10), ["       rs ", " fn x     "]);
+    }
+
+    #[test]
+    fn a_box_knows_where_it_is_and_ticks() {
+        let text = "> - [ ] open\n>   - [X] done";
+        let rows = rows(text, 40);
+        let ticks = rows.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            ticks,
+            [
+                Some(Tick {
+                    columns: 2..5,
+                    marker: 4..7
+                }),
+                Some(Tick {
+                    columns: 6..9,
+                    marker: 19..22
+                }),
+            ]
+        );
+        assert_eq!(
+            ticked(text, &(4..7)).unwrap(),
+            "> - [x] open\n>   - [X] done"
+        );
+        assert_eq!(
+            ticked(text, &(19..22)).unwrap(),
+            "> - [ ] open\n>   - [ ] done"
+        );
+        assert_eq!(ticked(text, &(0..3)), None);
     }
 
     #[test]

@@ -2927,3 +2927,64 @@ fn capital_d_writes_a_description_under_the_title() {
     let input = t.app.input.as_ref().unwrap();
     assert_eq!(input.text, "Rent, bills and savings.");
 }
+
+#[test]
+fn a_click_on_a_box_in_a_description_or_a_note_ticks_it() {
+    let mut t = TestApp::new();
+    t.add("pay the bills").select("pay the bills");
+    let id = t.app.selected_task().unwrap().id;
+    t.app
+        .planner
+        .describe(id, "- [ ] phone the bank\n- [x] pay rent")
+        .unwrap();
+    t.app.planner.note(id, "- [ ] ask about fees").unwrap();
+    t.reload();
+    t.select("pay the bills");
+
+    // The box is drawn in place of the bullet; a click on it ticks it.
+    let (x, y) = find(&t, "phone the bank");
+    click(&mut t, x - 4, y, Instant::now());
+    let description = |t: &TestApp| t.app.selected_task().unwrap().description.clone();
+    assert_eq!(
+        description(&t).as_deref(),
+        Some("- [x] phone the bank\n- [x] pay rent")
+    );
+    // A click on its text doesn't.
+    let (x, y) = find(&t, "pay rent");
+    click(&mut t, x + 1, y, Instant::now() + Duration::from_secs(1));
+    assert_eq!(
+        description(&t).as_deref(),
+        Some("- [x] phone the bank\n- [x] pay rent")
+    );
+    // Unticking, and in a note.
+    click(&mut t, x - 4, y, Instant::now() + Duration::from_secs(2));
+    assert_eq!(
+        description(&t).as_deref(),
+        Some("- [x] phone the bank\n- [ ] pay rent")
+    );
+    let (x, y) = find(&t, "ask about fees");
+    click(&mut t, x - 4, y, Instant::now() + Duration::from_secs(3));
+    assert_eq!(t.app.planner.notes()[0].text, "- [x] ask about fees");
+    // Undone like any edit.
+    t.keys("u");
+    assert_eq!(t.app.planner.notes()[0].text, "- [ ] ask about fees");
+}
+
+#[test]
+fn a_note_shows_as_it_will_under_its_box() {
+    let mut t = TestApp::new();
+    t.add("plan the trip").select("plan the trip");
+    t.keys("n");
+    let screen = t.screen_at(120, 30);
+    assert!(!screen.contains("As it will show"), "{screen}");
+    t.keys("**pack** - [ ] passport");
+    let screen = t.screen_at(120, 30);
+    assert!(screen.contains("As it will show"), "{screen}");
+    assert!(screen.contains("pack - [ ] passport"), "{screen}");
+    // A description too; a single line box doesn't.
+    t.key(KeyCode::Esc).keys("D# Trip");
+    let screen = t.screen_at(120, 30);
+    let below = screen.split("As it will show").nth(1).unwrap();
+    assert!(below.lines().nth(1).unwrap().contains("Trip"), "{screen}");
+    assert!(!below.contains("# Trip"), "{screen}");
+}

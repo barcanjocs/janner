@@ -21,6 +21,7 @@ use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::task::{Booking, Status, Task};
 
 use super::help::draw_help;
+use super::markdown::Tick;
 use super::modal::{
     self, PALETTE_HEIGHT, SEARCH_HEIGHT, SEARCH_WIDTH, WrappedInput, modal_inner_width,
     modal_inner_width_at, palette_layout, picker_layout,
@@ -47,10 +48,20 @@ fn chrome(area: Rect) -> [Rect; 3] {
 }
 
 /// The input box: centred across, in the top half of `area`, a fifth
-/// down; wide enough for a long line, up to `INPUT_MAX_ROWS` of it.
-/// Returns the box, where the text goes and where the hint goes, and the
-/// text wrapped to fit. Shared by `draw` and `cursor_position`.
-fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
+/// down; wide enough for a long line, up to `INPUT_MAX_ROWS` of it. A
+/// note or a description shows under its text as it will show, as in the
+/// desktop app. Shared by `draw` and `cursor_position`.
+struct InputLayout {
+    modal: Rect,
+    text: Rect,
+    /// Where the preview goes, under its heading, and its lines.
+    preview: Option<(Rect, Vec<Line<'static>>)>,
+    hint: Rect,
+    /// The text wrapped to fit.
+    wrapped: WrappedInput,
+}
+
+fn input_layout(area: Rect, input: &Input) -> InputLayout {
     let width = (area.width * 6 / 10).clamp(40, 90).min(area.width);
     // Border and a column of padding each side.
     let text_width = width.saturating_sub(4);
@@ -67,8 +78,28 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
         max_rows.min(room),
         input.cursor,
     );
-    // The text, a gap, the hint, inside the border.
-    let height = (wrapped.height() + 4).min(area.height);
+    // A note's preview, from the text's width, as tall as a share of the
+    // screen and what's left below the box, cut with `…` when it's longer.
+    let room = room.saturating_sub(wrapped.height());
+    let share = (area.height * NOTE_PREVIEW_PERCENT / 100).max(1);
+    let preview =
+        (input.purpose.multiline() && !input.text.trim().is_empty() && room >= 3).then(|| {
+            let mut lines = super::markdown::lines(&input.text, usize::from(text_width));
+            let rows = usize::from(share.min(room - 2));
+            if lines.len() > rows {
+                lines.truncate(rows - 1);
+                lines.push(Line::from(Span::styled("…", theme::DETAIL)));
+            }
+            lines
+        });
+    let preview_height = preview.as_ref().map_or(0, |lines| lines.len() as u16);
+    // The text, a gap, the preview's heading and the preview if there's
+    // one, a gap, the hint, inside the border.
+    let extra = match preview_height {
+        0 => 0,
+        rows => rows + 2,
+    };
+    let height = (wrapped.height() + 4 + extra).min(area.height);
     let modal = Rect {
         x: area.x + (area.width - width) / 2,
         y: area.y + area.height / 5,
@@ -82,14 +113,37 @@ fn input_layout(area: Rect, input: &Input) -> (Rect, Rect, Rect, WrappedInput) {
         width: inner.width.saturating_sub(2),
         ..inner
     };
-    let [text, _, hint] = Layout::vertical([
+    let [text, _, heading, shown, hint] = Layout::vertical([
         Constraint::Length(wrapped.height()),
         Constraint::Length(1),
+        Constraint::Length(extra.min(1)),
+        Constraint::Length(preview_height + extra.min(1)),
         Constraint::Length(1),
     ])
     .areas(inner);
-    (modal, text, hint, wrapped)
+    InputLayout {
+        modal,
+        text,
+        preview: preview.map(|lines| {
+            let area = Rect {
+                y: heading.y,
+                height: heading.height + shown.height,
+                ..heading
+            };
+            (area, lines)
+        }),
+        hint,
+        wrapped,
+    }
 }
+
+/// How much of the screen a note's preview takes at most, in percent:
+/// the desktop's share.
+const NOTE_PREVIEW_PERCENT: u16 = 30;
+
+/// A line of the details: the item it stands for, and the task box on
+/// it (a description's, a note's), if any.
+pub(super) type DetailRow<'a> = (Line<'a>, Option<Item>, Option<Tick>);
 
 /// How tall the input box's text gets before it scrolls.
 const INPUT_MAX_ROWS: u16 = 6;
@@ -225,7 +279,13 @@ impl App {
                     height: strip.height + body.height,
                     ..strip
                 };
-                let (modal, text, hint, wrapped) = input_layout(above, input);
+                let InputLayout {
+                    modal,
+                    text,
+                    preview,
+                    hint,
+                    wrapped,
+                } = input_layout(above, input);
                 // For Up and Down, which move by the rows shown.
                 self.input_width.set(modal::text_width(text.width));
                 frame.render_widget(Clear, modal);
@@ -239,6 +299,21 @@ impl App {
                     modal,
                 );
                 frame.render_widget(wrapped.paragraph(), text);
+                if let Some((area, lines)) = preview {
+                    let mut lines = lines;
+                    // A rule under its heading sets it apart, as the
+                    // desktop's frame does.
+                    let heading = "As it will show ";
+                    let rule = usize::from(area.width).saturating_sub(heading.chars().count());
+                    lines.insert(
+                        0,
+                        Line::from(vec![
+                            Span::styled(heading, theme::DETAIL),
+                            Span::styled("─".repeat(rule), theme::BORDER),
+                        ]),
+                    );
+                    frame.render_widget(Paragraph::new(lines), area);
+                }
                 let width = usize::from(hint.width);
                 let line = self.status_line();
                 let line = Line::from(
@@ -759,7 +834,7 @@ impl App {
             if self.detail_seen.get().map(|(id, _)| id) != Some(task.id) {
                 first = 0;
             }
-            let on = |(_, item): &(Line, Option<Item>)| item.is_some() && *item == selected;
+            let on = |(_, item, _): &DetailRow| item.is_some() && *item == selected;
             if let (Some(top), Some(bottom)) = (rows.iter().position(on), rows.iter().rposition(on))
             {
                 first = first.min(top).max((bottom + 1).saturating_sub(height));
@@ -770,11 +845,16 @@ impl App {
         self.detail_scroll.set(first);
         let mut hits = self.hits.borrow_mut();
         hits.details = inner;
-        hits.detail_rows = rows.iter().skip(first).map(|(_, item)| *item).collect();
+        hits.detail_rows = rows.iter().skip(first).map(|(_, item, _)| *item).collect();
+        hits.detail_ticks = rows
+            .iter()
+            .skip(first)
+            .map(|(_, item, tick)| item.zip(tick.clone()))
+            .collect();
         drop(hits);
         let lines = rows
             .into_iter()
-            .map(|(line, item)| match item.is_some() && item == selected {
+            .map(|(line, item, _)| match item.is_some() && item == selected {
                 true => line.style(theme::SELECTED),
                 false => line,
             })
@@ -783,18 +863,18 @@ impl App {
     }
 
     /// The selected task, all of it, as lines: each with the item it
-    /// stands for (a field, a note), to pick and open.
-    pub(super) fn task_details<'a>(
-        &'a self,
-        task: &'a Task,
-        width: usize,
-    ) -> Vec<(Line<'a>, Option<Item>)> {
-        let mut lines = self.detail_title(task, width);
+    /// stands for (a field, a note), to pick and open, and the task box
+    /// on it, if any, to tick.
+    pub(super) fn task_details<'a>(&'a self, task: &'a Task, width: usize) -> Vec<DetailRow<'a>> {
+        let plain = |rows: Vec<(Line<'a>, Option<Item>)>| {
+            rows.into_iter().map(|(line, item)| (line, item, None))
+        };
+        let mut lines = plain(self.detail_title(task, width)).collect::<Vec<_>>();
         lines.extend(self.detail_description(task, width));
-        lines.extend(self.detail_fields(task));
-        lines.extend(self.detail_subtasks(task, width));
-        lines.extend(self.detail_bookings(task, width));
-        lines.extend(self.detail_sessions(task, width));
+        lines.extend(plain(self.detail_fields(task)));
+        lines.extend(plain(self.detail_subtasks(task, width)));
+        lines.extend(plain(self.detail_bookings(task, width)));
+        lines.extend(plain(self.detail_sessions(task, width)));
         lines.extend(self.detail_notes(task, width));
         lines
     }
@@ -825,7 +905,7 @@ impl App {
     /// Its description, its Markdown drawn as the desktop app draws it
     /// (markdown.rs), under the title; with none yet, a quiet line to add
     /// one.
-    fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
+    fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<DetailRow<'a>> {
         let item = Some(Item::Description);
         let Some(text) = &task.description else {
             let add = match self.settings.hints {
@@ -833,15 +913,15 @@ impl App {
                 false => "Add a description",
             };
             return vec![
-                (Line::from(Span::styled(add, theme::NONE)), item),
-                (Line::default(), None),
+                (Line::from(Span::styled(add, theme::NONE)), item, None),
+                (Line::default(), None, None),
             ];
         };
-        let mut lines = super::markdown::lines(text, width)
+        let mut lines = super::markdown::rows(text, width)
             .into_iter()
-            .map(|line| (line, item))
+            .map(|(line, tick)| (line, item, tick))
             .collect::<Vec<_>>();
-        lines.push((Line::default(), None));
+        lines.push((Line::default(), None, None));
         lines
     }
 
@@ -966,42 +1046,43 @@ impl App {
 
     /// Notes last, a heading a day, each note under the time it was
     /// written, its Markdown drawn beside it (markdown.rs).
-    fn detail_notes<'a>(&'a self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
+    fn detail_notes<'a>(&'a self, task: &Task, width: usize) -> Vec<DetailRow<'a>> {
         let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
         let count = match notes.len() {
             0 => String::new(),
             n => n.to_string(),
         };
         let mut lines = vec![
-            (Line::default(), None),
-            (section("Notes", &count, width), None),
+            (Line::default(), None, None),
+            (section("Notes", &count, width), None, None),
         ];
         if notes.is_empty() {
             let text = match self.settings.hints {
                 true => "None yet: n writes one.",
                 false => "None yet.",
             };
-            lines.push((Line::from(Span::styled(text, theme::NONE)), None));
+            lines.push((Line::from(Span::styled(text, theme::NONE)), None, None));
         }
         let mut day = None;
         for note in notes {
             let written = note.created_at.with_timezone(&Local);
             if day != Some(written.date_naive()) {
                 day = Some(written.date_naive());
-                lines.push((self.day_line(written.date_naive()), None));
+                lines.push((self.day_line(written.date_naive()), None, None));
             }
             let item = Some(Item::Note(note.id));
             let time = written.format("%H:%M  ").to_string();
             let indent = " ".repeat(time.len());
-            let rows = super::markdown::lines(&note.text, width.saturating_sub(time.len()));
-            for (i, row) in rows.into_iter().enumerate() {
+            let rows = super::markdown::rows(&note.text, width.saturating_sub(time.len()));
+            for (i, (row, tick)) in rows.into_iter().enumerate() {
                 let lead = match i {
                     0 => Span::styled(time.clone(), theme::DETAIL),
                     _ => Span::raw(indent.clone()),
                 };
                 let mut spans = vec![lead];
                 spans.extend(row.spans);
-                lines.push((Line::from(spans), item));
+                let tick = tick.map(|t| t.shifted(time.len()));
+                lines.push((Line::from(spans), item, tick));
             }
         }
         lines
@@ -2021,8 +2102,8 @@ impl App {
             height: strip.height + body.height,
             ..strip
         };
-        let (_, text, _, wrapped) = input_layout(above, input);
-        let (x, y) = wrapped.cursor_in(text);
+        let layout = input_layout(above, input);
+        let (x, y) = layout.wrapped.cursor_in(layout.text);
         Some(Position::new(x, y))
     }
 }

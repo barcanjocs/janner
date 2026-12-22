@@ -2,6 +2,8 @@
 //! its pane, a double click opens it (as `Enter` or `e`), the wheel moves
 //! through the sidebar and the list and scrolls the details, and the
 //! borders between the panes drag to resize them (kept in the settings).
+//! A click on a task's box in a description or a note ticks it, as in
+//! the desktop app.
 //!
 //! `draw` records where everything landed in `hits`, so a click finds
 //! what's on screen where it fell, scrolled lists included.
@@ -15,6 +17,7 @@ use ratatui::layout::{Position, Rect};
 
 use janner_core::settings::Divider;
 
+use super::markdown::{Tick, ticked};
 use super::{App, Overlay, Pane};
 use janner_core::details::Item;
 
@@ -47,6 +50,8 @@ pub(super) struct Hits {
     pub(super) details: Rect,
     /// The details item on each line of `details`.
     pub(super) detail_rows: Vec<Option<Item>>,
+    /// The task box on each line of `details`, and whose text it's in.
+    pub(super) detail_ticks: Vec<Option<(Item, Tick)>>,
     /// The timelines (Today's, the week's days): where, which day, and
     /// the time each line stands for (minutes from midnight, from, to).
     pub(super) timelines: Vec<(Rect, NaiveDate, TimelineRows)>,
@@ -61,6 +66,20 @@ pub(super) enum Target {
     Row(usize),
     Day(usize, usize),
     Item(Item),
+}
+
+/// The task box under `at` in the details, and whose text it's in.
+fn tick_at(hits: &Hits, at: Position) -> Option<(Item, Tick)> {
+    if !hits.details.contains(at) {
+        return None;
+    }
+    let (item, tick) = hits
+        .detail_ticks
+        .get(usize::from(at.y - hits.details.y))?
+        .clone()?;
+    tick.columns
+        .contains(&(at.x - hits.details.x))
+        .then_some((item, tick))
 }
 
 /// The thing on `rows` at line `y` of `area`.
@@ -193,6 +212,11 @@ impl App {
             self.open_focus();
             return;
         }
+        if let Some((item, tick)) = tick_at(&hits, at) {
+            drop(hits);
+            self.tick(item, &tick);
+            return;
+        }
         let target = if hits.sidebar.contains(at) {
             line_of(hits.sidebar, &hits.sidebar_rows, at.y).map(Target::Entry)
         } else if hits.list.contains(at) {
@@ -267,6 +291,34 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Ticks (or unticks) the box `tick` stands for in `item`'s text, the
+    /// selected task's description or one of its notes, and saves it.
+    /// Undone like any edit.
+    fn tick(&mut self, item: Item, tick: &Tick) {
+        let Some(task) = self.selected_task() else {
+            return;
+        };
+        let id = task.id;
+        let text = match item {
+            Item::Description => task.description.clone(),
+            Item::Note(note) => self
+                .planner
+                .notes()
+                .iter()
+                .find(|n| n.id == note)
+                .map(|n| n.text.clone()),
+            _ => None,
+        };
+        let Some(text) = text.and_then(|text| ticked(&text, &tick.marker)) else {
+            return;
+        };
+        let result = match item {
+            Item::Note(note) => self.planner.edit_note(note, &text),
+            _ => self.planner.describe(id, &text),
+        };
+        self.act(result);
     }
 
     /// The wheel moves through whatever it's over, without focusing it.
