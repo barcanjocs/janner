@@ -373,12 +373,11 @@ impl Janner {
 
     /// The project or area whose page the details show: the one the
     /// sidebar is on, while it has the keys or the details were focused
-    /// from it.
+    /// from it, or the list's with no task selected.
     pub fn scope(&self) -> Option<NoteOn> {
         match self.pane {
-            Pane::Sidebar => self.cursor.scope(Pane::Sidebar),
             Pane::Details if self.details_of_sidebar => self.cursor.scope(Pane::Sidebar),
-            _ => None,
+            pane => self.cursor.scope(pane),
         }
     }
 
@@ -477,7 +476,12 @@ impl Janner {
 
     pub fn scroll_to_selection(&self) {
         if !self.cursor.is_grid() {
-            self.list_scroll.scroll_to_item(self.cursor.selected);
+            // None selected: from the top.
+            let at = match self.cursor.unselected() {
+                true => 0,
+                false => self.cursor.selected,
+            };
+            self.list_scroll.scroll_to_item(at);
         }
     }
 
@@ -553,8 +557,8 @@ impl Janner {
         // On a project's or an area's page, the details act as the
         // sidebar does: n and D write on that.
         let pane = match self.scope() {
-            Some(_) => Pane::Sidebar,
-            None => self.pane,
+            Some(_) if self.pane == Pane::Details => Pane::Sidebar,
+            _ => self.pane,
         };
         let here = Here {
             planner: &mut self.planner,

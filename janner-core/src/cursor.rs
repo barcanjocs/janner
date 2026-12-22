@@ -23,6 +23,7 @@ pub struct Cursor {
     /// `week_day` picks the day and `selected` the row in it.
     pub columns: Vec<Vec<Row>>,
     pub week_day: usize,
+    /// The selected row; `NO_ROW` when none is (`unselected`).
     pub selected: usize,
     /// Weeks from this one that the week shows.
     pub week_offset: i64,
@@ -42,7 +43,34 @@ pub struct Cursor {
     pub view_task: Option<i64>,
 }
 
+/// `selected` with no row selected: a project or an area opened from
+/// the sidebar, or let go of with Esc, so the details show its page. It
+/// indexes no row, so `selected_row` is none and no row is drawn
+/// selected; `j` `k` (or a click) pick one.
+pub const NO_ROW: usize = usize::MAX;
+
+/// Whether `view` opens with no row selected (see `NO_ROW`): a project's
+/// or an area's, which has a page to show instead.
+fn opens_unselected(view: View) -> bool {
+    matches!(view, View::Project(Some(_)) | View::Area(_))
+}
+
 impl Cursor {
+    /// No row selected (see `NO_ROW`).
+    pub fn unselected(&self) -> bool {
+        self.selected == NO_ROW
+    }
+
+    /// Esc in the list: no row selected, in a project or an area, so the
+    /// details show its page. False elsewhere (nothing done).
+    pub fn deselect(&mut self) -> bool {
+        if !opens_unselected(self.view) {
+            return false;
+        }
+        self.selected = NO_ROW;
+        true
+    }
+
     /// On the Overview, the Inbox first: what's new, before what's planned.
     pub fn new(planner: &Planner) -> Self {
         let mut cursor = Self {
@@ -129,6 +157,9 @@ impl Cursor {
                     _ => None,
                 })
         };
+        if self.unselected() {
+            self.selected = 0;
+        }
         let from = &self.columns[self.week_day];
         let here = band(from, self.selected);
         let offset = match here {
@@ -270,6 +301,8 @@ impl Cursor {
         self.rows = self.views(planner).build_rows(view);
         self.columns = self.build_grid(planner);
         match self.view_task {
+            // A project or an area opens on itself, its page.
+            _ if opens_unselected(view) => self.selected = NO_ROW,
             Some(id) => self.select(Row::Task(id), false),
             None => self.move_by(0),
         }
@@ -370,6 +403,19 @@ impl Cursor {
     /// calendars a day's heading is the day, and stays pickable.
     pub fn move_by(&mut self, delta: isize) {
         let last = self.row_count().saturating_sub(1);
+        // With none selected: down picks the first, up the last.
+        if self.unselected() {
+            if delta == 0 {
+                return;
+            }
+            self.selected = if delta > 0 { 0 } else { last };
+            self.move_by(0);
+            if delta < 0 && !self.is_grid() {
+                // move_by(0) looks down first: from the end, go up.
+                self.select_end(true);
+            }
+            return;
+        }
         if self.is_grid() {
             self.selected = self.selected.saturating_add_signed(delta).min(last);
             return;
@@ -436,6 +482,9 @@ impl Cursor {
     /// The heading the selection is under (or on).
     pub fn current_heading(&self) -> Option<Heading> {
         let rows = self.current_rows();
+        if self.unselected() {
+            return None;
+        }
         rows[..(self.selected + 1).min(rows.len())]
             .iter()
             .rev()
@@ -549,5 +598,31 @@ mod tests {
         assert_eq!(cursor.view, view);
         drop(planner);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_project_opens_with_none_selected_and_j_or_k_pick_one() {
+        let (mut planner, _dir) = planner();
+        let first = add(&mut planner, "one p:garden");
+        add(&mut planner, "two p:garden");
+        let last = add(&mut planner, "three p:garden");
+        let garden = planner.task(first).unwrap().project_id;
+        let mut cursor = Cursor::new(&planner);
+        cursor.show_view(&planner, View::Project(garden));
+        assert!(cursor.unselected());
+        assert_eq!(cursor.selected_row(), None);
+        assert_eq!(cursor.current_heading(), None);
+        // A rebuild (a change) leaves it so.
+        cursor.rebuild(&planner, true);
+        assert!(cursor.unselected());
+        cursor.move_by(1);
+        assert_eq!(cursor.selected_row(), Some(Row::Task(first)));
+        assert!(cursor.deselect());
+        cursor.move_by(-1);
+        assert_eq!(cursor.selected_row(), Some(Row::Task(last)));
+        // Elsewhere, a row stays selected.
+        cursor.show_view(&planner, View::Today);
+        cursor.show_view(&planner, View::Project(None));
+        assert!(!cursor.deselect());
     }
 }

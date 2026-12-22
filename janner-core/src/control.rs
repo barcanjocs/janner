@@ -64,6 +64,9 @@ pub enum Command {
     ToList,
     /// Backspace: the sidebar.
     ToSidebar,
+    /// Esc in a project's or an area's list: no task selected, so the
+    /// details show its page.
+    Deselect,
     /// Ctrl+D, Ctrl+U: the details scrolled down, up.
     ScrollDetails(isize),
     MoveInSidebar(isize),
@@ -193,6 +196,7 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::CtrlH => C::PaneLeft,
         K::CtrlL => C::PaneRight,
         K::Esc if details => C::ToList,
+        K::Esc if list => C::Deselect,
         K::Backspace => C::ToSidebar,
         K::Down | K::Char('j') if sidebar => C::MoveInSidebar(1),
         K::Up | K::Char('k') if sidebar => C::MoveInSidebar(-1),

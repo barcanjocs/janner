@@ -2065,7 +2065,13 @@ impl App {
                         "type words to find · ↑↓ pick · Enter goes to it · Esc closes"
                     }
                     (None, None, Pane::Sidebar) if project => {
-                        "Enter its tasks · a add · e rename · z archive · d delete · u undo · ? help"
+                        "Enter its tasks · a add · e rename · D describe · n note · z archive · d delete · ? help"
+                    }
+                    (None, None, Pane::List) if self.scope().is_some() => {
+                        "j k pick a task · a add · D describe · n note · Esc its page · ? help"
+                    }
+                    (None, None, Pane::Details) if self.scope().is_some() => {
+                        "j k pick · e edit · D describe · n note · Esc list · ? help"
                     }
                     (None, None, Pane::Sidebar) => {
                         "j k pick · Enter its tasks · a add a task · :new-project · :new-area · ? help"
@@ -2085,6 +2091,14 @@ impl App {
                     (None, None, Pane::List) => match self.selected_row() {
                         Some(Row::Heading(Heading::Section(_))) => {
                             "Enter fold · a add in it · e rename · J K move · S new section · d delete · ? help"
+                        }
+                        Some(Row::Task(_))
+                            if matches!(
+                                self.cursor.view,
+                                View::Project(Some(_)) | View::Area(_)
+                            ) =>
+                        {
+                            "w work · o book · a add · e edit · n note · x done · Esc its page · ? help"
                         }
                         Some(Row::Task(_)) => {
                             "w work · o book · a add · e edit · n note · x done · d delete · ? help"

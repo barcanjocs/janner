@@ -59,6 +59,7 @@ The other task keys need the list.
 | `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
 | `Enter` | Sidebar: go to its tasks |
 | `Backspace` | Back to the sidebar |
+| `Esc` | In a project's or an area's list: let go of the task, to see its page |
 | `1` … `8` | Overview, Inbox, Today, Tomorrow, Week, Month, Projects, Dailies |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |

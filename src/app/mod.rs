@@ -439,8 +439,8 @@ impl App {
         // On a project's or an area's page, the details act as the
         // sidebar does: n and D write on that.
         let pane = match self.scope() {
-            Some(_) => Pane::Sidebar,
-            None => self.focus,
+            Some(_) if self.focus == Pane::Details => Pane::Sidebar,
+            _ => self.focus,
         };
         let here = Here {
             planner: &mut self.planner,

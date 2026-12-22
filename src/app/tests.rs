@@ -673,6 +673,9 @@ fn the_sidebar_picks_what_the_list_shows() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " p:home");
     t.key(KeyCode::Esc).key(KeyCode::Enter);
     assert_eq!(t.app.focus, Pane::List);
+    // A project opens on itself: no task, till j picks one.
+    assert!(t.app.selected_task().is_none());
+    t.keys("j");
     assert_eq!(t.app.selected_task().unwrap().title, "tidy");
     // In a project's list, a adds there too; Backspace goes back.
     t.keys("a");
@@ -3125,10 +3128,64 @@ fn a_projects_page_has_its_description_target_and_notes() {
     t.keys("u");
     assert!(description(&t).ends_with("- [ ] order seeds"));
 
-    // From the list, the details are the task's again.
+    // In the list, with no task picked yet, still the page; j picks a
+    // task, and the details are its.
     t.key(KeyCode::Esc);
     assert_eq!(t.app.focus, Pane::List);
+    assert!(t.screen_at(140, 30).contains("Beds dug."));
+    t.keys("j");
     assert!(!t.screen_at(140, 30).contains("Beds dug."));
+}
+
+#[test]
+fn a_project_opens_with_no_task_picked_and_esc_lets_go() {
+    let mut t = TestApp::new();
+    t.add("plant bulbs p:garden")
+        .add("water p:garden")
+        .add("someday");
+    let garden = t.app.planner.projects()[0].id;
+    t.app.focus = Pane::Sidebar;
+    t.app.show_view(View::Project(Some(garden)));
+    t.key(KeyCode::Enter);
+    assert_eq!(t.app.focus, Pane::List);
+    assert!(t.app.cursor.unselected());
+    // The page, with no row drawn selected.
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("Add a description (D)"), "{screen}");
+    // A task's keys say to pick one; D and n write on the project.
+    t.keys("x");
+    assert!(t.screen_at(140, 30).contains("Pick a task first"));
+    assert!(
+        t.app
+            .planner
+            .tasks()
+            .iter()
+            .all(|t| t.status == Status::Todo)
+    );
+    t.keys("D");
+    assert_eq!(
+        t.app.input.as_ref().unwrap().purpose.title(),
+        "Description of the project"
+    );
+    t.keys("Bulbs and beds.").key(KeyCode::Enter);
+    assert!(t.app.cursor.unselected());
+    t.keys("n").keys("Frost late.").key(KeyCode::Enter);
+    assert_eq!(t.app.planner.notes_on(NoteOn::Project(garden)).count(), 1);
+    // a adds a task to it, and that task is picked.
+    t.keys("a").keys("rake").key(KeyCode::Enter);
+    assert_eq!(t.app.selected_task().unwrap().title, "rake");
+    // Esc lets go of it: the page again. k picks the last task.
+    t.key(KeyCode::Esc);
+    assert!(t.app.cursor.unselected());
+    assert!(t.screen_at(140, 30).contains("Bulbs and beds."));
+    t.keys("k");
+    assert_eq!(t.app.selected_task().unwrap().title, "rake");
+    t.key(KeyCode::Esc).keys("j");
+    assert_eq!(t.app.selected_task().unwrap().title, "plant bulbs");
+    // Elsewhere a row stays picked: Esc does nothing in the Inbox.
+    t.app.show_view(View::Project(None));
+    t.key(KeyCode::Esc);
+    assert_eq!(t.app.selected_task().unwrap().title, "someday");
 }
 
 #[test]

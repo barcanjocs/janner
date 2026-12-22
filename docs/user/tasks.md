@@ -229,6 +229,12 @@ With a project picked in the sidebar, the details are its page: how many
 tasks it has open, its target, then its description and its notes, as a
 task's are (see [Notes](views.md#notes)).
 
+A project opens with no task selected, so its page stays in the details
+in the list too, till `j` or `k` (or a click) picks a task; `Esc` lets
+go of it again. With no task selected, `D` and `n` write on the project,
+`a` adds a task to it, and a task's keys (`x`, `e`, `d`…) say to pick
+one first.
+
 - `D` writes its **description**: what it's for, what done looks like,
   in Markdown, as a task's. Empty takes it away.
 - `n` writes a **note** on it: progress and decisions about the project

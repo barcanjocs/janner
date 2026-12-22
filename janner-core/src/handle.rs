@@ -100,12 +100,16 @@ impl Cursor {
         }
     }
 
-    /// The project or area the sidebar is on, when it's on one: what
-    /// `n` and `D` write on there, and the details show.
+    /// The project or area the sidebar is on, when it's on one, or the
+    /// list is with no row selected: what `n` and `D` write on there, and
+    /// the details show.
     pub fn scope(&self, pane: Pane) -> Option<NoteOn> {
-        match (pane, self.view) {
-            (Pane::Sidebar, View::Project(Some(id))) => Some(NoteOn::Project(id)),
-            (Pane::Sidebar, View::Area(id)) => Some(NoteOn::Area(id)),
+        if pane != Pane::Sidebar && !self.unselected() {
+            return None;
+        }
+        match self.view {
+            View::Project(Some(id)) => Some(NoteOn::Project(id)),
+            View::Area(id) => Some(NoteOn::Area(id)),
             _ => None,
         }
     }
@@ -150,7 +154,27 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
         pane,
     } = here;
     let task_id = cursor.selected_task(planner).map(|t| t.id);
+    // A task's keys, with none selected (a project's page showing).
+    if pane == Pane::List
+        && cursor.unselected()
+        && matches!(
+            command,
+            C::Edit
+                | C::Delete
+                | C::Archive
+                | C::ToggleStatus(_)
+                | C::MoveSelected(_)
+                | C::MoveCard(_)
+                | C::ToggleFolded
+        )
+    {
+        return error("Pick a task first: j, or a click.");
+    }
     match command {
+        C::Deselect => {
+            cursor.deselect();
+            Vec::new()
+        }
         C::Capture => open(Purpose::Capture, String::new()),
         C::NewArea => open(Purpose::AddArea, String::new()),
         C::AddDaily => open(Purpose::AddDaily, String::new()),

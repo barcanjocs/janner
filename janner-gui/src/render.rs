@@ -1108,6 +1108,9 @@ impl Janner {
                     Pane::Sidebar if project => {
                         "Enter its tasks · e rename · D describe · n note · z archive · d delete · ? help"
                     }
+                    Pane::List if self.scope().is_some() => {
+                        "j k pick a task · a add · D describe · n note · ? help"
+                    }
                     Pane::Details if self.scope().is_some() => {
                         "j k pick · e edit · D describe · n note · Esc list · ? help"
                     }
@@ -1129,6 +1132,14 @@ impl Janner {
                     Pane::List => match self.cursor.selected_row() {
                         Some(Row::Heading(Heading::Section(_))) => {
                             "Enter fold · a add in it · e rename · J K move · S new section · d delete · ? help"
+                        }
+                        Some(Row::Task(_))
+                            if matches!(
+                                self.cursor.view,
+                                View::Project(Some(_)) | View::Area(_)
+                            ) =>
+                        {
+                            "w work · o book · a add · e edit · n note · x done · Esc its page · ? help"
                         }
                         Some(Row::Task(_)) => {
                             "w work · o book · a add · e edit · n note · x done · d delete · ? help"

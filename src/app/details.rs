@@ -23,12 +23,11 @@ pub(super) enum Subject {
 impl App {
     /// The project or area whose page the details show: the one the
     /// sidebar is on, while it's focused or the details were reached from
-    /// it.
+    /// it, or the list's with no task selected.
     pub(super) fn scope(&self) -> Option<NoteOn> {
         match self.focus {
-            Pane::Sidebar => self.cursor.scope(Pane::Sidebar),
             Pane::Details if self.details_of_sidebar => self.cursor.scope(Pane::Sidebar),
-            _ => None,
+            pane => self.cursor.scope(pane),
         }
     }
 
