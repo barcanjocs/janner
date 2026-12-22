@@ -675,7 +675,10 @@ impl Janner {
             .is_some_and(|s| s.task_id == Some(id));
         let selected = self.cursor.selected() == Some(index) && !self.cursor.view.is_grid();
         let view = self.cursor.view;
-        let names_project = (view.by_day() || view == View::Overview) && task.parent_id.is_none();
+        // A subtask under its task hangs off it; on its own (on its day,
+        // under Missed), it's a task's row, its task named.
+        let nested = self.planner.nested(&self.cursor.rows, index);
+        let names_project = (view.by_day() || view == View::Overview) && !nested;
         let details = self.views().row_details(task, under, names_project);
         let menu = self.task_menu(task, None);
         let row = div()
@@ -687,7 +690,7 @@ impl Janner {
             .py_1()
             .rounded_md()
             .cursor_pointer()
-            .when(task.parent_id.is_some(), |row| row.pl_8())
+            .when(nested, |row| row.pl_8())
             .when(selected, |row| match self.pane {
                 // The details on a project's page, not on this task.
                 Pane::Details if self.scope().is_some() => row.bg(theme.muted.opacity(0.6)),

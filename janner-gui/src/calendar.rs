@@ -581,8 +581,12 @@ impl Janner {
             .planner
             .running()
             .is_some_and(|s| s.task_id == Some(id));
-        let late =
-            task.parent_id.is_none() && overdue(task, self.planner.local_now().naive_local());
+        let nested = self
+            .cursor
+            .columns
+            .get(day_index)
+            .is_some_and(|column| self.planner.nested(column, index));
+        let late = !nested && overdue(task, self.planner.local_now().naive_local());
         let mark = match (running, task.status, compact) {
             (true, ..) => "● ",
             (_, Status::Todo, true) => "○ ",
@@ -612,7 +616,7 @@ impl Janner {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_xs()
-            .when(task.parent_id.is_some(), |line| line.pl_3())
+            .when(nested, |line| line.pl_3())
             .when(selected, |line| match self.pane == Pane::List {
                 true => line.bg(theme.list_active),
                 false => line.bg(theme.muted),
@@ -1018,11 +1022,10 @@ impl Janner {
             .filter_map(|(index, row)| {
                 let Row::Task(id) = row else { return None };
                 let task = self.planner.task(*id)?;
-                let details = self.views().row_details(
-                    task,
-                    Some(Heading::Day(day)),
-                    task.parent_id.is_none(),
-                );
+                let nested = self.planner.nested(&column, index);
+                let details = self
+                    .views()
+                    .row_details(task, Some(Heading::Day(day)), !nested);
                 let selected = self.cursor.selected() == Some(index);
                 let id = *id;
                 // Its menu, as in the week's column: on this day.
@@ -1035,7 +1038,7 @@ impl Janner {
                     .py_0p5()
                     .rounded_sm()
                     .text_sm()
-                    .when(task.parent_id.is_some(), |row| row.pl_5())
+                    .when(nested, |row| row.pl_5())
                     .when(selected, |row| row.bg(theme.list_active))
                     .hover(|row| row.bg(theme.list_hover))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

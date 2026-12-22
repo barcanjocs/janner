@@ -756,8 +756,8 @@ impl App {
             let width = usize::from(list.width);
             let mut lines = vec![Line::default(), section("Tasks", &tasks.to_string(), width)];
             let style = selected_style(self.focus == Pane::List);
-            lines.extend(column.iter().enumerate().skip(1).map(|(i, row)| {
-                let line = self.day_task_line(*row, width, false);
+            lines.extend(column.iter().enumerate().skip(1).map(|(i, _)| {
+                let line = self.day_task_line(&column, i, width, false);
                 match Some(i) == self.cursor.selected() {
                     true => line.style(style),
                     false => line,
@@ -1322,7 +1322,7 @@ impl App {
     /// what's left to book; elsewhere, its next booking.
     #[cfg(test)]
     fn task_line<'a>(&'a self, task: &'a Task, under: Option<Heading>) -> Line<'a> {
-        let (mut left, right) = self.task_parts(task, under);
+        let (mut left, right) = self.task_parts(task, under, task.parent_id.is_some());
         if !right.is_empty() {
             left.push(Span::raw("  "));
             left.extend(right);
@@ -1336,11 +1336,13 @@ impl App {
         &'a self,
         task: &'a Task,
         under: Option<Heading>,
+        nested: bool,
     ) -> (Vec<Span<'a>>, Vec<Span<'a>>) {
-        // A subtask hangs off its task.
-        let indent = match task.parent_id {
-            Some(_) => "  └ ",
-            None => "  ",
+        // A subtask hangs off its task; on its own (on its day, under
+        // Missed), it's listed as a task, its task named.
+        let indent = match nested {
+            true => "  └ ",
+            false => "  ",
         };
         let title_style = match task.status {
             _ if task.status.is_closed() => theme::CLOSED,
@@ -1349,8 +1351,7 @@ impl App {
         };
         // Lists that mix projects name each task's (the date views, the
         // Overview).
-        let by_day = (self.cursor.view.by_day() || self.cursor.view == View::Overview)
-            && task.parent_id.is_none();
+        let by_day = (self.cursor.view.by_day() || self.cursor.view == View::Overview) && !nested;
         let details = self
             .views()
             .row_details(task, under, by_day)
@@ -1408,7 +1409,8 @@ impl App {
                 let Some(task) = self.planner.task(*id) else {
                     return Line::default();
                 };
-                let (mut left, mut right) = self.task_parts(task, under);
+                let nested = self.planner.nested(&self.cursor.rows, index);
+                let (mut left, mut right) = self.task_parts(task, under, nested);
                 // The title (the last span on the left) keeps up to
                 // `TITLE_KEPT` columns; the details give way from their end
                 // first, then the title.
@@ -1500,7 +1502,7 @@ impl App {
             .areas(area);
 
             // The day, and what's booked on it.
-            let mut heading = self.week_line(column[0], width);
+            let mut heading = self.week_line(column, 0, width);
             let booked: i64 = self.day_bookings(date).iter().map(|b| b.minutes).sum();
             let used = heading
                 .spans
@@ -1532,8 +1534,8 @@ impl App {
                 .enumerate()
                 .skip(1 + first)
                 .take(height)
-                .map(|(i, row)| {
-                    let line = self.week_line(*row, width);
+                .map(|(i, _)| {
+                    let line = self.week_line(column, i, width);
                     match Some(i) == selected {
                         true => line.style(style),
                         false => line,
@@ -1648,8 +1650,8 @@ impl App {
                     ]));
                     hit_rows.push(None);
                 }
-                for (i, row) in column.iter().enumerate().skip(1 + first_task).take(room) {
-                    let line = self.day_task_line(*row, width, true);
+                for (i, _) in column.iter().enumerate().skip(1 + first_task).take(room) {
+                    let line = self.day_task_line(column, i, width, true);
                     lines.push(match selected && Some(i) == self.cursor.selected() {
                         true => line.style(style),
                         false => line,
@@ -1916,13 +1918,18 @@ impl App {
     /// A week column's line: the day (today's in the accent), or a task
     /// as `[ ] title`, cut to fit; a subtask indented, an overdue task's
     /// mark in red.
-    fn week_line(&self, row: Row, width: usize) -> Line<'_> {
-        self.day_task_line(row, width, false)
+    fn week_line(&self, rows: &[Row], index: usize, width: usize) -> Line<'_> {
+        self.day_task_line(rows, index, width, false)
     }
 
     /// A day's line in the week or (`compact`, with a one-character mark
-    /// for its narrow boxes) the month.
-    fn day_task_line(&self, row: Row, width: usize, compact: bool) -> Line<'_> {
+    /// for its narrow boxes) the month: `rows[index]`. A subtask under its
+    /// task is indented; on its own, it's a task's line.
+    fn day_task_line(&self, rows: &[Row], index: usize, width: usize, compact: bool) -> Line<'_> {
+        let Some(&row) = rows.get(index) else {
+            return Line::default();
+        };
+        let nested = self.planner.nested(rows, index);
         match row {
             Row::Heading(Heading::Day(day)) => {
                 let style = match day == self.planner.today() {
@@ -1939,9 +1946,8 @@ impl App {
                 let Some(task) = self.planner.task(id) else {
                     return Line::default();
                 };
-                let indent = if task.parent_id.is_some() { " " } else { "" };
-                let late = task.parent_id.is_none()
-                    && overdue(task, self.planner.local_now().naive_local());
+                let indent = if nested { " " } else { "" };
+                let late = !nested && overdue(task, self.planner.local_now().naive_local());
                 let mark_style = match late {
                     true => Style::new().fg(theme::BAD),
                     false => theme::DETAIL,

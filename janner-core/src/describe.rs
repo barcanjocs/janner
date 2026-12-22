@@ -192,7 +192,8 @@ impl Planner {
 
 impl<'a> Views<'a> {
     /// What a task's line says after its title, piece by piece: its
-    /// project (with `names_project`, for lists that mix them), its slot
+    /// project (with `names_project`, for lists that mix them; a subtask
+    /// listed so is on its own, and says its task too), its slot
     /// under a day, what it missed under Missed, what's left to book
     /// under Needs booking, else its next booking; then its due date, its
     /// time, its repeat and how many subtasks are done.
@@ -205,11 +206,15 @@ impl<'a> Views<'a> {
         let planner = self.planner;
         let today = planner.today();
         let mut said = Vec::new();
-        if names_project && let Some(project) = planner.project(task.project_id) {
+        let top = planner.top_of(task);
+        if names_project && let Some(project) = planner.project(top.project_id) {
             said.push(Said::new(
                 project.name.clone(),
                 Tone::Project(project.color),
             ));
+        }
+        if names_project && top.id != task.id {
+            said.push(Said::new(format!("of {}", top.title), Tone::Detail));
         }
         match under {
             Some(Heading::Day(day)) => {
@@ -231,7 +236,9 @@ impl<'a> Views<'a> {
                     ));
                 }
             }
-            Some(Heading::NeedsBooking) => {
+            // What's left to book; a subtask under its task there, only
+            // if it lacks too (else its own next booking, as elsewhere).
+            Some(Heading::NeedsBooking) if planner.to_book(task).is_some() || top.id == task.id => {
                 let text = match planner.to_book(task) {
                     Some(0) | None => "nothing booked".to_string(),
                     Some(minutes) => format!("{} to book", quick_add::format_estimate(minutes)),
@@ -430,14 +437,7 @@ impl<'a> Views<'a> {
                 },
             ];
         }
-        let open = rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Task(id) => planner.task(*id),
-                Row::Heading(_) | Row::Daily(_) => None,
-            })
-            .filter(|t| planner.counts_open(t))
-            .collect::<Vec<_>>();
+        let open = planner.open_listed(rows);
         let mut said = vec![
             Said::new(planner.view_name(view), Tone::Plain),
             Said::new(

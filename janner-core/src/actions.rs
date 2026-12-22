@@ -1270,6 +1270,62 @@ mod tests {
     }
 
     #[test]
+    fn a_subtask_is_listed_on_its_own_days_as_a_task() {
+        use crate::views::{Heading, Row, View, Views};
+        let mut tmp = Tmp::new();
+        let today = tmp.planner.today();
+        let yesterday = today - chrono::Days::new(1);
+        let paper = tmp.act(|p| p.add("write the paper p:research", None)).task.unwrap();
+        let figures = tmp
+            .act(|p| p.add(&format!("draw the figures on:{today}"), Some(paper)))
+            .task
+            .unwrap();
+        let draft = tmp
+            .act(|p| p.add(&format!("draft it on:{yesterday}"), Some(paper)))
+            .task
+            .unwrap();
+        let rows = |p: &Planner, view| Views::new(p, false).build_rows(view);
+        // Today: the subtask on its own, its task not being on today.
+        let today_rows = rows(&tmp.planner, View::Today);
+        assert_eq!(
+            today_rows,
+            [Row::Heading(Heading::Day(today)), Row::Task(figures)]
+        );
+        assert!(!tmp.planner.nested(&today_rows, 1));
+        assert_eq!(tmp.planner.open_listed(&today_rows).len(), 1);
+        // It says its project and its task.
+        let task = tmp.planner.task(figures).unwrap().clone();
+        let said = Views::new(&tmp.planner, false)
+            .row_details(&task, Some(Heading::Day(today)), true)
+            .into_iter()
+            .map(|s| s.text)
+            .collect::<Vec<_>>();
+        assert_eq!(said[..2], ["research", "of write the paper"]);
+        // The one missed: under Missed, on its own.
+        let overview = rows(&tmp.planner, View::Overview);
+        let missed = overview
+            .iter()
+            .position(|r| *r == Row::Heading(Heading::Missed))
+            .unwrap();
+        assert_eq!(overview[missed + 1], Row::Task(draft));
+        // Its task on today too: it carries both, each listed once.
+        let done = tmp.planner.book(paper, today, 23 * 60, 30).unwrap();
+        tmp.planner.record(done.change).unwrap();
+        let today_rows = rows(&tmp.planner, View::Today);
+        assert_eq!(
+            today_rows,
+            [
+                Row::Heading(Heading::Day(today)),
+                Row::Task(paper),
+                Row::Task(figures),
+                Row::Task(draft),
+            ]
+        );
+        assert!(tmp.planner.nested(&today_rows, 2));
+        assert_eq!(tmp.planner.open_listed(&today_rows).len(), 1);
+    }
+
+    #[test]
     fn a_missed_day_let_go_of_puts_a_task_back_in_the_inbox() {
         let mut tmp = Tmp::new();
         let yesterday = tmp.planner.today() - chrono::Days::new(1);

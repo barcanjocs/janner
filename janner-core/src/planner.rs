@@ -422,6 +422,49 @@ impl Planner {
         }
     }
 
+    /// Whether `rows[index]` is a subtask drawn under its task: right
+    /// after it (or its other subtasks), as a project's list has them;
+    /// else it's listed on its own (on its own day, under Missed…), and
+    /// drawn as a task, its task named.
+    pub fn nested(&self, rows: &[crate::views::Row], index: usize) -> bool {
+        let Some(crate::views::Row::Task(id)) = rows.get(index) else {
+            return false;
+        };
+        let Some(parent) = self.task(*id).and_then(|t| t.parent_id) else {
+            return false;
+        };
+        rows[..index]
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                crate::views::Row::Task(t) if *t == parent => Some(true),
+                crate::views::Row::Task(t)
+                    if self.task(*t).is_some_and(|t| t.parent_id == Some(parent)) =>
+                {
+                    None
+                }
+                _ => Some(false),
+            })
+            .unwrap_or(false)
+    }
+
+    /// The open tasks `rows` count in "N open": each listed as a task,
+    /// and a subtask under a closed task (see `counts_open`); a subtask
+    /// under its open task counts with it.
+    pub fn open_listed(&self, rows: &[crate::views::Row]) -> Vec<&Task> {
+        rows.iter()
+            .enumerate()
+            .filter_map(|(i, row)| match row {
+                crate::views::Row::Task(id) => self.task(*id).map(|t| (i, t)),
+                crate::views::Row::Heading(_) | crate::views::Row::Daily(_) => None,
+            })
+            .filter(|(i, t)| {
+                !t.status.is_closed() && (self.counts_open(t) || !self.nested(rows, *i))
+            })
+            .map(|(_, t)| t)
+            .collect()
+    }
+
     /// `task`'s own, or its task's when it's a subtask: where it is.
     pub fn top_of<'a>(&'a self, task: &'a Task) -> &'a Task {
         task.parent_id.and_then(|p| self.task(p)).unwrap_or(task)

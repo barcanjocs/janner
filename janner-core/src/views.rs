@@ -6,6 +6,8 @@
 //! The date views place top-level tasks by their days; a subtask always
 //! shows under its task, wherever that is.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 
 use crate::planner::Planner;
@@ -123,6 +125,31 @@ pub struct Attention<'a> {
 }
 
 impl Attention<'_> {
+    /// Its subtasks whose task is in it too dropped: that carries them.
+    fn alone(mut self) -> Self {
+        let parents = [
+            &self.overdue,
+            &self.missed,
+            &self.to_book,
+            &self.doing,
+            &self.inbox,
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|t| t.parent_id.is_none())
+        .map(|t| t.id)
+        .collect::<std::collections::HashSet<_>>();
+        for group in [
+            &mut self.overdue,
+            &mut self.missed,
+            &mut self.to_book,
+            &mut self.doing,
+        ] {
+            group.retain(|t| t.parent_id.is_none_or(|p| !parents.contains(&p)));
+        }
+        self
+    }
+
     /// `2 overdue · 1 missed · 3 to book · 4 in the Inbox`, the groups
     /// with something in them; `None` when nothing needs a decision.
     pub fn summary(&self) -> Option<String> {
@@ -377,6 +404,45 @@ impl<'a> Views<'a> {
         top
     }
 
+    /// What the day views and the Overview's groups pick from: the
+    /// top-level tasks `top`, then their shown subtasks, which go by their
+    /// own days, due dates and status too: a subtask is a task.
+    fn listable(&self, top: &[&'a Task]) -> Vec<&'a Task> {
+        let ids = top.iter().map(|t| t.id).collect::<HashSet<_>>();
+        let mut all = top.to_vec();
+        all.extend(
+            self.planner
+                .tasks()
+                .iter()
+                .filter(|t| t.parent_id.is_some_and(|p| ids.contains(&p)) && self.shown(t)),
+        );
+        all
+    }
+
+    /// `groups`, each its heading and its tasks, a task once: a subtask
+    /// is listed on its own only where its task isn't (which carries it
+    /// under it). A day's heading shows empty; another group, only with
+    /// something in it.
+    fn push_groups(&self, rows: &mut Vec<Row>, groups: Vec<(Heading, Vec<&'a Task>)>) {
+        let parents = groups
+            .iter()
+            .flat_map(|(_, tasks)| tasks.iter())
+            .filter(|t| t.parent_id.is_none())
+            .map(|t| t.id)
+            .collect::<HashSet<_>>();
+        let mut seen = HashSet::new();
+        for (heading, tasks) in groups {
+            let tasks = tasks
+                .into_iter()
+                .filter(|t| t.parent_id.is_none_or(|p| !parents.contains(&p)))
+                .filter(|t| seen.insert(t.id))
+                .collect::<Vec<_>>();
+            if !tasks.is_empty() || matches!(heading, Heading::Day(_)) {
+                self.push_group(rows, heading, tasks);
+            }
+        }
+    }
+
     /// `task`, then its shown subtasks.
     /// A task's row and its subtasks', in their order.
     fn push_task(&self, rows: &mut Vec<Row>, task: &Task) {
@@ -496,19 +562,15 @@ impl<'a> Views<'a> {
             }
             _ => self.build_rows(view),
         };
-        rows.iter()
-            .filter_map(|row| match row {
-                Row::Task(id) => self.planner.task(*id),
-                Row::Heading(_) | Row::Daily(_) => None,
-            })
-            .filter(|t| self.planner.counts_open(t))
-            .count()
+        self.planner.open_listed(&rows).len()
     }
 
     /// What needs a decision now (see `Attention`).
     pub fn attention(&self) -> Attention<'a> {
+        let top = self.top_tasks();
+        // Subtasks too, by their own (see `listable`).
         let top = self
-            .top_tasks()
+            .listable(&top)
             .into_iter()
             .filter(|t| !t.status.is_closed())
             .collect::<Vec<_>>();
@@ -550,6 +612,7 @@ impl<'a> Views<'a> {
                 .collect(),
             overdue: overdue_tasks,
         }
+        .alone()
     }
 
     /// The tasks on `day` among `top`: booked or due then. Those with a
@@ -580,24 +643,24 @@ impl<'a> Views<'a> {
             return self.for_view(view).build_rows(view);
         }
         let top = self.top_tasks();
+        // The days and the groups go by subtasks' own too.
+        let listable = self.listable(&top);
         let today = self.planner.today();
         let now = self.local_now().naive_local();
-        let on = |day: NaiveDate| self.on_day(&top, day);
+        let on = |day: NaiveDate| self.on_day(&listable, day);
         let mut rows = Vec::new();
         match view {
             View::Overview => {
                 let attention = self.attention();
-                let groups = [
-                    (Heading::Overdue, attention.overdue),
-                    (Heading::Missed, attention.missed),
-                    (Heading::NeedsBooking, attention.to_book),
-                    (Heading::Doing, attention.doing),
-                ];
-                for (heading, tasks) in groups {
-                    if !tasks.is_empty() {
-                        self.push_group(&mut rows, heading, tasks);
-                    }
-                }
+                self.push_groups(
+                    &mut rows,
+                    vec![
+                        (Heading::Overdue, attention.overdue),
+                        (Heading::Missed, attention.missed),
+                        (Heading::NeedsBooking, attention.to_book),
+                        (Heading::Doing, attention.doing),
+                    ],
+                );
                 // The Inbox: what's not filed, whatever area's in focus.
                 // (A task on a day is filed, by its day, project or not:
                 // its days show it, focus or not; asked for 2026-12-21.)
@@ -607,11 +670,10 @@ impl<'a> Views<'a> {
             }
             // Just today: what's booked or due, timed first.
             View::Today => {
-                self.push_group(&mut rows, Heading::Day(today), on(today));
+                self.push_groups(&mut rows, vec![(Heading::Day(today), on(today))]);
             }
             View::Tomorrow => {
                 let tomorrow = today + Days::new(1);
-                self.push_group(&mut rows, Heading::Day(tomorrow), on(tomorrow));
                 let left = on(today)
                     .into_iter()
                     .filter(|t| {
@@ -619,18 +681,20 @@ impl<'a> Views<'a> {
                     })
                     .filter(|t| !overdue(t, now))
                     .collect::<Vec<_>>();
-                if !left.is_empty() {
-                    self.push_group(&mut rows, Heading::LeftFromToday, left);
-                }
-                let unbooked = top
+                let unbooked = listable
                     .iter()
                     .copied()
                     .filter(|t| !overdue(t, now) && self.planner.to_book(t).is_some())
                     .filter(|t| !self.planner.days_of(t).contains(&tomorrow))
                     .collect::<Vec<_>>();
-                if !unbooked.is_empty() {
-                    self.push_group(&mut rows, Heading::NeedsBooking, unbooked);
-                }
+                self.push_groups(
+                    &mut rows,
+                    vec![
+                        (Heading::Day(tomorrow), on(tomorrow)),
+                        (Heading::LeftFromToday, left),
+                        (Heading::NeedsBooking, unbooked),
+                    ],
+                );
             }
             View::Week | View::Month => {}
             View::Dailies => rows.extend(self.planner.dailies().map(|d| Row::Daily(d.id))),
@@ -737,11 +801,15 @@ impl<'a> Views<'a> {
     /// `count` days from `start`, each a day heading and its tasks.
     fn build_days(&self, start: NaiveDate, count: u64) -> Vec<Vec<Row>> {
         let top = self.top_tasks();
+        let listable = self.listable(&top);
         (0..count)
             .map(|n| {
                 let day = start + Days::new(n);
                 let mut column = Vec::new();
-                self.push_group(&mut column, Heading::Day(day), self.on_day(&top, day));
+                self.push_groups(
+                    &mut column,
+                    vec![(Heading::Day(day), self.on_day(&listable, day))],
+                );
                 column
             })
             .collect()

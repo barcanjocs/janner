@@ -70,6 +70,11 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
   task to another project moves its subtasks too.
 - A subtask can't repeat; its task can.
 - A task shows how many of its subtasks are finished, like `1/3`.
+- A subtask with its own day or due date shows on that day (Today,
+  Tomorrow, Week, Month) and in the Overview's groups (Missed, Overdue,
+  Needs booking, In progress) on its own, as a task, naming its project
+  and its task: `draft  research · of write the paper`. Where its task
+  is listed too, it shows under it instead, once.
 - Finishing a task (`x`) finishes its open subtasks with it, and
   dropping it drops them; one `u` undoes it all. Reopening the task
   leaves them as they are.
