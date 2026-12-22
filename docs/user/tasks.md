@@ -229,8 +229,10 @@ With a project picked in the sidebar, the details are its page, laid out
 as a task's: its name, how many tasks it has open, its description, its
 fields (area, due, activity), the time on it (estimated, spent, this
 week, last worked, booked, done, added), then its notes (see
-[Notes](views.md#notes)). Its name and fields are its line: a double
-click (or `e` on them) opens it to edit.
+[Notes](views.md#notes)). As a task's, its name and each field are
+picked on their own, in the order they're shown (`j` `k`, or a click),
+and a double click (or `e`) opens just that one to edit; emptying a
+field clears it. `e` in the sidebar still opens the whole line.
 
 A project opens with no task selected, so its page stays in the details
 in the list too, till `j` or `k` (or a click) picks a task; `Esc`, or a
@@ -245,8 +247,9 @@ one first.
   as a whole, kept under the day and time it was written.
 - Its **due** date is `due:` on its line (`e`). Past it with tasks
   still open, the page says so in red.
-- `Shift+Tab` from the sidebar focuses the page: `j` `k` pick the
-  description or a note, `e` opens it, and an emptied note is deleted.
+- `Shift+Tab` from the sidebar focuses the page: `j` `k` pick its name,
+  description, fields and notes, `e` opens the one picked, and an
+  emptied note is deleted.
   A click picks one too, and a click on a `- [ ]` box ticks it.
 
 In the desktop app, clicking a project in the sidebar shows its page

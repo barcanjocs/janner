@@ -10,7 +10,7 @@ use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use janner_core::describe::fmt_booked;
-use janner_core::details::{Field, Item, fields};
+use janner_core::details::{Field, Item, PageField, fields};
 use janner_core::task::{NoteOn, Status, Task};
 
 use crate::app::{Janner, Pane};
@@ -133,8 +133,8 @@ impl Janner {
 
     /// A project's or an area's page, laid out as a task's details
     /// (janner_core::page): its name and status, its description, its
-    /// fields and facts, its notes. Its name and fields are its line: a
-    /// click picks them, a double click (or `e`) opens it.
+    /// fields and facts, its notes. Its name and each field are items, as
+    /// a task's: a click picks one, a double click (or `e`) opens it.
     pub fn scope_details(&self, on: NoteOn, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(page) = self.planner.page(on) else {
@@ -149,17 +149,17 @@ impl Janner {
             })
             .flatten();
         let picking = Picking { items, picked };
-        let line_index = picking.index(Item::Line);
-        let line_picked = picking.is(Item::Line);
+        let name = Item::Page(PageField::Name);
+        let name_index = picking.index(name);
         let title = div()
             .id("title")
             .text_lg()
             .font_semibold()
             .rounded_sm()
             .px_1()
-            .when(line_picked, |t| t.bg(theme.list_active))
+            .when(picking.is(name), |t| t.bg(theme.list_active))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.pick_item(line_index, event.click_count(), window, cx)
+                this.pick_item(name_index, event.click_count(), window, cx)
             }))
             .child(page.title);
         let status = div()
@@ -172,25 +172,27 @@ impl Janner {
             text if text.is_empty() => None,
             text => Some(text),
         };
-        // The fields, set or not, each picking (and opening) the line.
+        // The fields, set or not, each picked (and opened) on its own.
         let fields = page
             .fields
             .into_iter()
             .enumerate()
-            .map(|(i, (name, value))| {
+            .map(|(i, (field, value))| {
                 let tone = value.as_ref().map(|said| said.tone);
+                let item = Item::Page(field);
+                let index = picking.index(item);
                 div().child(
                     div()
                         .id(ElementId::named_usize("page-field", i))
                         .rounded_sm()
                         .px_1()
-                        .when(line_picked, |r| r.bg(theme.list_active))
+                        .when(picking.is(item), |r| r.bg(theme.list_active))
                         .hover(|r| r.bg(theme.list_hover))
                         .when_some(tone, |r, tone| r.text_color(style::tone(tone, cx)))
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            this.pick_item(line_index, event.click_count(), window, cx)
+                            this.pick_item(index, event.click_count(), window, cx)
                         }))
-                        .child(row(&theme, name, value.map(|said| said.text))),
+                        .child(row(&theme, field.name(), value.map(|said| said.text))),
                 )
             })
             .collect::<Vec<_>>();

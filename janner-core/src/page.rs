@@ -7,6 +7,7 @@ use chrono::{Datelike, Local, NaiveDate, Utc};
 
 use crate::days::fmt_day;
 use crate::describe::{Said, Tone, due_said, plural};
+use crate::details::PageField;
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::task::{NoteOn, Status};
@@ -19,7 +20,7 @@ pub struct Page {
     pub status: Said,
     /// As a task's fields: a project's area, due date and activity, None
     /// shown as a dash. An area has none.
-    pub fields: Vec<(&'static str, Option<Said>)>,
+    pub fields: Vec<(PageField, Option<Said>)>,
     /// As a task's facts: only those it has.
     pub facts: Vec<(&'static str, String)>,
 }
@@ -130,13 +131,13 @@ impl Planner {
                     .map(|due| due_said(due, today, !open.is_empty()));
                 let fields = vec![
                     (
-                        "area",
+                        PageField::Area,
                         self.area(project.area_id)
                             .map(|a| Said::new(a.name.clone(), Tone::Plain)),
                     ),
-                    ("due", due),
+                    (PageField::Due, due),
                     (
-                        "activity",
+                        PageField::Activity,
                         project
                             .activity
                             .as_ref()
@@ -292,7 +293,7 @@ mod tests {
         let field = |name: &str| {
             page.fields
                 .iter()
-                .find(|(n, _)| *n == name)
+                .find(|(n, _)| n.name() == name)
                 .and_then(|(_, said)| said.as_ref().map(|s| s.text.clone()))
         };
         assert_eq!(field("area").as_deref(), Some("Home"));

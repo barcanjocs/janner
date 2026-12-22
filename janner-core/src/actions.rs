@@ -239,6 +239,56 @@ impl Planner {
         ))
     }
 
+    /// Project `id`'s `field` set from `text`, the rest as it was; empty
+    /// clears it (a name can't be).
+    pub fn edit_project_field(
+        &mut self,
+        id: i64,
+        field: crate::details::PageField,
+        text: &str,
+    ) -> Result<Done, DbError> {
+        use crate::details::PageField;
+        let project = self
+            .project(Some(id))
+            .ok_or_else(|| DbError::Invalid(format!("There's no project #{id}.")))?;
+        let mut name = project.name.clone();
+        let mut activity = project.activity.clone();
+        let mut area = self.area(project.area_id).map(|a| a.name.clone());
+        let mut target = project.target;
+        let color = project.color;
+        let text = text.trim();
+        let value = (!text.is_empty()).then(|| text.to_string());
+        match field {
+            PageField::Name => match value {
+                Some(value) => name = value,
+                None => return Err(DbError::Invalid("A project needs a name.".to_string())),
+            },
+            PageField::Area => area = value,
+            PageField::Due => {
+                target = value
+                    .map(|v| quick_add::parse_date(&v, self.today()))
+                    .transpose()
+                    .map_err(DbError::Invalid)?;
+            }
+            // As quick add writes it or not: `@"deep work"` or deep work.
+            PageField::Activity => {
+                activity = value.map(|v| {
+                    let v = v.strip_prefix('@').unwrap_or(&v);
+                    v.trim_matches('"').trim().to_string()
+                });
+            }
+        }
+        let change = self.db.edit_project(
+            id,
+            &name,
+            activity.as_deref(),
+            area.as_deref(),
+            color,
+            target,
+        )?;
+        Ok(Done::new(change, format!("Saved {name}."), None))
+    }
+
     /// Sets `status` on task `id`, or back to to do when it has it. A
     /// repeating task's next one is made, and the summary says when.
     pub fn toggle_status(&mut self, id: i64, status: Status) -> Result<Done, DbError> {

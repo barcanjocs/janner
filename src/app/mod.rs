@@ -675,7 +675,11 @@ impl App {
             return;
         }
         // The activity field is all activity, written without its `@`.
-        let whole = matches!(input.purpose, Purpose::Field(_, Field::Activity));
+        let whole = matches!(
+            input.purpose,
+            Purpose::Field(_, Field::Activity)
+                | Purpose::ProjectField(_, janner_core::details::PageField::Activity)
+        );
         let (start, typed, next) = match input.completion.take() {
             Some(c) if c.end == input.cursor => (c.start, c.typed, c.next),
             _ if whole => {

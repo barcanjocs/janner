@@ -1117,7 +1117,7 @@ mod tests {
         assert!(
             page.fields
                 .iter()
-                .any(|(n, v)| *n == "activity" && v.as_ref().unwrap().text == "outdoors"),
+                .any(|(n, v)| n.name() == "activity" && v.as_ref().unwrap().text == "outdoors"),
             "{page:?}"
         );
         // Not worked on: no spent, as a task's.

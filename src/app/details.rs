@@ -80,14 +80,14 @@ impl App {
                 let text = note.map(|n| n.text.clone()).unwrap_or_default();
                 (Purpose::EditNote(id), text)
             }
-            (Shown::Page(on), Item::Line) => {
-                match janner_core::handle::edit_line(&self.planner, on) {
+            (Shown::Page(on), Item::Page(field)) => {
+                match janner_core::handle::edit_page_field(&self.planner, on, field) {
                     Some(line) => line,
                     None => return,
                 }
             }
             (Shown::Page(on), _) => (Purpose::DescribeOn(on), self.planner.description_of(on)),
-            (Shown::Task(_), Item::Line) => return,
+            (Shown::Task(_), Item::Page(_)) => return,
             (Shown::Task(id), Item::Field(field)) => {
                 let Some(task) = self.planner.task(id) else {
                     return;

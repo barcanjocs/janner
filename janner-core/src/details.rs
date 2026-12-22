@@ -28,9 +28,40 @@ pub enum Item {
     Description,
     /// A note, by id.
     Note(i64),
-    /// A project's or an area's name and fields, on its page: opened, its
-    /// line (`handle::edit_line`).
-    Line,
+    /// A project's or an area's name or field, on its page.
+    Page(PageField),
+}
+
+/// A project's page's fields, each edited on its own as a task's are
+/// (an area's page has its name alone).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageField {
+    Name,
+    Area,
+    Due,
+    Activity,
+}
+
+impl PageField {
+    /// Its name in the details.
+    pub fn name(self) -> &'static str {
+        match self {
+            PageField::Name => "name",
+            PageField::Area => "area",
+            PageField::Due => "due",
+            PageField::Activity => "activity",
+        }
+    }
+
+    /// What it's called while it's edited.
+    pub fn title(self) -> &'static str {
+        match self {
+            PageField::Name => "Name",
+            PageField::Area => "Area",
+            PageField::Due => "Due date",
+            PageField::Activity => "Activity",
+        }
+    }
 }
 
 impl Field {
@@ -93,13 +124,33 @@ impl Planner {
         items
     }
 
-    /// A project's or an area's items, on its page in the details: its
-    /// name and fields (its line), its description, then its notes,
-    /// newest first.
+    /// A project's or an area's items, on its page in the details, in
+    /// the order they're shown, as a task's: its name, its description,
+    /// a project's fields, then the notes, newest first.
     pub fn scope_items(&self, on: crate::task::NoteOn) -> Vec<Item> {
-        let mut items = vec![Item::Line, Item::Description];
+        let mut items = vec![Item::Page(PageField::Name), Item::Description];
+        if let crate::task::NoteOn::Project(_) = on {
+            items.extend([PageField::Area, PageField::Due, PageField::Activity].map(Item::Page));
+        }
         items.extend(self.notes_on(on).map(|n| Item::Note(n.id)));
         items
+    }
+
+    /// `on`'s `field` as it's edited: the name, the area's name, the due
+    /// day (`2027-03-01`), the activity; empty when it isn't set.
+    pub fn page_field_text(&self, on: crate::task::NoteOn, field: PageField) -> String {
+        use crate::task::NoteOn;
+        match (on, field) {
+            (NoteOn::Area(id), PageField::Name) => self.area(Some(id)).map(|a| a.name.clone()),
+            (NoteOn::Project(id), field) => self.project(Some(id)).and_then(|p| match field {
+                PageField::Name => Some(p.name.clone()),
+                PageField::Area => self.area(p.area_id).map(|a| a.name.clone()),
+                PageField::Due => p.target.map(|d| d.to_string()),
+                PageField::Activity => p.activity.clone(),
+            }),
+            _ => None,
+        }
+        .unwrap_or_default()
     }
 
     /// `field` of `task` as it's edited: as quick add writes it, empty

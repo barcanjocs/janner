@@ -325,7 +325,7 @@ impl App {
                 .iter()
                 .find(|n| n.id == note)
                 .map(|n| n.text.clone()),
-            Item::Field(_) | Item::Line => None,
+            Item::Field(_) | Item::Page(_) => None,
         };
         let Some(text) = text.and_then(|text| ticked(&text, &tick.marker)) else {
             return;

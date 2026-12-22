@@ -32,7 +32,7 @@ use super::text::{plural, truncate, wrap_text};
 use super::{App, Input, Message, Overlay, Pane};
 use janner_core::days::day_heading;
 use janner_core::describe::{self, Tone, WorkKind};
-use janner_core::details::{self, Field, Item};
+use janner_core::details::{self, Field, Item, PageField};
 use janner_core::settings::Settings;
 use janner_core::shown::Shown;
 use janner_core::views::{Heading, Row, View, month_grid, overdue, week_start};
@@ -869,13 +869,13 @@ impl App {
 
     /// A project's or an area's page, as a task's details are laid out
     /// (janner_core::page): its name and status, its description, its
-    /// fields and facts, its notes. Its name and fields are its line
-    /// (`e` opens it); `D` and `n` write the rest.
+    /// fields and facts, its notes. Its name and each field are items, as
+    /// a task's (`e` opens the one picked); `D` and `n` write the rest.
     pub(super) fn scope_details(&self, on: NoteOn, width: usize) -> Vec<DetailRow<'_>> {
         let Some(page) = self.planner.page(on) else {
             return Vec::new();
         };
-        let line = Some(Item::Line);
+        let line = Some(Item::Page(PageField::Name));
         let mut lines = wrap_text(&page.title, width)
             .into_iter()
             .map(|row| {
@@ -896,19 +896,19 @@ impl App {
         lines.extend(self.detail_description(description.as_deref(), width));
         // Its fields as a task's: unset ones only while the pane has the
         // keys, to set; then the facts.
-        let row = |name: &'static str, value: Span<'static>| {
+        let row = |name: &str, value: Span<'static>| {
             Line::from(vec![
                 Span::styled(format!("{name:<10}"), theme::DETAIL),
                 value,
             ])
         };
-        for (name, value) in page.fields {
+        for (field, value) in page.fields {
             let value = match value {
                 Some(said) => Span::styled(said.text, tone_style(said.tone)),
                 None if self.focus == Pane::Details => Span::styled("—", theme::NONE),
                 None => continue,
             };
-            lines.push((row(name, value), line, None));
+            lines.push((row(field.name(), value), Some(Item::Page(field)), None));
         }
         for (name, value) in page.facts {
             lines.push((row(name, Span::raw(value)), None, None));

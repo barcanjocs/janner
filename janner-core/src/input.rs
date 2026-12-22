@@ -6,7 +6,7 @@
 
 use crate::actions::Done;
 use crate::db::DbError;
-use crate::details::Field;
+use crate::details::{Field, PageField};
 use crate::planner::Planner;
 use crate::task::NoteOn;
 use crate::views::{Heading, Row, View};
@@ -29,6 +29,9 @@ pub enum Purpose {
     EditNote(i64),
     /// One field of a task, from the details.
     Field(i64, Field),
+    /// A project's field on its page, on its own (an area's name is
+    /// `RenameArea`).
+    ProjectField(i64, PageField),
     Rename(i64),
     /// A new daily (in the Dailies).
     AddDaily,
@@ -76,6 +79,7 @@ impl Purpose {
             Purpose::NoteOn(on) => format!("New note on {}", on_kind(on)),
             Purpose::DescribeOn(on) => format!("Description of {}", on_kind(on)),
             Purpose::Field(_, field) => field.title().to_string(),
+            Purpose::ProjectField(_, field) => format!("{} of the project", field.title()),
             Purpose::Rename(_) => "Edit the project".to_string(),
             Purpose::AddDaily => "Add a daily".to_string(),
             Purpose::RenameDaily(_) => "Rename the daily".to_string(),
@@ -121,6 +125,8 @@ impl Purpose {
             Purpose::Field(_, Field::Due) => "fri, fri 17:00, 2026-12-01",
             Purpose::Field(_, Field::Estimate) => "30m, 1h, 1h30",
             Purpose::Field(_, Field::Repeat) => "day, weekday, week, month, mon,thu, 2w",
+            Purpose::ProjectField(_, PageField::Due) => "fri, 2027-03-01",
+            Purpose::ProjectField(_, PageField::Area) => "Work, Home…",
             _ => "",
         }
     }
@@ -153,6 +159,14 @@ impl Purpose {
                 "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
             }
             Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
+            Purpose::ProjectField(_, PageField::Name) => "Enter saves · Esc cancels",
+            Purpose::ProjectField(_, PageField::Activity) => {
+                "Enter saves · Esc cancels · empty clears · its tasks' activity · Tab completes"
+            }
+            Purpose::ProjectField(_, PageField::Area) => {
+                "Enter saves · Esc cancels · empty clears · a new name makes the area"
+            }
+            Purpose::ProjectField(..) => "Enter saves · Esc cancels · empty clears",
             Purpose::AddDaily
             | Purpose::RenameDaily(_)
             | Purpose::AddSection(_)
@@ -214,6 +228,7 @@ impl Planner {
             Purpose::Field(id, field) => self.edit_field(id, field, text),
             Purpose::Capture => self.capture(text),
             Purpose::Rename(id) => self.rename_project(id, text),
+            Purpose::ProjectField(id, field) => self.edit_project_field(id, field, text),
             Purpose::AddDaily => self.add_daily(text),
             Purpose::RenameDaily(id) => self.rename_daily(id, text),
             Purpose::AddSection(project) => self.add_section(project, text),

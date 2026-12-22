@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use chrono::{Datelike, Local, Utc};
 use janner_core::db::Db;
-use janner_core::details::{self, Item};
+use janner_core::details::{self, Item, PageField};
 use janner_core::task::{NoteOn, Status};
 use janner_core::views::week_start;
 
@@ -3108,13 +3108,33 @@ fn a_projects_page_has_its_description_due_date_and_notes() {
     assert!(screen.contains("due       1 Mar 2027"), "{screen}");
 
     // Shift+Tab: the page focused, on the note just written; its items
-    // picked as a task's are; e on the note opens it.
+    // picked as a task's are, in the order they're shown: the name, the
+    // description, each field, the notes. e on the note opens it.
     t.key(KeyCode::BackTab);
     assert_eq!(t.app.focus, Pane::Details);
     assert!(matches!(t.app.selected_item(), Some(Item::Note(_))));
-    t.keys("k");
-    assert_eq!(t.app.selected_item(), Some(Item::Description));
+    let up = [
+        Item::Page(PageField::Activity),
+        Item::Page(PageField::Due),
+        Item::Page(PageField::Area),
+        Item::Description,
+        Item::Page(PageField::Name),
+    ];
+    for item in up {
+        t.keys("k");
+        assert_eq!(t.app.selected_item(), Some(item));
+    }
+    // A field opens on its own, as a task's: its value alone.
+    t.keys("jj").keys("e");
+    let input = t.app.input.as_ref().unwrap();
+    assert_eq!(input.purpose.title(), "Area of the project");
+    assert_eq!(input.text, "");
+    t.keys("Home").key(KeyCode::Enter);
+    assert!(t.app.planner.projects()[0].area_id.is_some());
     t.keys("j").keys("e");
+    assert_eq!(t.app.input.as_ref().unwrap().text, "2027-03-01");
+    t.key(KeyCode::Esc);
+    t.keys("jj").keys("e");
     assert_eq!(t.app.input.as_ref().unwrap().text, "Beds dug.");
     t.key(KeyCode::Esc);
     // Still the page, not the list's task.
