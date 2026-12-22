@@ -39,6 +39,9 @@ pub struct Said {
     pub tone: Tone,
 }
 
+/// How much of its task's name a subtask listed on its own says.
+const PARENT_KEPT: usize = 28;
+
 impl Said {
     pub(crate) fn new(text: impl Into<String>, tone: Tone) -> Self {
         Self {
@@ -213,8 +216,20 @@ impl<'a> Views<'a> {
                 Tone::Project(project.color),
             ));
         }
+        // Its task's name, cut short: the title comes first.
         if names_project && top.id != task.id {
-            said.push(Said::new(format!("of {}", top.title), Tone::Detail));
+            let name = match top.title.chars().count() > PARENT_KEPT {
+                true => format!(
+                    "{}…",
+                    top.title
+                        .chars()
+                        .take(PARENT_KEPT - 1)
+                        .collect::<String>()
+                        .trim_end()
+                ),
+                false => top.title.clone(),
+            };
+            said.push(Said::new(format!("of {name}"), Tone::Detail));
         }
         match under {
             Some(Heading::Day(day)) => {

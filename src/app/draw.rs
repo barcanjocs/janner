@@ -936,7 +936,13 @@ impl App {
             Some(parent) => format!("subtask of {} · {}", parent.title, task.status.label()),
             None => task.status.label().to_string(),
         };
-        lines.push((Line::from(Span::styled(status, theme::DETAIL)), None));
+        // Wrapped, as the title is: a long task name stays whole.
+        for row in wrap_text(&status, width) {
+            lines.push((
+                Line::from(Span::styled(row.trim_end().to_string(), theme::DETAIL)),
+                None,
+            ));
+        }
         lines.push((Line::default(), None));
         lines
     }

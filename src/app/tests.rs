@@ -3325,3 +3325,21 @@ fn an_empty_area_says_a_adds_a_project() {
     assert!(screen.contains("No projects here. a adds one"), "{screen}");
     assert!(!screen.contains("a adds a task"), "{screen}");
 }
+
+#[test]
+fn a_subtasks_long_task_name_wraps_in_its_details() {
+    let mut t = TestApp::new();
+    t.add("write release notes for the preference learning experiments and the covariance model");
+    let parent = t.app.planner.tasks()[0].id;
+    let done = t
+        .app
+        .planner
+        .add("try asking the covariance directly", Some(parent))
+        .unwrap();
+    t.app.planner.record(done.change).unwrap();
+    let sub = done.task.unwrap();
+    t.app.cursor.rebuild(&t.app.planner, true);
+    assert!(t.app.cursor.go_to(&t.app.planner, sub));
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("covariance model · to do"), "{screen}");
+}

@@ -243,31 +243,36 @@ impl Janner {
                 this.pick_item(title_index, event.click_count(), window, cx)
             }))
             .child(task.title.clone());
-        // A subtask's parent, by name, takes you to it.
+        // A subtask's parent, by name, takes you to it. One run of text,
+        // so a long name wraps as the words do.
         let parent = task.parent_id.and_then(|p| self.planner.task(p));
         let status = div()
-            .h_flex()
-            .flex_wrap()
             .px_1()
             .text_sm()
             .text_color(theme.muted_foreground)
-            .when_some(parent, |line, parent| {
-                let parent_id = parent.id;
-                line.child("subtask of\u{a0}")
-                    .child(
-                        div()
-                            .id("parent-link")
-                            .text_color(theme.foreground)
-                            .cursor_pointer()
-                            .hover(|name| name.underline())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.go_to_task(parent_id, window, cx)
-                            }))
-                            .child(parent.title.clone()),
-                    )
-                    .child("\u{a0}·\u{a0}")
-            })
-            .child(task.status.label());
+            .child(match parent {
+                Some(parent) => {
+                    let parent_id = parent.id;
+                    let start = "subtask of ".len();
+                    let name = start..start + parent.title.len();
+                    let text = format!("subtask of {} · {}", parent.title, task.status.label());
+                    let styled = StyledText::new(text).with_highlights([(
+                        name.clone(),
+                        HighlightStyle {
+                            color: Some(theme.foreground),
+                            ..Default::default()
+                        },
+                    )]);
+                    let janner = cx.entity().downgrade();
+                    InteractiveText::new("parent-link", styled)
+                        .on_click(vec![name], move |_, window, cx| {
+                            let _ = janner
+                                .update(cx, |this, cx| this.go_to_task(parent_id, window, cx));
+                        })
+                        .into_any_element()
+                }
+                None => task.status.label().into_any_element(),
+            });
         // The buttons wrap onto a second line when the pane is narrow;
         // a little apart from the title above and what follows.
         let buttons = div()

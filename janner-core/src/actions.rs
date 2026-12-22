@@ -1275,7 +1275,10 @@ mod tests {
         let mut tmp = Tmp::new();
         let today = tmp.planner.today();
         let yesterday = today - chrono::Days::new(1);
-        let paper = tmp.act(|p| p.add("write the paper p:research", None)).task.unwrap();
+        let paper = tmp
+            .act(|p| p.add("write the paper p:research", None))
+            .task
+            .unwrap();
         let figures = tmp
             .act(|p| p.add(&format!("draw the figures on:{today}"), Some(paper)))
             .task
