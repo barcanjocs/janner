@@ -222,7 +222,7 @@ impl Demo<'_> {
             let project = self.db.projects()?.into_iter().find(|p| p.name == name);
             if let Some(project) = project {
                 self.db
-                    .edit_project(project.id, name, activity, None, None)?;
+                    .edit_project(project.id, name, activity, None, None, None)?;
             }
         }
         Ok(())

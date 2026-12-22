@@ -205,8 +205,9 @@ pub fn split_place(value: &str) -> (Option<String>, Option<String>) {
     }
 }
 
-/// A project's line, as `e` opens it: its name, its `@activity` and its
-/// area (`a:work`, made if there's none by that name).
+/// A project's line, as `e` opens it: its name, its `@activity`, its
+/// area (`a:work`, made if there's none by that name), its colour
+/// (`c:pink`) and its target date (`due:2027-01-31`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectLine {
     pub name: String,
@@ -214,9 +215,12 @@ pub struct ProjectLine {
     pub area: Option<String>,
     /// `c:pink`; `c:none`, or none said, no colour.
     pub color: Option<crate::color::ProjectColor>,
+    /// `due:` a day, as a task's due date is written; none said, none.
+    pub target: Option<NaiveDate>,
 }
 
-pub fn parse_project(input: &str) -> Result<ProjectLine, String> {
+/// A project's line, its days (`due:fri`) read from `today`.
+pub fn parse_project(input: &str, today: NaiveDate) -> Result<ProjectLine, String> {
     let mut line = ProjectLine::default();
     let mut name = Vec::new();
     for word in words(input) {
@@ -227,6 +231,17 @@ pub fn parse_project(input: &str) -> Result<ProjectLine, String> {
                 .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(letter))
                 .map(|(_, value)| value.trim().to_string())
         };
+        if let Some(day) = prefixed("due") {
+            if line.target.is_some() {
+                return Err("due: is there twice.".to_string());
+            }
+            line.target = match day.as_str() {
+                "" => return Err("due: needs a day.".to_string()),
+                "none" => None,
+                day => Some(parse_date(day, today)?),
+            };
+            continue;
+        }
         if let Some(color) = prefixed("c") {
             line.color = match color.as_str() {
                 "none" | "" => None,
@@ -256,6 +271,7 @@ pub fn format_project(
     activity: Option<&str>,
     area: Option<&str>,
     color: Option<crate::color::ProjectColor>,
+    target: Option<NaiveDate>,
 ) -> String {
     let mut words = title_words(name);
     words.extend(activity.map(format_activity));
@@ -264,6 +280,7 @@ pub fn format_project(
         false => format!("a:{area}"),
     }));
     words.extend(color.map(|c| format!("c:{}", c.as_str())));
+    words.extend(target.map(|day| format!("due:{day}")));
     words.join(" ")
 }
 
@@ -709,28 +726,43 @@ mod tests {
             activity: activity.map(str::to_string),
             area: area.map(str::to_string),
             color: None,
+            target: None,
         };
         assert_eq!(
-            parse_project("side project @programming a:work"),
+            parse_project("side project @programming a:work", today()),
             Ok(line("side project", Some("programming"), Some("work")))
         );
-        assert_eq!(parse_project("home"), Ok(line("home", None, None)));
-        let text = format_project("@work", Some("deep work"), Some("day job"), None);
+        assert_eq!(parse_project("home", today()), Ok(line("home", None, None)));
+        let text = format_project("@work", Some("deep work"), Some("day job"), None, None);
         assert_eq!(text, "\"@work\" @\"deep work\" a:\"day job\"");
         assert_eq!(
-            parse_project(&text),
+            parse_project(&text, today()),
             Ok(line("@work", Some("deep work"), Some("day job")))
         );
-        assert!(parse_project("x a:one a:two").is_err());
+        assert!(parse_project("x a:one a:two", today()).is_err());
         // A colour, written back; none, cleared; not one, said.
         use crate::color::ProjectColor;
-        let colored = parse_project("garden c:pink").unwrap();
+        let colored = parse_project("garden c:pink", today()).unwrap();
         assert_eq!(colored.color, Some(ProjectColor::Pink));
         assert_eq!(
-            format_project("garden", None, None, colored.color),
+            format_project("garden", None, None, colored.color, None),
             "garden c:pink"
         );
-        assert_eq!(parse_project("garden c:none").unwrap().color, None);
-        assert!(parse_project("garden c:mauve").is_err());
+        assert_eq!(parse_project("garden c:none", today()).unwrap().color, None);
+        assert!(parse_project("garden c:mauve", today()).is_err());
+        // A target date: as a due date is written, back as a date.
+        let aimed = parse_project("garden due:fri", today()).unwrap();
+        assert_eq!(aimed.target, Some(date("2026-11-27")));
+        assert_eq!(aimed.name, "garden");
+        assert_eq!(
+            format_project("garden", None, None, None, aimed.target),
+            "garden due:2026-11-27"
+        );
+        assert_eq!(
+            parse_project("garden due:none", today()).unwrap().target,
+            None
+        );
+        assert!(parse_project("garden due:someday", today()).is_err());
+        assert!(parse_project("garden due:fri due:mon", today()).is_err());
     }
 }

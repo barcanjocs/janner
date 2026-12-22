@@ -15,7 +15,7 @@ use crate::details::Field;
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::session::{Detour, FOCUS};
-use crate::task::{Status, Task};
+use crate::task::{NoteOn, Status, Task};
 use crate::views::{board_column, board_status};
 
 /// Where a project is dropped in the sidebar.
@@ -140,21 +140,78 @@ impl Planner {
         })
     }
 
-    /// Note `id` rewritten; empty deletes it.
+    /// A note on a project or an area (or a task), dated now.
+    pub fn note_on(&mut self, on: NoteOn, text: &str) -> Result<Done, DbError> {
+        if let NoteOn::Task(id) = on {
+            return self.note(id, text);
+        }
+        let (note, change) = self.db.add_note_on(on, text, self.now())?;
+        Ok(Done {
+            note: Some(note),
+            ..Done::new(change, format!("Noted on {}.", self.name_of(on)), None)
+        })
+    }
+
+    /// What a note on `on` is on, by name.
+    fn name_of(&self, on: NoteOn) -> String {
+        match on {
+            NoteOn::Task(id) => self.task(id).map(|t| t.title.clone()),
+            NoteOn::Project(id) => self.project(Some(id)).map(|p| p.name.clone()),
+            NoteOn::Area(id) => self.area(Some(id)).map(|a| a.name.clone()),
+        }
+        .unwrap_or_default()
+    }
+
+    /// Project `id`'s description, set or (empty) taken away.
+    pub fn describe_project(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
+        let had = self
+            .project(Some(id))
+            .ok_or_else(|| DbError::Invalid(format!("There's no project #{id}.")))?
+            .description
+            .is_some();
+        let change = self.db.set_project_description(id, text)?;
+        Ok(Done::new(change, described(had, text), None))
+    }
+
+    /// Area `id`'s description, set or (empty) taken away.
+    pub fn describe_area(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
+        let had = self
+            .area(Some(id))
+            .ok_or_else(|| DbError::Invalid(format!("There's no area #{id}.")))?
+            .description
+            .is_some();
+        let change = self.db.set_area_description(id, text)?;
+        Ok(Done::new(change, described(had, text), None))
+    }
+
+    /// Project `id`'s target date set (none: no target).
+    pub fn set_project_target(
+        &mut self,
+        id: i64,
+        target: Option<chrono::NaiveDate>,
+    ) -> Result<Done, DbError> {
+        let change = self.db.set_project_target(id, target)?;
+        let name = self.name_of(NoteOn::Project(id));
+        let summary = match target {
+            Some(day) => format!("{name}'s target: {}.", fmt_day(day, self.today())),
+            None => format!("{name} has no target now."),
+        };
+        Ok(Done::new(change, summary, None))
+    }
+
     /// Task `id`'s description, set or (empty) taken away.
     pub fn describe(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
         let had = self.task_or_err(id)?.description.is_some();
         let change = self.db.set_description(id, text)?;
-        let summary = match (had, text.trim().is_empty()) {
-            (_, false) => "Saved the description.",
-            (true, true) => "Deleted the description.",
-            (false, true) => "No description to save.",
-        };
-        Ok(Done::new(change, summary, Some(id)))
+        Ok(Done::new(change, described(had, text), Some(id)))
     }
 
     pub fn edit_note(&mut self, id: i64, text: &str) -> Result<Done, DbError> {
-        let task = self.notes().iter().find(|n| n.id == id).map(|n| n.task_id);
+        let task = self
+            .notes()
+            .iter()
+            .find(|n| n.id == id)
+            .and_then(|n| n.task_id());
         let change = self.db.edit_note(id, text)?;
         let summary = match text.trim().is_empty() {
             true => "Deleted the note.",
@@ -166,13 +223,14 @@ impl Planner {
     /// Project `id` renamed, from a line like quick add's: its name, and
     /// maybe `@activity`.
     pub fn rename_project(&mut self, id: i64, line: &str) -> Result<Done, DbError> {
-        let line = quick_add::parse_project(line).map_err(DbError::Invalid)?;
+        let line = quick_add::parse_project(line, self.today()).map_err(DbError::Invalid)?;
         let change = self.db.edit_project(
             id,
             &line.name,
             line.activity.as_deref(),
             line.area.as_deref(),
             line.color,
+            line.target,
         )?;
         Ok(Done::new(
             change,
@@ -630,12 +688,13 @@ impl Planner {
 
     /// A new project from its line: `name @activity a:area`.
     pub fn add_project(&mut self, line: &str) -> Result<Done, DbError> {
-        let line = quick_add::parse_project(line).map_err(DbError::Invalid)?;
+        let line = quick_add::parse_project(line, self.today()).map_err(DbError::Invalid)?;
         let (_, change) = self.db.add_project(
             &line.name,
             line.activity.as_deref(),
             line.area.as_deref(),
             line.color,
+            line.target,
         )?;
         let summary = match &line.area {
             Some(area) => format!("Added the project {} to {area}.", line.name.trim()),
@@ -1082,6 +1141,16 @@ impl Planner {
                 None => "in the Inbox".to_string(),
             },
         }
+    }
+}
+
+/// What saving a description says: it saved it, deleted it (`had` one,
+/// `text` empty), or there was nothing to save.
+fn described(had: bool, text: &str) -> &'static str {
+    match (had, text.trim().is_empty()) {
+        (_, false) => "Saved the description.",
+        (true, true) => "Deleted the description.",
+        (false, true) => "No description to save.",
     }
 }
 

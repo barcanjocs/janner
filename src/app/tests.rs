@@ -1227,7 +1227,13 @@ fn the_focus_view_shows_the_session_alone() {
     // one selected): n notes it, x finishes it.
     t.keys("n").keys("second").key(KeyCode::Enter);
     let write = t.app.planner.tasks()[0].id;
-    assert!(t.app.planner.notes().iter().all(|n| n.task_id == write));
+    assert!(
+        t.app
+            .planner
+            .notes()
+            .iter()
+            .all(|n| n.task_id() == Some(write))
+    );
     // List keys do nothing here.
     t.keys("jd");
     assert_eq!(t.app.planner.tasks().len(), 2);

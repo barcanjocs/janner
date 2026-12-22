@@ -429,15 +429,17 @@ fn renaming_a_project() {
         .find(|p| p.name == "jiary")
         .unwrap();
 
-    let taken = tmp.db.edit_project(jiary.id, "JANNER", None, None, None);
+    let taken = tmp
+        .db
+        .edit_project(jiary.id, "JANNER", None, None, None, None);
     assert!(matches!(taken, Err(DbError::Invalid(_))));
     // Its own name in another case is fine.
     tmp.db
-        .edit_project(jiary.id, "Jiary", None, None, None)
+        .edit_project(jiary.id, "Jiary", None, None, None, None)
         .unwrap();
     let change = tmp
         .db
-        .edit_project(jiary.id, " diary ", None, None, None)
+        .edit_project(jiary.id, " diary ", None, None, None, None)
         .unwrap();
     let names = |db: &Db| {
         db.projects()
@@ -547,7 +549,7 @@ fn work_takes_its_activity_from_the_task_its_parent_or_its_project() {
     let plain = tmp.add(in_project("plain", "janner"));
     let janner = tmp.db.projects().unwrap()[0].id;
     tmp.db
-        .edit_project(janner, "janner", Some("programming"), None, None)
+        .edit_project(janner, "janner", Some("programming"), None, None, None)
         .unwrap();
     let writing = tmp.add(Draft {
         activity: Some("writing".to_string()),
@@ -966,4 +968,115 @@ fn bookings_can_have_no_length_and_keep_their_ids_through_step_7() {
     assert_eq!(change.created_bookings, [3]);
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn notes_keep_their_ids_through_step_10_and_projects_their_old_notes() {
+    // A planner from before step 10: two notes on a task, the last one
+    // deleted; a project with notes in its old column.
+    let dir = std::env::temp_dir().join(format!(
+        "janner-db-test-{}-{}",
+        std::process::id(),
+        TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("janner.db");
+    {
+        let conn = Connection::open(&path).unwrap();
+        for step in &MIGRATIONS[..9] {
+            conn.execute_batch(step).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 9).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects (name, notes, created_at) VALUES ('p', 'Old notes.', '2026-12-01T00:00:00Z');
+             INSERT INTO projects (name, notes, created_at) VALUES ('q', '  ', '2026-12-01T00:00:00Z');
+             INSERT INTO tasks (title, status, created_at, project_id) VALUES ('t', 'todo', '2026-12-01T00:00:00Z', 1);
+             INSERT INTO notes (task_id, created_at, text) VALUES (1, '2026-12-01T10:00:00Z', 'kept');
+             INSERT INTO notes (task_id, created_at, text) VALUES (1, '2026-12-01T11:00:00Z', 'gone');
+             DELETE FROM notes WHERE id = 2;",
+        )
+        .unwrap();
+    }
+    let mut db = Db::open_at(&path).unwrap();
+    assert_eq!(user_version(&db), MIGRATIONS.len() as i64);
+    let notes = db.notes().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].id, notes[0].on, notes[0].text.as_str()),
+        (1, NoteOn::Task(1), "kept")
+    );
+    let projects = db.projects().unwrap();
+    assert_eq!(projects[0].description.as_deref(), Some("Old notes."));
+    assert_eq!(projects[1].description, None);
+    // A new note's id comes after the deleted one's; on a project now.
+    let (id, _) = db
+        .add_note_on(NoteOn::Project(1), "about p", chrono::Utc::now())
+        .unwrap();
+    assert_eq!(id, 3);
+    // A task going takes its notes, as before.
+    db.delete_task(1).unwrap();
+    let left = db.notes().unwrap();
+    assert_eq!(left.iter().map(|n| n.id).collect::<Vec<_>>(), [3]);
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn projects_and_areas_have_descriptions_targets_and_notes_undone_with_them() {
+    let mut tmp = TmpDb::new();
+    tmp.add(in_project("a task", "garden"));
+    let (home, _) = tmp.db.add_area("Home").unwrap();
+    let garden = tmp.db.projects().unwrap()[0].id;
+    tmp.db
+        .edit_project(garden, "garden", None, Some("Home"), None, None)
+        .unwrap();
+
+    let change = tmp
+        .db
+        .set_project_description(garden, " Grow things. ")
+        .unwrap();
+    let project = |db: &Db| db.projects().unwrap()[0].clone();
+    assert_eq!(
+        project(&tmp.db).description.as_deref(),
+        Some("Grow things.")
+    );
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(project(&tmp.db).description, None);
+
+    let target = NaiveDate::from_ymd_opt(2027, 3, 1);
+    tmp.db.set_project_target(garden, target).unwrap();
+    assert_eq!(project(&tmp.db).target, target);
+
+    tmp.db.set_area_description(home, "Where I live.").unwrap();
+    assert_eq!(
+        tmp.db.areas().unwrap()[0].description.as_deref(),
+        Some("Where I live.")
+    );
+
+    // Notes on each; deleting the project or the area takes its notes,
+    // and undoing puts them back.
+    let now = chrono::Utc::now();
+    tmp.db
+        .add_note_on(NoteOn::Project(garden), "seeds ordered", now)
+        .unwrap();
+    tmp.db
+        .add_note_on(NoteOn::Area(home), "moving in May", now)
+        .unwrap();
+    assert!(tmp.db.add_note_on(NoteOn::Area(99), "x", now).is_err());
+    let ons = |db: &Db| db.notes().unwrap().iter().map(|n| n.on).collect::<Vec<_>>();
+    let both = vec![NoteOn::Project(garden), NoteOn::Area(home)];
+    assert_eq!(ons(&tmp.db), both);
+    let change = tmp.db.delete_project(garden).unwrap();
+    assert_eq!(ons(&tmp.db), [NoteOn::Area(home)]);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(ons(&tmp.db), both);
+    assert_eq!(project(&tmp.db).target, target);
+    let change = tmp.db.delete_area(home).unwrap();
+    assert_eq!(ons(&tmp.db), [NoteOn::Project(garden)]);
+    tmp.db.undo(&change).unwrap();
+    assert_eq!(ons(&tmp.db), both);
+    assert_eq!(
+        tmp.db.areas().unwrap()[0].description.as_deref(),
+        Some("Where I live.")
+    );
 }

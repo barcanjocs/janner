@@ -15,7 +15,9 @@ use crate::color::ProjectColor;
 use crate::dailies::{Daily, Rating};
 use crate::repeat::Repeat;
 use crate::session::{Detour, Session};
-use crate::task::{Area, Booking, Draft, NO_LENGTH, Note, Project, Section, Slot, Status, Task};
+use crate::task::{
+    Area, Booking, Draft, NO_LENGTH, Note, NoteOn, Project, Section, Slot, Status, Task,
+};
 
 /// The schema, one step per entry, each run once. `PRAGMA user_version`
 /// records how many have run; a new feature is a new step at the end, and
@@ -189,15 +191,43 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE projects ADD COLUMN color TEXT;",
     // 9: a task's description (Markdown), apart from its notes.
     "ALTER TABLE tasks ADD COLUMN description TEXT;",
+    // 10: projects and areas have a description, and a project a target
+    // date; notes can be on a project or an area as well as a task. A
+    // project's old notes column (never set by the apps) becomes its
+    // description. SQLite can't let notes.task_id be null in place, so
+    // the table is made again, its ids and their sequence kept.
+    "ALTER TABLE projects ADD COLUMN description TEXT;
+    UPDATE projects SET description = notes WHERE trim(coalesce(notes, '')) != '';
+    ALTER TABLE projects ADD COLUMN target TEXT;
+    ALTER TABLE areas ADD COLUMN description TEXT;
+    CREATE TABLE notes_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        area_id INTEGER REFERENCES areas(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        text TEXT NOT NULL,
+        CHECK ((task_id IS NOT NULL) + (project_id IS NOT NULL) + (area_id IS NOT NULL) = 1)
+    );
+    INSERT INTO notes_new (id, task_id, created_at, text)
+        SELECT id, task_id, created_at, text FROM notes;
+    DELETE FROM sqlite_sequence WHERE name = 'notes_new';
+    INSERT INTO sqlite_sequence (name, seq)
+        SELECT 'notes_new', seq FROM sqlite_sequence WHERE name = 'notes';
+    DROP TABLE notes;
+    ALTER TABLE notes_new RENAME TO notes;
+    CREATE INDEX notes_task ON notes(task_id);
+    CREATE INDEX notes_project ON notes(project_id);
+    CREATE INDEX notes_area ON notes(area_id);",
 ];
 
 const TASK_COLUMNS: &str = "id, title, project_id, parent_id, status, due, due_time, \
                             estimate_minutes, repeat, created_at, done_at, series_id, activity, \
                             section_id, position, description";
-const NOTE_COLUMNS: &str = "id, task_id, created_at, text";
+const NOTE_COLUMNS: &str = "id, task_id, project_id, area_id, created_at, text";
 const BOOKING_COLUMNS: &str = "id, task_id, day, start, minutes, dismissed";
-const PROJECT_COLUMNS: &str =
-    "id, name, notes, created_at, archived_at, activity, area_id, position, color";
+const PROJECT_COLUMNS: &str = "id, name, description, created_at, archived_at, activity, area_id, \
+                               position, color, target";
 const SESSION_COLUMNS: &str = "id, started_at, ended_at, task_id, activity, detour, focus";
 
 /// How far `{` and `}` move the running session's start.
@@ -752,16 +782,44 @@ impl Db {
         text: &str,
         now: DateTime<Utc>,
     ) -> Result<(i64, Change), DbError> {
+        self.add_note_on(NoteOn::Task(id), text, now)
+    }
+
+    /// A note on a task, a project or an area.
+    pub fn add_note_on(
+        &mut self,
+        on: NoteOn,
+        text: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(i64, Change), DbError> {
         let text = text.trim();
         if text.is_empty() {
             return invalid("A note needs some text.");
         }
         let tx = self.conn.transaction()?;
         let mut change = Change::default();
-        task(&tx, id)?;
+        // There, or it's an error.
+        match on {
+            NoteOn::Task(id) => task(&tx, id).map(|_| ())?,
+            NoteOn::Project(id) => project(&tx, id).map(|_| ())?,
+            NoteOn::Area(id) => areas::area(&tx, id).map(|_| ())?,
+        }
+        let draft = Note {
+            id: 0,
+            on,
+            created_at: now,
+            text: text.to_string(),
+        };
         tx.execute(
-            "INSERT INTO notes (task_id, created_at, text) VALUES (?1, ?2, ?3)",
-            params![id, stamp(now), text],
+            "INSERT INTO notes (task_id, project_id, area_id, created_at, text)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                draft.task_id(),
+                note_project(&draft),
+                note_area(&draft),
+                stamp(now),
+                text
+            ],
         )?;
         let note = tx.last_insert_rowid();
         change.created_notes.push(note);
@@ -878,6 +936,7 @@ impl Db {
         activity: Option<&str>,
         area: Option<&str>,
         color: Option<ProjectColor>,
+        target: Option<NaiveDate>,
     ) -> Result<(i64, Change), DbError> {
         let name = name.trim();
         if name.is_empty() {
@@ -899,9 +958,47 @@ impl Db {
             None => None,
         };
         made.color = color;
+        made.target = target;
         upsert_project(&tx, &made)?;
         tx.commit()?;
         Ok((id, change))
+    }
+
+    /// Project `id`'s description, replaced; empty deletes it.
+    pub fn set_project_description(&mut self, id: i64, text: &str) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut described = project(&tx, id)?;
+        let text = Some(text.trim())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
+        if described.description == text {
+            return Ok(change);
+        }
+        change.projects_before.push(described.clone());
+        described.description = text;
+        upsert_project(&tx, &described)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Project `id`'s target date set (none: no target).
+    pub fn set_project_target(
+        &mut self,
+        id: i64,
+        target: Option<NaiveDate>,
+    ) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut aimed = project(&tx, id)?;
+        if aimed.target == target {
+            return Ok(change);
+        }
+        change.projects_before.push(aimed.clone());
+        aimed.target = target;
+        upsert_project(&tx, &aimed)?;
+        tx.commit()?;
+        Ok(change)
     }
 
     /// Project `id`'s colour set (none: back to none).
@@ -930,6 +1027,7 @@ impl Db {
         activity: Option<&str>,
         area: Option<&str>,
         color: Option<ProjectColor>,
+        target: Option<NaiveDate>,
     ) -> Result<Change, DbError> {
         let name = name.trim();
         if name.is_empty() {
@@ -952,6 +1050,7 @@ impl Db {
             && renamed.activity.as_deref() == activity
             && renamed.area_id == area
             && renamed.color == color
+            && renamed.target == target
         {
             return Ok(change);
         }
@@ -960,6 +1059,7 @@ impl Db {
         renamed.activity = activity.map(str::to_string);
         renamed.area_id = area;
         renamed.color = color;
+        renamed.target = target;
         upsert_project(&tx, &renamed)?;
         tx.commit()?;
         Ok(change)
@@ -1034,6 +1134,8 @@ impl Db {
         ))?;
         change.tasks_before = stmt.query_map([id], read_task)?.collect::<Result<_, _>>()?;
         drop(stmt);
+        // Its notes go with it.
+        change.notes_before = notes_on(&tx, "project_id", id)?;
         tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(change)
@@ -1686,23 +1788,25 @@ fn upsert_task(conn: &Connection, task: &Task) -> Result<(), DbError> {
 fn upsert_project(conn: &Connection, project: &Project) -> Result<(), DbError> {
     conn.execute(
         "INSERT INTO projects
-            (id, name, notes, created_at, archived_at, activity, area_id, position, color)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            (id, name, description, created_at, archived_at, activity, area_id, position,
+             color, target)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name, notes = excluded.notes,
+            name = excluded.name, description = excluded.description,
             created_at = excluded.created_at, archived_at = excluded.archived_at,
             activity = excluded.activity, area_id = excluded.area_id,
-            position = excluded.position, color = excluded.color",
+            position = excluded.position, color = excluded.color, target = excluded.target",
         params![
             project.id,
             project.name,
-            project.notes,
+            project.description,
             stamp(project.created_at),
             project.archived_at.map(stamp),
             project.activity,
             project.area_id,
             project.position,
             project.color.map(ProjectColor::as_str),
+            project.target.map(|d| d.to_string()),
         ],
     )?;
     Ok(())
@@ -1847,6 +1951,15 @@ fn read_booking(row: &Row) -> rusqlite::Result<Booking> {
     })
 }
 
+/// The notes whose `column` (`project_id`, `area_id`) is `id`.
+pub(super) fn notes_on(conn: &Connection, column: &str, id: i64) -> Result<Vec<Note>, DbError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {NOTE_COLUMNS} FROM notes WHERE {column} = ?1 ORDER BY id"
+    ))?;
+    let notes = stmt.query_map([id], read_note)?.collect::<Result<_, _>>()?;
+    Ok(notes)
+}
+
 fn note(conn: &Connection, id: i64) -> Result<Note, DbError> {
     conn.query_row(
         &format!("SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?1"),
@@ -1859,20 +1972,57 @@ fn note(conn: &Connection, id: i64) -> Result<Note, DbError> {
 
 fn upsert_note(conn: &Connection, note: &Note) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO notes (id, task_id, created_at, text) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO notes (id, task_id, project_id, area_id, created_at, text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(id) DO UPDATE SET
-            task_id = excluded.task_id, created_at = excluded.created_at, text = excluded.text",
-        params![note.id, note.task_id, stamp(note.created_at), note.text],
+            task_id = excluded.task_id, project_id = excluded.project_id,
+            area_id = excluded.area_id, created_at = excluded.created_at, text = excluded.text",
+        params![
+            note.id,
+            note.task_id(),
+            note_project(note),
+            note_area(note),
+            stamp(note.created_at),
+            note.text
+        ],
     )?;
     Ok(())
 }
 
+fn note_project(note: &Note) -> Option<i64> {
+    match note.on {
+        NoteOn::Project(id) => Some(id),
+        _ => None,
+    }
+}
+
+fn note_area(note: &Note) -> Option<i64> {
+    match note.on {
+        NoteOn::Area(id) => Some(id),
+        _ => None,
+    }
+}
+
 fn read_note(row: &Row) -> rusqlite::Result<Note> {
+    let ids: [Option<i64>; 3] = [row.get(1)?, row.get(2)?, row.get(3)?];
+    let on = match ids {
+        [Some(id), _, _] => NoteOn::Task(id),
+        [_, Some(id), _] => NoteOn::Project(id),
+        [_, _, Some(id)] => NoteOn::Area(id),
+        // The table's CHECK keeps one set.
+        [None, None, None] => {
+            return Err(rusqlite::Error::InvalidColumnType(
+                1,
+                "task_id".to_string(),
+                rusqlite::types::Type::Null,
+            ));
+        }
+    };
     Ok(Note {
         id: row.get(0)?,
-        task_id: row.get(1)?,
-        created_at: parsed(row, 2, parse_stamp)?,
-        text: row.get(3)?,
+        on,
+        created_at: parsed(row, 4, parse_stamp)?,
+        text: row.get(5)?,
     })
 }
 
@@ -1903,7 +2053,7 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
     Ok(Project {
         id: row.get(0)?,
         name: row.get(1)?,
-        notes: row.get(2)?,
+        description: row.get(2)?,
         created_at: parsed(row, 3, parse_stamp)?,
         archived_at: optional(row, 4, parse_stamp)?,
         activity: row.get(5)?,
@@ -1912,6 +2062,7 @@ fn read_project(row: &Row) -> rusqlite::Result<Project> {
         color: row
             .get::<_, Option<String>>(8)?
             .and_then(|c| ProjectColor::parse(&c)),
+        target: optional(row, 9, |s| s.parse().ok())?,
     })
 }
 

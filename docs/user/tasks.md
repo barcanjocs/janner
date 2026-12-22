@@ -213,6 +213,9 @@ how many open tasks it has.
 - **Rename** one with `e` on its heading. Its tasks follow. The same
   line takes an activity, `janner @programming`: the kind of work its
   tasks are unless they say otherwise. Deleting the `@` word clears it.
+- **A target date**: `due:` on its line, as a task's due date is
+  written (`garden due:2027-03-01`, `due:fri`), says when the project
+  should be done by; deleting the word takes it away.
 - **Archive** one with `z` on its heading: it and its tasks leave the
   list, nothing is deleted. `.` shows archived projects again, and `z`
   unarchives. Adding a task to an archived project unarchives it.

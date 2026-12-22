@@ -17,12 +17,12 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 
 use janner_core::db::Db;
 use janner_core::quick_add;
-use janner_core::task::{Booking, Note, Project, Section, Status, Task};
+use janner_core::task::{Area, Booking, Note, NoteOn, Project, Section, Status, Task};
 
 /// The commands, as `main` tells them from the TUI's arguments.
-pub const COMMANDS: [&str; 12] = [
-    "current", "find", "show", "export", "add", "rename", "describe", "note", "done", "book",
-    "work", "stop",
+pub const COMMANDS: [&str; 13] = [
+    "current", "find", "show", "export", "add", "rename", "describe", "note", "target", "done",
+    "book", "work", "stop",
 ];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
@@ -31,6 +31,8 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
   janner find [--all] <words>      tasks whose title or project has every word
                                    (open ones; --all: done and dropped too)
   janner show <id>                 a task, its subtasks and its notes
+  janner show --project <name>     a project's description and notes
+                                   (--area <name>: an area's)
   janner export [--area] <name>    a project, or an area's projects, all of
                                    it, as Markdown (> a file to keep it)
   janner add [--under <id>] <line>...
@@ -38,11 +40,17 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
                                    --under makes them subtasks. Prints the ids.
   janner rename <id> <title>       a task's new title, nothing else changed
   janner describe <id> <text>      a task's description (Markdown, kept on
-                                   top of its notes); - reads stdin
+                                   top of its notes); - reads stdin.
+                                   --project <name> or --area <name> in
+                                   place of <id>: theirs
   janner note [<id>] <text>        a note on the task (else the current one);
-                                   text - reads it from stdin
+                                   text - reads it from stdin.
+                                   --project <name> or --area <name> in
+                                   place of <id>: a note on that
   janner note --edit <note> <text> rewrite a note (its id from show), keeping
                                    its date; text - reads it from stdin
+  janner target <project> <day>    when the project should be done by
+                                   (a day as due: takes it; none clears it)
   janner done [<id>]...            mark tasks done (else the current one)
   janner book <id> <when>          book time for a task, as on: takes it
                                    (mon 14:00 45m; several with commas)
@@ -63,6 +71,9 @@ COMMANDS
   janner find [--all] <words>        open tasks whose title or project has
                                      every word (--all: done/dropped too)
   janner show <id>                   a task, its subtasks and its notes
+  janner show --project "<name>"     a project: its area, target,
+                                     description and notes (with their
+                                     ids); --area "<name>" for an area
   janner export "<project or area>"  a whole project, or an area's
                                      projects, as Markdown: every task
                                      (done and dropped too), with
@@ -77,6 +88,9 @@ COMMANDS
                                      what done looks like (Markdown; - reads
                                      stdin). It replaces the one there:
                                      show it first. For progress, use note.
+  janner describe --project "<name>" "<text>"
+                                     a project's description (--area
+                                     "<name>": an area's), the same way
   janner note [<id>] "<text>"        a note on task <id>, else on the
                                      current task; prints the note's id and
                                      the task it went on
@@ -86,6 +100,12 @@ COMMANDS
                                      note's id), keeping its date; - reads
                                      the text from stdin. Only when the
                                      user asks: notes are their log.
+  janner note --project "<name>" "<text>"
+                                     a note on a project (--area "<name>":
+                                     on an area): progress or decisions
+                                     about it as a whole; - reads stdin
+  janner target "<project>" <day>    when a project should be done by
+                                     (a day as due: takes it; none clears)
   janner done [<id>] ...             mark tasks done (else the current one);
                                      stops work on them, and a repeating
                                      task's next one is made and printed
@@ -223,6 +243,7 @@ pub fn run(
         "find" => find(db, rest, today)?,
         "show" => show(db, rest, today)?,
         "export" => export(db, rest, now)?,
+        "target" => target(db, rest, today)?,
         "add" => add(db, rest, today)?,
         "rename" => rename(db, rest, today)?,
         "describe" => describe(db, rest, input, today)?,
@@ -306,8 +327,14 @@ fn find(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
 }
 
 fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+    if let (Some(on), rest) = scope(db, args)? {
+        if !rest.is_empty() {
+            return Err("show --project or --area takes a name alone; quote it.".to_string());
+        }
+        return show_scope(db, on);
+    }
     let [id] = args else {
-        return Err("show takes a task's id.".to_string());
+        return Err("show takes a task's id, or --project or --area and a name.".to_string());
     };
     let id = parse_id(id)?;
     let data = Data::load(db)?;
@@ -345,7 +372,7 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
     let notes = data
         .notes
         .iter()
-        .filter(|n| n.task_id == id)
+        .filter(|n| n.on == NoteOn::Task(id))
         .collect::<Vec<_>>();
     if !notes.is_empty() {
         lines.push("Notes:".to_string());
@@ -363,6 +390,92 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
         }
     }
     Ok(lines)
+}
+
+/// The one of `candidates` (as a list names it, its name, it) called
+/// `name`: by its whole name in any case, else the only one whose name
+/// has it; `none` when none does.
+fn pick<T>(
+    mut candidates: Vec<(String, String, T)>,
+    name: &str,
+    none: String,
+) -> Result<T, String> {
+    if let Some(i) = candidates
+        .iter()
+        .position(|(_, n, _)| n.eq_ignore_ascii_case(name))
+    {
+        return Ok(candidates.swap_remove(i).2);
+    }
+    let lower = name.to_lowercase();
+    let mut like = candidates
+        .into_iter()
+        .filter(|(_, n, _)| n.to_lowercase().contains(&lower))
+        .collect::<Vec<_>>();
+    match like.len() {
+        1 => Ok(like.remove(0).2),
+        0 => Err(none),
+        _ => {
+            let names = like.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>();
+            Err(format!(
+                "'{name}' could be {}: give its whole name.",
+                names.join(", ")
+            ))
+        }
+    }
+}
+
+/// The project called `name` (see `pick`).
+fn project_named(db: &Db, name: &str) -> Result<Project, String> {
+    let projects = db.projects().map_err(|e| e.to_string())?;
+    let candidates = projects
+        .into_iter()
+        .map(|p| (p.name.clone(), p.name.clone(), p))
+        .collect();
+    pick(candidates, name, format!("There's no project '{name}'."))
+}
+
+/// The area called `name` (see `pick`).
+fn area_named(db: &Db, name: &str) -> Result<Area, String> {
+    let areas = db.areas().map_err(|e| e.to_string())?;
+    let candidates = areas
+        .into_iter()
+        .map(|a| (a.name.clone(), a.name.clone(), a))
+        .collect();
+    pick(candidates, name, format!("There's no area '{name}'."))
+}
+
+/// `--project <name>` or `--area <name>` at the front of `args`: what a
+/// note or a description is on, and the rest; none, the args as given.
+fn scope<'a>(db: &Db, args: &'a [String]) -> Result<(Option<NoteOn>, &'a [String]), String> {
+    match args {
+        [flag, name, rest @ ..] if flag == "--project" => {
+            Ok((Some(NoteOn::Project(project_named(db, name)?.id)), rest))
+        }
+        [flag, name, rest @ ..] if flag == "--area" => {
+            Ok((Some(NoteOn::Area(area_named(db, name)?.id)), rest))
+        }
+        [flag] if flag == "--project" || flag == "--area" => {
+            Err(format!("{flag} needs a name; quote it if it has spaces."))
+        }
+        _ => Ok((None, args)),
+    }
+}
+
+/// What a note is on, as the commands print it: a task's line, or
+/// `project garden`, `area Home`.
+fn place(data: &Data, db: &Db, on: NoteOn, today: NaiveDate) -> Result<String, String> {
+    match on {
+        NoteOn::Task(id) => Ok(data.line(data.task(id)?, today)),
+        NoteOn::Project(id) => Ok(format!("project {}", data.project(Some(id)).unwrap_or(""))),
+        NoteOn::Area(id) => {
+            let areas = db.areas().map_err(|e| e.to_string())?;
+            let name = areas
+                .iter()
+                .find(|a| a.id == id)
+                .map_or("", |a| a.name.as_str());
+            Ok(format!("area {name}"))
+        }
+    }
 }
 
 /// `janner export [--area] <name>`: the project or area named (any case;
@@ -387,13 +500,13 @@ fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, S
     }
     let projects = db.projects().map_err(|e| e.to_string())?;
     let areas = db.areas().map_err(|e| e.to_string())?;
-    // Each it could be, with its name.
+    // Each it could be: what it's called in a list, its name, and it.
     let mut candidates = areas
         .iter()
         .map(|a| {
             (
                 format!("{} (area)", a.name),
-                a.name.as_str(),
+                a.name.clone(),
                 Target::Area(a.id),
             )
         })
@@ -401,35 +514,16 @@ fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, S
     if !areas_only {
         let projects = projects
             .iter()
-            .map(|p| (p.name.clone(), p.name.as_str(), Target::Project(Some(p.id))));
+            .map(|p| (p.name.clone(), p.name.clone(), Target::Project(Some(p.id))));
         candidates.splice(0..0, projects);
     }
-    let exact = candidates
-        .iter()
-        .position(|(_, n, _)| n.eq_ignore_ascii_case(name));
-    let target = match exact {
-        Some(i) => candidates.swap_remove(i).2,
-        None if !areas_only && name.eq_ignore_ascii_case("inbox") => Target::Project(None),
-        None => {
-            // Else the one whose name has it, if only one does.
-            let lower = name.to_lowercase();
-            let mut like = candidates
-                .into_iter()
-                .filter(|(_, n, _)| n.to_lowercase().contains(&lower))
-                .collect::<Vec<_>>();
-            match like.len() {
-                1 => like.remove(0).2,
-                0 if areas_only => return Err(format!("There's no area '{name}'.")),
-                0 => return Err(format!("There's no project or area '{name}'.")),
-                _ => {
-                    let names = like.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>();
-                    return Err(format!(
-                        "'{name}' could be {}: give its whole name.",
-                        names.join(", ")
-                    ));
-                }
-            }
-        }
+    let none = match areas_only {
+        true => format!("There's no area '{name}'."),
+        false => format!("There's no project or area '{name}'."),
+    };
+    let target = match pick(candidates, name, none) {
+        Err(_) if !areas_only && name.eq_ignore_ascii_case("inbox") => Target::Project(None),
+        found => found?,
     };
     let load = || {
         Ok::<_, janner_core::db::DbError>((
@@ -500,6 +594,20 @@ fn note(
     {
         return edit_note(db, rest, input, today);
     }
+    if let (Some(on), rest) = scope(db, args)? {
+        let [text] = rest else {
+            return Err(
+                "note --project or --area takes a name, then the text; quote both.".to_string(),
+            );
+        };
+        let text = note_text(text, input)?;
+        let (note, _) = db.add_note_on(on, &text, now).map_err(|e| e.to_string())?;
+        let data = Data::load(db)?;
+        return Ok(vec![format!(
+            "Noted (note {note}) on {}",
+            place(&data, db, on, today)?
+        )]);
+    }
     let (id, text) = match args {
         [text] => (current_task(db)?, text),
         [id, text] => (parse_id(id)?, text),
@@ -516,6 +624,107 @@ fn note(
         "Noted (note {note}) on {}",
         data.line(data.task(id)?, today)
     )])
+}
+
+/// `show --project <name>`, `show --area <name>`: where it is and its
+/// target, its description, and its notes with their ids.
+fn show_scope(db: &Db, on: NoteOn) -> Result<Vec<String>, String> {
+    let data = Data::load(db)?;
+    let areas = db.areas().map_err(|e| e.to_string())?;
+    let area_name = |id: Option<i64>| {
+        areas
+            .iter()
+            .find(|a| Some(a.id) == id)
+            .map(|a| a.name.clone())
+    };
+    let (mut head, description) = match on {
+        NoteOn::Project(id) => {
+            let project = data
+                .projects
+                .iter()
+                .find(|p| p.id == id)
+                .ok_or("There's no such project.")?;
+            let mut head = vec![format!("project {}", project.name)];
+            head.extend(area_name(project.area_id).map(|a| format!("in {a}")));
+            head.extend(project.target.map(|d| format!("target {d}")));
+            head.extend(project.archived_at.map(|_| "archived".to_string()));
+            let open = data
+                .tasks
+                .iter()
+                .filter(|t| t.project_id == Some(id) && t.parent_id.is_none())
+                .filter(|t| !t.status.is_closed())
+                .count();
+            head.push(format!("{open} open tasks"));
+            (head, project.description.clone())
+        }
+        NoteOn::Area(id) => {
+            let area = areas
+                .iter()
+                .find(|a| a.id == id)
+                .ok_or("There's no such area.")?;
+            let projects = data
+                .projects
+                .iter()
+                .filter(|p| p.area_id == Some(id))
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>();
+            let mut head = vec![format!("area {}", area.name)];
+            if !projects.is_empty() {
+                head.push(format!("projects: {}", projects.join(", ")));
+            }
+            (head, area.description.clone())
+        }
+        NoteOn::Task(_) => return Err("show takes a task's id alone.".to_string()),
+    };
+    let mut lines = vec![head.remove(0)];
+    lines.extend(head.into_iter().map(|h| format!("  {h}")));
+    if let Some(description) = description {
+        lines.push("Description:".to_string());
+        lines.extend(description.lines().map(|l| match l {
+            "" => String::new(),
+            l => format!("  {l}"),
+        }));
+    }
+    let notes = data.notes.iter().filter(|n| n.on == on).collect::<Vec<_>>();
+    if !notes.is_empty() {
+        lines.push("Notes:".to_string());
+        for note in notes {
+            let written = note.created_at.with_timezone(&Local);
+            lines.push(format!(
+                "  note {} · {}",
+                note.id,
+                written.format("%Y-%m-%d %H:%M")
+            ));
+            lines.extend(note.text.lines().map(|l| match l {
+                "" => String::new(),
+                l => format!("    {l}"),
+            }));
+        }
+    }
+    Ok(lines)
+}
+
+/// `target <project> <day>`: when the project should be done by, a day
+/// as `due:` takes it; `none` takes it away. The name's words needn't be
+/// quoted: the day is the last.
+fn target(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+    let [name @ .., day] = args else {
+        return Err("target takes a project's name and a day (or none).".to_string());
+    };
+    if name.is_empty() {
+        return Err("target takes a project's name and a day (or none).".to_string());
+    }
+    let project = project_named(db, &name.join(" "))?;
+    let day = match day.as_str() {
+        "none" => None,
+        day => Some(quick_add::parse_date(day, today)?),
+    };
+    db.set_project_target(project.id, day)
+        .map_err(|e| e.to_string())?;
+    Ok(vec![match day {
+        Some(day) => format!("Target for {}: {day}", project.name),
+        None => format!("No target for {} now", project.name),
+    }])
 }
 
 /// A note's text as given: `-` reads it from stdin.
@@ -549,16 +758,16 @@ fn edit_note(
         return Err("A note can't be emptied here; delete it in the planner.".to_string());
     }
     let data = Data::load(db)?;
-    let task = data
+    let on = data
         .notes
         .iter()
         .find(|n| n.id == note)
-        .map(|n| n.task_id)
+        .map(|n| n.on)
         .ok_or_else(|| format!("There's no note {note}."))?;
     db.edit_note(note, &text).map_err(|e| e.to_string())?;
     Ok(vec![format!(
         "Rewrote note {note} on {}",
-        data.line(data.task(task)?, today)
+        place(&data, db, on, today)?
     )])
 }
 
@@ -570,6 +779,25 @@ fn describe(
     input: &mut dyn Read,
     today: NaiveDate,
 ) -> Result<Vec<String>, String> {
+    if let (Some(on), rest) = scope(db, args)? {
+        let [text] = rest else {
+            return Err(
+                "describe --project or --area takes a name, then the text; quote both.".to_string(),
+            );
+        };
+        let text = note_text(text, input)?;
+        if text.trim().is_empty() {
+            return Err("A description can't be emptied here; do it in the planner.".to_string());
+        }
+        match on {
+            NoteOn::Project(id) => db.set_project_description(id, &text),
+            NoteOn::Area(id) => db.set_area_description(id, &text),
+            NoteOn::Task(id) => db.set_description(id, &text),
+        }
+        .map_err(|e| e.to_string())?;
+        let data = Data::load(db)?;
+        return Ok(vec![format!("Described {}", place(&data, db, on, today)?)]);
+    }
     let [id, text] = args else {
         return Err("describe takes a task's id and the text; quote the text.".to_string());
     };

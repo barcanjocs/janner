@@ -14,6 +14,7 @@ janner agent                     how an AI agent should use these commands
 janner current                   the task being worked on
 janner find [--all] <words>      tasks whose title or project has every word
 janner show <id>                 a task, its subtasks and its notes
+janner show --project <name>     a project's description and notes (--area: an area's)
 janner export [--area] <name>    a project, or an area's projects, as Markdown
 janner add [--under <id>] <line>...
                                  a task per line, in quick add's syntax
@@ -21,6 +22,7 @@ janner rename <id> <title>       a task's new title, nothing else changed
 janner describe <id> <text>      a task's description, replaced
 janner note [<id>] <text>        a note on the task, else the current one
 janner note --edit <note> <text> rewrite a note, keeping its date
+janner target <project> <day>    when a project should be done by
 janner done [<id>]...            mark tasks done, else the current one
 janner book <id> <when>          book time for a task, as on: takes it
 janner work <id>                 start tracking time on a task
@@ -62,6 +64,23 @@ The task, then:
 - `Subtasks:`, one line each;
 - `Notes:`, oldest first, each under its id and the time it was
   written (`note 7 · 2026-12-21 13:22`); `note --edit` takes the id.
+
+`show --project <name>` (or `--area <name>`) prints a project's area,
+target and open tasks, or an area's projects; then its description and
+its notes, each under its id.
+
+```
+$ janner show --project garden
+project garden
+  in Home
+  target 2027-03-01
+  4 open tasks
+Description:
+  Grow our own vegetables by summer.
+Notes:
+  note 9 · 2026-12-22 14:02
+    Seeds ordered; beds ready in March.
+```
 
 ## export
 
@@ -133,6 +152,15 @@ $ janner describe 12 "Notes for 0.2.6: calendars, search, the palette on :."
 Described 12  [~] write the release notes p:janner due:2026-12-22 est:1h
 ```
 
+`--project <name>` or `--area <name>` in place of the id describes a
+project or an area instead, the same way. A name is matched in any
+case, or by part of it when only one project (or area) has it.
+
+```
+$ janner describe --project garden "Grow our own vegetables by summer."
+Described project garden
+```
+
 ## note
 
 A note on the task given, or on the current task (see *current*) when
@@ -153,6 +181,14 @@ $ pbpaste | janner note -
 The planner shows a note's lines as they were written, and edits them
 as lines too (see [Notes](views.md#notes)).
 
+`--project <name>` or `--area <name>` in place of the id puts the note
+on a project or an area: progress and decisions about it as a whole.
+
+```
+$ janner note --project garden "Seeds ordered; beds ready in March."
+Noted (note 9) on project garden
+```
+
 `--edit` rewrites a note instead, by the id `show` prints for it (and
 `note` printed when it was written); it keeps its date. `-` reads the
 new text from stdin. A note can't be emptied this way: delete it in the
@@ -161,6 +197,18 @@ planner.
 ```
 $ janner note --edit 7 "Draft done; numbers in."
 Rewrote note 7 on 12  [~] write the release notes p:janner due:2026-12-22 est:1h
+```
+
+## target
+
+When a project should be done by: a day as `due:` takes it (`fri`,
+`2027-03-01`), or `none` to take it away. The project's name comes
+first, quoted or not; the day is the last word. The same as `due:` on
+the project's line in the planner.
+
+```
+$ janner target garden 2027-03-01
+Target for garden: 2027-03-01
 ```
 
 ## done

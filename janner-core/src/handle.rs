@@ -496,7 +496,8 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
     }
 }
 
-/// A project's line as it's edited: name, `@activity`, `a:area`, `c:colour`.
+/// A project's line as it's edited: name, `@activity`, `a:area`,
+/// `c:colour`, `due:` its target.
 fn project_line(planner: &Planner, id: i64) -> String {
     let Some(project) = planner.project(Some(id)) else {
         return String::new();
@@ -506,6 +507,7 @@ fn project_line(planner: &Planner, id: i64) -> String {
         project.activity.as_deref(),
         planner.area(project.area_id).map(|a| a.name.as_str()),
         project.color,
+        project.target,
     )
 }
 

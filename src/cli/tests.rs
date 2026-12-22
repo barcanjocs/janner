@@ -67,7 +67,10 @@ impl Cli {
 
     fn notes(&self, id: i64) -> Vec<String> {
         let notes = self.db.notes().unwrap().into_iter();
-        notes.filter(|n| n.task_id == id).map(|n| n.text).collect()
+        notes
+            .filter(|n| n.task_id() == Some(id))
+            .map(|n| n.text)
+            .collect()
     }
 }
 
@@ -458,7 +461,7 @@ fn export_takes_an_area_too() {
         let projects = cli.db.projects().unwrap();
         let id = projects.iter().find(|p| p.name == name).unwrap().id;
         cli.db
-            .edit_project(id, name, None, Some("Home"), None)
+            .edit_project(id, name, None, Some("Home"), None, None)
             .unwrap();
     }
     let text = cli.ok(&["export", "home"]);
@@ -481,5 +484,71 @@ fn export_takes_an_area_too() {
     assert_eq!(
         cli.err(&["export", "o"]),
         "'o' could be work, Home, Home (area): give its whole name."
+    );
+}
+
+#[test]
+fn projects_and_areas_take_descriptions_notes_and_a_target() {
+    let mut cli = Cli::new();
+    cli.add("plant bulbs p:garden");
+    cli.db.add_area("Home").unwrap();
+    assert_eq!(
+        cli.ok(&["describe", "--project", "gard", "Grow **things**."]),
+        "Described project garden\n"
+    );
+    assert_eq!(
+        cli.run_with(&["describe", "--area", "home", "-"], "Where I live.\n")
+            .unwrap(),
+        "Described area Home\n"
+    );
+    assert_eq!(
+        cli.ok(&["note", "--project", "garden", "seeds ordered"]),
+        "Noted (note 1) on project garden\n"
+    );
+    assert_eq!(
+        cli.ok(&["note", "--area", "Home", "moving in May"]),
+        "Noted (note 2) on area Home\n"
+    );
+    assert_eq!(
+        cli.ok(&["note", "--edit", "2", "moving in June"]),
+        "Rewrote note 2 on area Home\n"
+    );
+    assert_eq!(
+        cli.ok(&["target", "garden", "2027-03-01"]),
+        "Target for garden: 2027-03-01\n"
+    );
+
+    let shown = cli.ok(&["show", "--project", "garden"]);
+    assert!(
+        shown.starts_with("project garden\n  target 2027-03-01\n  1 open tasks\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Description:\n  Grow **things**.\nNotes:\n  note 1 · "),
+        "{shown}"
+    );
+    assert!(shown.contains("    seeds ordered"), "{shown}");
+    let shown = cli.ok(&["show", "--area", "home"]);
+    assert!(
+        shown.contains("Description:\n  Where I live.") && shown.contains("moving in June"),
+        "{shown}"
+    );
+
+    assert_eq!(
+        cli.ok(&["target", "garden", "none"]),
+        "No target for garden now\n"
+    );
+    assert_eq!(cli.db.projects().unwrap()[0].target, None);
+    assert_eq!(
+        cli.err(&["note", "--project", "nope", "x"]),
+        "There's no project 'nope'."
+    );
+    assert_eq!(
+        cli.err(&["note", "--area"]),
+        "--area needs a name; quote it if it has spaces."
+    );
+    assert_eq!(
+        cli.err(&["target", "garden"]),
+        "target takes a project's name and a day (or none)."
     );
 }

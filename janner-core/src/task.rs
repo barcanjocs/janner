@@ -49,7 +49,11 @@ impl Status {
 pub struct Project {
     pub id: i64,
     pub name: String,
-    pub notes: Option<String>,
+    /// What it is, in Markdown, as a task's description: kept at the top
+    /// of its page in the details, apart from its notes.
+    pub description: Option<String>,
+    /// When it should be finished by (`due:` on its line).
+    pub target: Option<NaiveDate>,
     /// What its tasks' work is unless they say (`@programming`).
     pub activity: Option<String>,
     /// The area it's in (`a:work` on its line), if any.
@@ -151,13 +155,32 @@ impl Booking {
     }
 }
 
-/// A note on a task, one of many, each kept with when it was written.
+/// A note on a task, a project or an area, one of many, each kept with
+/// when it was written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
     pub id: i64,
-    pub task_id: i64,
+    pub on: NoteOn,
     pub created_at: DateTime<Utc>,
     pub text: String,
+}
+
+/// What a note is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteOn {
+    Task(i64),
+    Project(i64),
+    Area(i64),
+}
+
+impl Note {
+    /// The task it's on, if it's on one.
+    pub fn task_id(&self) -> Option<i64> {
+        match self.on {
+            NoteOn::Task(id) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// A part of life a project belongs to: work, home, health. The sidebar
@@ -166,6 +189,8 @@ pub struct Note {
 pub struct Area {
     pub id: i64,
     pub name: String,
+    /// What it is, in Markdown, as a project's description.
+    pub description: Option<String>,
     /// Where it goes in the sidebar: the lowest first.
     pub position: i64,
     pub created_at: DateTime<Utc>,

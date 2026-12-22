@@ -15,7 +15,7 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use crate::planner::Planner;
 use crate::quick_add::format_estimate;
 use crate::session::{FOCUS, Session};
-use crate::task::{Area, Booking, NO_LENGTH, Note, Project, Section, Status, Task};
+use crate::task::{Area, Booking, NO_LENGTH, Note, NoteOn, Project, Section, Status, Task};
 
 /// Everything an export reads.
 pub struct Records<'a> {
@@ -80,8 +80,17 @@ pub fn area(records: &Records, area: i64, now: DateTime<Utc>) -> Option<Export> 
         format!("# {}", escape(&found.name)),
         String::new(),
         capitalized(&doc.exported()),
-        String::new(),
     ];
+    if let Some(description) = found
+        .description
+        .as_deref()
+        .filter(|d| !d.trim().is_empty())
+    {
+        out.push(String::new());
+        out.extend(description.trim_end().lines().map(str::to_string));
+    }
+    doc.notes(NoteOn::Area(area), "", &mut out);
+    out.push(String::new());
     let tasks = projects
         .iter()
         .flat_map(|p| doc.top_tasks(Some(p.id)))
@@ -91,9 +100,10 @@ pub fn area(records: &Records, area: i64, now: DateTime<Utc>) -> Option<Export> 
     if archived > 0 {
         count.push_str(&format!(" ({archived} archived)"));
     }
-    out.push(match projects.is_empty() {
-        true => "No projects.".to_string(),
-        false => format!("{count} · {}", doc.summary(&tasks)),
+    out.push(match (projects.is_empty(), tasks.is_empty()) {
+        (true, _) => "No projects.".to_string(),
+        (false, true) => format!("{count}, no tasks."),
+        (false, false) => format!("{count} · {}", doc.summary(&tasks)),
     });
     for project in projects {
         out.push(String::new());
@@ -208,13 +218,17 @@ impl Doc<'_> {
         let alone = level == 1;
         out.push(format!("{} {}", "#".repeat(level), escape(name)));
 
-        // Where it is and when this was made, then its notes.
+        // Where it is, when it's for and when this was made, then its
+        // description and its notes.
         let mut about = Vec::new();
         if alone
             && let Some(area) =
                 found.and_then(|p| records.areas.iter().find(|a| Some(a.id) == p.area_id))
         {
             about.push(format!("In {}", escape(&area.name)));
+        }
+        if let Some(target) = found.and_then(|p| p.target) {
+            about.push(format!("target {}", long_day(target)));
         }
         if let Some(at) = found.and_then(|p| p.archived_at) {
             about.push(format!("archived {}", day(at)));
@@ -226,12 +240,15 @@ impl Doc<'_> {
             out.push(String::new());
             out.push(capitalized(&about.join(" · ")));
         }
-        if let Some(notes) = found
-            .and_then(|p| p.notes.as_deref())
-            .filter(|n| !n.trim().is_empty())
+        if let Some(description) = found
+            .and_then(|p| p.description.as_deref())
+            .filter(|d| !d.trim().is_empty())
         {
             out.push(String::new());
-            out.extend(notes.trim_end().lines().map(str::to_string));
+            out.extend(description.trim_end().lines().map(str::to_string));
+        }
+        if let Some(project) = found {
+            self.notes(NoteOn::Project(project.id), "", out);
         }
 
         // Its tasks: those filed nowhere first, then each section's.
@@ -430,25 +447,36 @@ impl Doc<'_> {
             }
         }
 
+        self.notes(NoteOn::Task(task.id), &inner, out);
+    }
+
+    /// The notes on `on`, oldest first, under a bold **Notes**, each
+    /// under when it was written; every line after `inner`.
+    fn notes(&self, on: NoteOn, inner: &str, out: &mut Vec<String>) {
         let notes = self
             .records
             .notes
             .iter()
-            .filter(|n| n.task_id == task.id)
+            .filter(|n| n.on == on)
             .collect::<Vec<_>>();
-        if !notes.is_empty() {
+        if notes.is_empty() {
+            return;
+        }
+        out.push(String::new());
+        out.push(format!("{inner}**Notes**"));
+        for note in notes {
+            let at = note.created_at.with_timezone(&Local);
             out.push(String::new());
-            out.push(format!("{inner}**Notes**"));
-            for note in notes {
-                let at = note.created_at.with_timezone(&Local);
-                out.push(String::new());
-                out.push(format!(
-                    "{inner}*{} {}*",
-                    long_day(at.date_naive()),
-                    at.format("%H:%M")
-                ));
-                block(out, &note.text);
-            }
+            out.push(format!(
+                "{inner}*{} {}*",
+                long_day(at.date_naive()),
+                at.format("%H:%M")
+            ));
+            out.push(String::new());
+            out.extend(note.text.trim_end().lines().map(|line| match line {
+                "" => String::new(),
+                line => format!("{inner}{line}"),
+            }));
         }
     }
 
@@ -585,13 +613,15 @@ mod tests {
         let areas = [Area {
             id: 1,
             name: "Work".to_string(),
+            description: None,
             position: 0,
             created_at: at(1, 9, 0),
         }];
         let projects = [Project {
             id: 1,
             name: "Janner".to_string(),
-            notes: Some("The planner.".to_string()),
+            description: Some("The planner.".to_string()),
+            target: None,
             activity: None,
             area_id: Some(1),
             position: 0,
@@ -647,7 +677,7 @@ mod tests {
         ];
         let notes = [Note {
             id: 1,
-            task_id: 1,
+            on: NoteOn::Task(1),
             created_at: at(20, 14, 2),
             text: "Half done.\nMore tomorrow.".to_string(),
         }];
@@ -764,13 +794,15 @@ The planner.
         let areas = [Area {
             id: 1,
             name: "Home".to_string(),
+            description: None,
             position: 0,
             created_at: at(1, 9, 0),
         }];
         let project = |id, name: &str, position, area_id, archived_at| Project {
             id,
             name: name.to_string(),
-            notes: None,
+            description: None,
+            target: None,
             activity: None,
             area_id,
             position,
@@ -850,6 +882,96 @@ Archived Sat 5 Dec 2026
 "
         );
         assert_eq!(area(&records, 9, at(22, 14, 5)), None);
+    }
+
+    #[test]
+    fn descriptions_targets_and_notes_of_projects_and_areas() {
+        let areas = [Area {
+            id: 1,
+            name: "Home".to_string(),
+            description: Some("Where I live.".to_string()),
+            position: 0,
+            created_at: at(1, 9, 0),
+        }];
+        let projects = [Project {
+            id: 1,
+            name: "Garden".to_string(),
+            description: Some("Grow things.".to_string()),
+            target: NaiveDate::from_ymd_opt(2027, 3, 1),
+            activity: None,
+            area_id: Some(1),
+            position: 0,
+            created_at: at(1, 9, 0),
+            archived_at: None,
+            color: None,
+        }];
+        let notes = [
+            Note {
+                id: 1,
+                on: NoteOn::Area(1),
+                created_at: at(2, 9, 0),
+                text: "Moving in May.".to_string(),
+            },
+            Note {
+                id: 2,
+                on: NoteOn::Project(1),
+                created_at: at(3, 9, 0),
+                text: "Seeds ordered.".to_string(),
+            },
+        ];
+        let records = Records {
+            areas: &areas,
+            projects: &projects,
+            sections: &[],
+            tasks: &[],
+            notes: &notes,
+            bookings: &[],
+            sessions: &[],
+        };
+        let alone = project(&records, Some(1), at(22, 14, 5)).unwrap().text;
+        assert_eq!(
+            alone,
+            "# Garden
+
+In Home · target Mon 1 Mar 2027 · exported Tue 22 Dec 2026 14:05
+
+Grow things.
+
+**Notes**
+
+*Thu 3 Dec 2026 09:00*
+
+Seeds ordered.
+
+No tasks.
+"
+        );
+        let text = area(&records, 1, at(22, 14, 5)).unwrap().text;
+        assert!(
+            text.starts_with(
+                "# Home
+
+Exported Tue 22 Dec 2026 14:05
+
+Where I live.
+
+**Notes**
+
+*Wed 2 Dec 2026 09:00*
+
+Moving in May.
+
+1 project, no tasks.
+
+## Garden
+
+Target Mon 1 Mar 2027
+
+Grow things.
+"
+            ),
+            "{text}"
+        );
     }
 
     #[test]

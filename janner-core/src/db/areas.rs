@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Change, Db, DbError, invalid, now, parse_stamp, parsed, stamp};
 use crate::task::Area;
 
-pub(super) const AREA_COLUMNS: &str = "id, name, position, created_at";
+pub(super) const AREA_COLUMNS: &str = "id, name, position, created_at, description";
 
 impl Db {
     /// Every area, in order.
@@ -29,6 +29,24 @@ impl Db {
         let id = area_for(&tx, name, &mut change)?;
         tx.commit()?;
         Ok((id, change))
+    }
+
+    /// Area `id`'s description, replaced; empty deletes it.
+    pub fn set_area_description(&mut self, id: i64, text: &str) -> Result<Change, DbError> {
+        let tx = self.conn.transaction()?;
+        let mut change = Change::default();
+        let mut described = area(&tx, id)?;
+        let text = Some(text.trim())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
+        if described.description == text {
+            return Ok(change);
+        }
+        change.areas_before.push(described.clone());
+        described.description = text;
+        upsert_area(&tx, &described)?;
+        tx.commit()?;
+        Ok(change)
     }
 
     pub fn rename_area(&mut self, id: i64, name: &str) -> Result<Change, DbError> {
@@ -62,6 +80,8 @@ impl Db {
             .query_map([id], super::read_project)?
             .collect::<Result<_, _>>()?;
         drop(stmt);
+        // Its notes go with it.
+        change.notes_before = super::notes_on(&tx, "area_id", id)?;
         change.areas_before.push(deleted);
         tx.execute("DELETE FROM areas WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -174,7 +194,7 @@ fn named(conn: &Connection, name: &str) -> Result<Option<Area>, DbError> {
         .optional()?)
 }
 
-fn area(conn: &Connection, id: i64) -> Result<Area, DbError> {
+pub(super) fn area(conn: &Connection, id: i64) -> Result<Area, DbError> {
     conn.query_row(
         &format!("SELECT {AREA_COLUMNS} FROM areas WHERE id = ?1"),
         [id],
@@ -186,11 +206,18 @@ fn area(conn: &Connection, id: i64) -> Result<Area, DbError> {
 
 fn upsert_area(conn: &Connection, area: &Area) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO areas (id, name, position, created_at) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO areas (id, name, position, created_at, description)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, position = excluded.position,
-            created_at = excluded.created_at",
-        params![area.id, area.name, area.position, stamp(area.created_at)],
+            created_at = excluded.created_at, description = excluded.description",
+        params![
+            area.id,
+            area.name,
+            area.position,
+            stamp(area.created_at),
+            area.description
+        ],
     )?;
     Ok(())
 }
@@ -201,5 +228,6 @@ pub(super) fn read_area(row: &Row) -> rusqlite::Result<Area> {
         name: row.get(1)?,
         position: row.get(2)?,
         created_at: parsed(row, 3, parse_stamp)?,
+        description: row.get(4)?,
     })
 }

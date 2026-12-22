@@ -11,7 +11,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, Utc};
 use crate::dailies::Daily;
 use crate::db::{Change, Db, DbError};
 use crate::session::Session;
-use crate::task::{Area, Booking, Note, Project, Section, Slot, Task};
+use crate::task::{Area, Booking, Note, NoteOn, Project, Section, Slot, Task};
 
 /// Where the planner's time comes from: the system's clock, or (in
 /// tests) a time set, so what depends on now doesn't depend on when the
@@ -464,7 +464,15 @@ impl Planner {
 
     /// Task `id`'s notes, newest first.
     pub fn task_notes(&self, id: i64) -> impl Iterator<Item = &Note> {
-        self.notes.iter().rev().filter(move |n| n.task_id == id)
+        self.notes
+            .iter()
+            .rev()
+            .filter(move |n| n.on == NoteOn::Task(id))
+    }
+
+    /// The notes on `on` (a project, an area), newest first.
+    pub fn notes_on(&self, on: NoteOn) -> impl Iterator<Item = &Note> {
+        self.notes.iter().rev().filter(move |n| n.on == on)
     }
 
     /// Task `id`'s bookings, by day and time.
