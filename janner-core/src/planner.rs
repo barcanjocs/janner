@@ -584,12 +584,20 @@ impl Planner {
     }
 
     /// Whether `task` is in the Inbox: not filed yet, with no project,
-    /// no booking and no due date (asked for 2026-12-21: given a day, it's
-    /// been dealt with, though it has no project).
+    /// no due date and no day ahead (asked for 2026-12-21: given a day,
+    /// it's been dealt with, though it has no project). An open one whose
+    /// days have all passed is back, unless it shows as missed: else,
+    /// its missed day let go of (`z`), it would be in no list at all. A
+    /// closed one stays out if it ever had a day.
     pub fn in_inbox(&self, task: &Task) -> bool {
-        task.project_id.is_none()
-            && task.due.is_none()
-            && self.bookings_of(task.id).next().is_none()
+        if task.project_id.is_some() || task.due.is_some() {
+            return false;
+        }
+        let mut days = self.bookings_of(task.id).map(|b| b.day);
+        match task.status.is_closed() {
+            true => days.next().is_none(),
+            false => !days.any(|day| day >= self.today) && self.missed(task).is_empty(),
+        }
     }
 
     /// The bookings `task` missed: on a day before today, with no work on

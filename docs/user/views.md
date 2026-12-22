@@ -196,7 +196,9 @@ Where a task goes when you're not sure where it belongs: one added with
 neither `p:` nor `on:`/`due:` lands here, and the Overview shows its
 first few. Giving it a project, a day or a due date files it, and it
 leaves; one with a day but no project shows on its days (Today,
-Tomorrow, Week, Month), whatever area is in focus.
+Tomorrow, Week, Month), whatever area is in focus. Once its days have
+passed with it still open, it's under *Missed* on the Overview; let go
+of there (`z`), it's back here, so it can't drop out of every list.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,

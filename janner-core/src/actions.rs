@@ -1270,6 +1270,29 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_day_let_go_of_puts_a_task_back_in_the_inbox() {
+        let mut tmp = Tmp::new();
+        let yesterday = tmp.planner.today() - chrono::Days::new(1);
+        let line = format!("call the bank on:{yesterday}");
+        let id = tmp.act(|p| p.add(&line, None)).task.unwrap();
+        let task = |p: &Planner| p.task(id).unwrap().clone();
+        // Missed: it shows as that, not in the Inbox too.
+        assert!(!tmp.planner.missed(&task(&tmp.planner)).is_empty());
+        assert!(!tmp.planner.in_inbox(&task(&tmp.planner)));
+        // Let go of: back in the Inbox, not lost.
+        tmp.act(|p| p.let_go_missed(id));
+        assert!(tmp.planner.missed(&task(&tmp.planner)).is_empty());
+        assert!(tmp.planner.in_inbox(&task(&tmp.planner)));
+        // Booked again: dealt with, out of it.
+        let today = format!("{}", tmp.planner.today());
+        tmp.act(|p| p.edit_field(id, crate::details::Field::Booked, &today));
+        assert!(!tmp.planner.in_inbox(&task(&tmp.planner)));
+        // Done, with a day once: not the Inbox's.
+        tmp.act(|p| p.toggle_status(id, Status::Done));
+        assert!(!tmp.planner.in_inbox(&task(&tmp.planner)));
+    }
+
+    #[test]
     fn closing_a_task_closes_its_open_subtasks_in_one_undo() {
         let mut tmp = Tmp::new();
         let id = tmp
