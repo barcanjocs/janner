@@ -3182,6 +3182,18 @@ fn a_project_opens_with_no_task_picked_and_esc_lets_go() {
     assert_eq!(t.app.selected_task().unwrap().title, "rake");
     t.key(KeyCode::Esc).keys("j");
     assert_eq!(t.app.selected_task().unwrap().title, "plant bulbs");
+    // A click on the list's title (its name, in the border) shows the
+    // page too, the description under the name and the open tasks.
+    t.screen_at(140, 30);
+    let list = t.app.hits.borrow().list;
+    click(&mut t, list.x + 2, list.y - 1, Instant::now());
+    assert!(t.app.cursor.unselected());
+    assert_eq!(t.app.focus, Pane::List);
+    let screen = t.screen_at(140, 30);
+    let at = |text: &str| screen.lines().position(|l| l.contains(text)).unwrap();
+    assert!(at("3 tasks open") < at("Bulbs and beds."), "{screen}");
+    assert!(at("Bulbs and beds.") < at("not worked on yet"), "{screen}");
+    t.keys("j");
     // Elsewhere a row stays picked: Esc does nothing in the Inbox.
     t.app.show_view(View::Project(None));
     t.key(KeyCode::Esc);

@@ -891,7 +891,7 @@ impl App {
     /// tasks, its target), its description and its notes; `D` and `n`
     /// write them.
     pub(super) fn scope_details(&self, on: NoteOn, width: usize) -> Vec<DetailRow<'_>> {
-        let mut lines = self
+        let summary = self
             .view_summary()
             .into_iter()
             .enumerate()
@@ -907,15 +907,11 @@ impl App {
                     _ => line.spans.first().map_or(theme::DETAIL, |s| s.style),
                 };
                 wrap_text(&text, width).into_iter().map(move |row| {
-                    (
-                        Line::from(Span::styled(row.trim_end().to_string(), style)),
-                        None,
-                        None,
-                    )
+                    let line = Line::from(Span::styled(row.trim_end().to_string(), style));
+                    (i, (line, None, None))
                 })
             })
-            .collect::<Vec<_>>();
-        lines.push((Line::default(), None, None));
+            .collect::<Vec<(usize, DetailRow)>>();
         let description = match on {
             NoteOn::Project(id) => self
                 .planner
@@ -927,7 +923,23 @@ impl App {
                 .and_then(|a| a.description.clone()),
             NoteOn::Task(id) => self.planner.task(id).and_then(|t| t.description.clone()),
         };
+        // Its name, open tasks and target, then its description, as a
+        // task's title and status come before its own; then the rest.
+        let head = self.planner.page_head(on);
+        let mut lines = Vec::new();
+        let mut rest = Vec::new();
+        for (i, line) in summary {
+            match i < head {
+                true => lines.push(line),
+                false => rest.push(line),
+            }
+        }
+        lines.push((Line::default(), None, None));
         lines.extend(self.detail_description(description.as_deref(), width));
+        if !rest.is_empty() {
+            lines.push((Line::default(), None, None));
+            lines.extend(rest);
+        }
         let notes = self.planner.notes_on(on).collect::<Vec<_>>();
         lines.extend(self.detail_notes(notes, width));
         lines

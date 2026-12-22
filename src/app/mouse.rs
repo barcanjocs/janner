@@ -68,6 +68,8 @@ pub(super) enum Target {
     Row(usize),
     Day(usize, usize),
     Item(Item),
+    /// The list's title, in its border: a project's or an area's page.
+    Title,
 }
 
 /// The task box under `at` in the details, and whose text it's in.
@@ -219,7 +221,10 @@ impl App {
             self.tick(item, &tick);
             return;
         }
-        let target = if hits.sidebar.contains(at) {
+        let title = at.y + 1 == hits.list.y && at.x >= hits.list.x && at.x < hits.list.right();
+        let target = if title {
+            Some(Target::Title)
+        } else if hits.sidebar.contains(at) {
             line_of(hits.sidebar, &hits.sidebar_rows, at.y).map(Target::Entry)
         } else if hits.list.contains(at) {
             let day = hits
@@ -249,6 +254,10 @@ impl App {
         // A third click starts over rather than counting as another double.
         self.last_click = (!double).then_some((now, target));
         match target {
+            Target::Title => {
+                self.focus = Pane::List;
+                self.cursor.deselect();
+            }
             Target::Entry(index) => {
                 self.focus = Pane::Sidebar;
                 if let Some(entry) = self.cursor.sidebar.get(index) {

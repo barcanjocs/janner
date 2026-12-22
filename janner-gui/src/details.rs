@@ -155,6 +155,23 @@ impl Janner {
             text if text.is_empty() => None,
             text => Some(text),
         };
+        // Its name, open tasks and target, then its description, as a
+        // task's title and status come before its own; then the rest.
+        let head = self.planner.page_head(on);
+        let lines = said
+            .into_iter()
+            .enumerate()
+            .map(|(i, said)| {
+                (
+                    i,
+                    div()
+                        .when(i == 0, |line| line.text_lg().font_semibold())
+                        .text_color(style::tone(said.tone, cx))
+                        .child(said.text),
+                )
+            })
+            .collect::<Vec<_>>();
+        let (top, rest): (Vec<_>, Vec<_>) = lines.into_iter().partition(|(i, _)| *i < head);
         div()
             .v_flex()
             .gap_1()
@@ -163,14 +180,15 @@ impl Janner {
                     .v_flex()
                     .gap_1()
                     .pb_3()
-                    .children(said.into_iter().enumerate().map(|(i, said)| {
-                        div()
-                            .when(i == 0, |line| line.text_lg().font_semibold())
-                            .text_color(style::tone(said.tone, cx))
-                            .child(said.text)
-                    })),
+                    .children(top.into_iter().map(|(_, line)| line)),
             )
             .children(self.details_description(on, description, &picking, cx))
+            .child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .children(rest.into_iter().map(|(_, line)| line)),
+            )
             .child(div().v_flex().gap_1().px_1().children(self.details_notes(
                 self.planner.notes_on(on).cloned().collect(),
                 &picking,

@@ -470,6 +470,17 @@ impl Planner {
             .filter(move |n| n.on == NoteOn::Task(id))
     }
 
+    /// How many of the lines a project's or an area's summary starts
+    /// with go above its description on its page, as a task's title and
+    /// status do: its name, its open tasks and (a project's) its target.
+    pub fn page_head(&self, on: NoteOn) -> usize {
+        let target = match on {
+            NoteOn::Project(id) => self.project(Some(id)).and_then(|p| p.target).is_some(),
+            NoteOn::Area(_) | NoteOn::Task(_) => false,
+        };
+        2 + usize::from(target)
+    }
+
     /// The description of what `on` is (a task, a project, an area), as
     /// it's edited: empty when it has none.
     pub fn description_of(&self, on: NoteOn) -> String {

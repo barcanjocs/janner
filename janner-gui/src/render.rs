@@ -754,7 +754,24 @@ impl Janner {
                         ))
                 },
             )
-            .child(div().text_xl().font_semibold().child(self.list_title()))
+            .child({
+                let title = div()
+                    .id("list-title")
+                    .text_xl()
+                    .font_semibold()
+                    .child(self.list_title());
+                // A project's or an area's name: a click shows its page.
+                match matches!(view, View::Project(Some(_)) | View::Area(_)) {
+                    true => title
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cursor.deselect();
+                            this.set_pane(Pane::List);
+                            cx.notify();
+                        })),
+                    false => title,
+                }
+            })
             .child(
                 div()
                     .h_flex()
