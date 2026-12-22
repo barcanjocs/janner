@@ -822,8 +822,9 @@ impl App {
         lines
     }
 
-    /// Its description, as written (the desktop app draws its Markdown),
-    /// under the title; with none yet, a quiet line to add one.
+    /// Its description, its Markdown drawn as the desktop app draws it
+    /// (markdown.rs), under the title; with none yet, a quiet line to add
+    /// one.
     fn detail_description<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let item = Some(Item::Description);
         let Some(text) = &task.description else {
@@ -836,10 +837,9 @@ impl App {
                 (Line::default(), None),
             ];
         };
-        let mut lines = text
-            .lines()
-            .flat_map(|line| wrap_text(line, width))
-            .map(|row| (Line::from(Span::raw(row.trim_end().to_string())), item))
+        let mut lines = super::markdown::lines(text, width)
+            .into_iter()
+            .map(|line| (line, item))
             .collect::<Vec<_>>();
         lines.push((Line::default(), None));
         lines
@@ -965,7 +965,7 @@ impl App {
     }
 
     /// Notes last, a heading a day, each note under the time it was
-    /// written, wrapped beside it.
+    /// written, its Markdown drawn beside it (markdown.rs).
     fn detail_notes<'a>(&'a self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
         let notes = self.planner.task_notes(task.id).collect::<Vec<_>>();
         let count = match notes.len() {
@@ -993,19 +993,15 @@ impl App {
             let item = Some(Item::Note(note.id));
             let time = written.format("%H:%M  ").to_string();
             let indent = " ".repeat(time.len());
-            // A note written outside (`janner note`) may have line breaks;
-            // each line wraps on its own.
-            let rows = note
-                .text
-                .lines()
-                .flat_map(|line| wrap_text(line, width.saturating_sub(time.len())));
-            for (i, row) in rows.enumerate() {
+            let rows = super::markdown::lines(&note.text, width.saturating_sub(time.len()));
+            for (i, row) in rows.into_iter().enumerate() {
                 let lead = match i {
                     0 => Span::styled(time.clone(), theme::DETAIL),
                     _ => Span::raw(indent.clone()),
                 };
-                let line = Line::from(vec![lead, Span::raw(row.trim_end().to_string())]);
-                lines.push((line, item));
+                let mut spans = vec![lead];
+                spans.extend(row.spans);
+                lines.push((Line::from(spans), item));
             }
         }
         lines

@@ -427,8 +427,8 @@ impl Janner {
         lines
     }
 
-    /// A note's text as Markdown (desktop only for now: the terminal
-    /// shows it as typed). Its `- [ ]` boxes tick with a click, saved back
+    /// A note's text as Markdown (the terminal draws it alike: its
+    /// markdown.rs). Its `- [ ]` boxes tick with a click, saved back
     /// into the note; its links open in the browser.
     fn note_text(&self, note: &janner_core::task::Note, cx: &mut Context<Self>) -> AnyElement {
         let id = note.id;

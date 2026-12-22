@@ -2424,15 +2424,17 @@ fn writes_from_outside_show_on_the_next_tick() {
     t.keys("u");
     assert_eq!(t.status(), "Nothing to undo.");
 
-    // A note's line breaks show as lines.
+    // A note's single line breaks join, as Markdown's do in the desktop.
     t.select("call the bank");
     let wide = t.screen_at(120, 24);
     let time = t.app.planner.notes()[0]
         .created_at
         .with_timezone(&Local)
         .format("%H:%M");
-    assert!(wide.contains(&format!("{time}  line one")), "{wide}");
-    assert!(wide.contains("       line two"), "{wide}");
+    assert!(
+        wide.contains(&format!("{time}  line one line two")),
+        "{wide}"
+    );
 }
 
 impl TestApp {

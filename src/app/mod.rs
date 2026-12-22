@@ -36,6 +36,7 @@ mod details;
 mod draw;
 mod focus;
 mod help;
+mod markdown;
 mod modal;
 mod mouse;
 mod palette;

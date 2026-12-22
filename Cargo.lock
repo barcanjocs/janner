@@ -4191,6 +4191,7 @@ dependencies = [
  "chrono",
  "crossterm",
  "janner-core",
+ "markdown",
  "ratatui",
 ]
 

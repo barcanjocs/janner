@@ -16,4 +16,6 @@ version = "0.3.3"
 chrono = "0.4.45"
 crossterm = "0.29.0"
 janner-core = { path = "janner-core" }
+# Notes and descriptions, parsed as the desktop app parses them.
+markdown = "1.0.0"
 ratatui = "0.30.2"
