@@ -72,9 +72,10 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
 - A task shows how many of its subtasks are finished, like `1/3`.
 - A subtask with its own day or due date shows on that day (Today,
   Tomorrow, Week, Month) and in the Overview's groups (Missed, Overdue,
-  Needs booking, In progress) on its own, as a task, naming its project
-  and its task: `draft  research · of write the paper`. Where its task
-  is listed too, it shows under it instead, once.
+  Needs booking, In progress) on its own, as a task, naming its project.
+  Where its task is listed too, it shows under it instead, once.
+- A subtask's details have its task as a field, `parent`, where a task
+  has its project: `e` on it (or a double click) goes to the task.
 - Finishing a task (`x`) finishes its open subtasks with it, and
   dropping it drops them; one `u` undoes it all. Reopening the task
   leaves them as they are.

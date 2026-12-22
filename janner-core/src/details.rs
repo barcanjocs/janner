@@ -11,6 +11,8 @@ use crate::task::{Draft, Task};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Title,
+    /// A subtask's task, in place of a project: opened, it goes there.
+    Parent,
     Project,
     /// Its bookings from today on.
     Booked,
@@ -69,6 +71,7 @@ impl Field {
     pub fn name(self) -> &'static str {
         match self {
             Field::Title => "title",
+            Field::Parent => "parent",
             Field::Project => "project",
             Field::Booked => "on",
             Field::Due => "due",
@@ -82,6 +85,7 @@ impl Field {
     pub fn title(self) -> &'static str {
         match self {
             Field::Title => "Title",
+            Field::Parent => "Parent",
             Field::Project => "Project",
             Field::Booked => "Bookings",
             Field::Due => "Due date",
@@ -93,11 +97,12 @@ impl Field {
 }
 
 /// The fields `task` has, in order. A subtask's project and repeat are
-/// its task's, so it has neither.
+/// its task's, so it has neither; it has its task, its parent.
 pub fn fields(task: &Task) -> Vec<Field> {
     let top = task.parent_id.is_none();
     [
         (Field::Title, true),
+        (Field::Parent, !top),
         (Field::Project, top),
         (Field::Booked, true),
         (Field::Due, true),
@@ -158,6 +163,10 @@ impl Planner {
     pub fn field_text(&self, task: &Task, field: Field) -> String {
         match field {
             Field::Title => Some(task.title.clone()),
+            Field::Parent => task
+                .parent_id
+                .and_then(|p| self.task(p))
+                .map(|p| p.title.clone()),
             Field::Project => self.place_name(task),
             Field::Booked => Some(quick_add::format_slots(&self.future_slots(task.id))),
             Field::Due => task.due.map(|d| match task.due_time {
@@ -200,6 +209,10 @@ impl Planner {
         let invalid = DbError::Invalid;
         match field {
             Field::Title => draft.title = text.to_string(),
+            // Opened, it goes to the task (the front ends): not edited.
+            Field::Parent => {
+                return Err(invalid("A subtask stays under its task.".to_string()));
+            }
             Field::Project => {
                 (draft.project, draft.section) = match value {
                     Some(value) => quick_add::split_place(value),

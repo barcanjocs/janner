@@ -53,8 +53,10 @@ fn section(theme: &Theme, name: &str, count: String) -> Div {
 
 /// A field's line: its name, and its value or a dash.
 fn row(theme: &Theme, name: &str, value: Option<String>) -> Div {
+    // The name level with a wrapped value's first line.
     div()
         .h_flex()
+        .items_start()
         .gap_3()
         .text_sm()
         .child(
@@ -243,36 +245,12 @@ impl Janner {
                 this.pick_item(title_index, event.click_count(), window, cx)
             }))
             .child(task.title.clone());
-        // A subtask's parent, by name, takes you to it. One run of text,
-        // so a long name wraps as the words do.
-        let parent = task.parent_id.and_then(|p| self.planner.task(p));
+        // Its status; a subtask's task is a field (`parent`).
         let status = div()
             .px_1()
             .text_sm()
             .text_color(theme.muted_foreground)
-            .child(match parent {
-                Some(parent) => {
-                    let parent_id = parent.id;
-                    let start = "subtask of ".len();
-                    let name = start..start + parent.title.len();
-                    let text = format!("subtask of {} · {}", parent.title, task.status.label());
-                    let styled = StyledText::new(text).with_highlights([(
-                        name.clone(),
-                        HighlightStyle {
-                            color: Some(theme.foreground),
-                            ..Default::default()
-                        },
-                    )]);
-                    let janner = cx.entity().downgrade();
-                    InteractiveText::new("parent-link", styled)
-                        .on_click(vec![name], move |_, window, cx| {
-                            let _ = janner
-                                .update(cx, |this, cx| this.go_to_task(parent_id, window, cx));
-                        })
-                        .into_any_element()
-                }
-                None => task.status.label().into_any_element(),
-            });
+            .child(task.status.label());
         // The buttons wrap onto a second line when the pane is narrow;
         // a little apart from the title above and what follows.
         let buttons = div()

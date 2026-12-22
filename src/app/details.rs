@@ -7,7 +7,7 @@
 //! summary, its description and its notes. Shift+Tab from the sidebar
 //! focuses it there, to pick and open them the same way.
 
-use janner_core::details::Item;
+use janner_core::details::{Field, Item};
 use janner_core::shown::Shown;
 use janner_core::task::NoteOn;
 
@@ -88,6 +88,13 @@ impl App {
             }
             (Shown::Page(on), _) => (Purpose::DescribeOn(on), self.planner.description_of(on)),
             (Shown::Task(_), Item::Page(_)) => return,
+            // A subtask's task: opened, it goes there.
+            (Shown::Task(id), Item::Field(Field::Parent)) => {
+                if let Some(parent) = self.planner.task(id).and_then(|t| t.parent_id) {
+                    self.go_to_found(parent);
+                }
+                return;
+            }
             (Shown::Task(id), Item::Field(field)) => {
                 let Some(task) = self.planner.task(id) else {
                     return;

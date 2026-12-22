@@ -3,7 +3,7 @@
 
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::*;
-use janner_core::details::Item;
+use janner_core::details::{Field, Item};
 use janner_core::quick_add;
 use janner_core::views::View;
 
@@ -276,6 +276,13 @@ impl Janner {
             }
             (Item::Description, Some(on), _) => {
                 (Purpose::DescribeOn(on), self.planner.description_of(on))
+            }
+            // A subtask's task: opened, it goes there.
+            (Item::Field(Field::Parent), None, Some(task)) => {
+                if let Some(parent) = task.parent_id {
+                    self.go_to_task(parent, window, cx);
+                }
+                return;
             }
             (Item::Field(field), None, Some(task)) => (
                 Purpose::Field(task.id, field),

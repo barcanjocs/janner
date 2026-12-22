@@ -1150,7 +1150,9 @@ fn a_subtask_has_no_project_or_repeat_to_edit() {
     let fields = details::fields(sub);
     assert!(!fields.contains(&Field::Project));
     assert!(!fields.contains(&Field::Repeat));
-    assert_eq!(fields.len(), 5);
+    // Its task instead, the parent.
+    assert!(fields.contains(&Field::Parent));
+    assert_eq!(fields.len(), 6);
 }
 
 #[test]
@@ -3327,7 +3329,7 @@ fn an_empty_area_says_a_adds_a_project() {
 }
 
 #[test]
-fn a_subtasks_long_task_name_wraps_in_its_details() {
+fn a_subtasks_task_is_its_parent_field_wrapped_and_opened_to_go_there() {
     let mut t = TestApp::new();
     t.add("write release notes for the preference learning experiments and the covariance model");
     let parent = t.app.planner.tasks()[0].id;
@@ -3341,5 +3343,20 @@ fn a_subtasks_long_task_name_wraps_in_its_details() {
     t.app.cursor.rebuild(&t.app.planner, true);
     assert!(t.app.cursor.go_to(&t.app.planner, sub));
     let screen = t.screen_at(140, 30);
-    assert!(screen.contains("covariance model · to do"), "{screen}");
+    assert!(!screen.contains("subtask of"), "{screen}");
+    assert!(screen.contains("parent    write release notes"), "{screen}");
+    assert!(screen.contains("covariance model"), "{screen}");
+    // e on it goes to the task.
+    t.key(KeyCode::Tab);
+    assert_eq!(t.app.focus, Pane::Details);
+    for _ in 0..10 {
+        if t.app.selected_item() == Some(Item::Field(Field::Parent)) {
+            break;
+        }
+        t.keys("j");
+    }
+    assert_eq!(t.app.selected_item(), Some(Item::Field(Field::Parent)));
+    t.keys("e");
+    assert!(t.app.input.is_none());
+    assert_eq!(t.app.selected_task().map(|t| t.id), Some(parent));
 }

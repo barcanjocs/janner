@@ -39,9 +39,6 @@ pub struct Said {
     pub tone: Tone,
 }
 
-/// How much of its task's name a subtask listed on its own says.
-const PARENT_KEPT: usize = 28;
-
 impl Said {
     pub(crate) fn new(text: impl Into<String>, tone: Tone) -> Self {
         Self {
@@ -195,8 +192,8 @@ impl Planner {
 
 impl<'a> Views<'a> {
     /// What a task's line says after its title, piece by piece: its
-    /// project (with `names_project`, for lists that mix them; a subtask
-    /// listed so is on its own, and says its task too), its slot
+    /// project (with `names_project`, for lists that mix them; a
+    /// subtask's is its task's), its slot
     /// under a day, what it missed under Missed, what's left to book
     /// under Needs booking, else its next booking; then its due date, its
     /// time, its repeat and how many subtasks are done.
@@ -215,21 +212,6 @@ impl<'a> Views<'a> {
                 project.name.clone(),
                 Tone::Project(project.color),
             ));
-        }
-        // Its task's name, cut short: the title comes first.
-        if names_project && top.id != task.id {
-            let name = match top.title.chars().count() > PARENT_KEPT {
-                true => format!(
-                    "{}…",
-                    top.title
-                        .chars()
-                        .take(PARENT_KEPT - 1)
-                        .collect::<String>()
-                        .trim_end()
-                ),
-                false => top.title.clone(),
-            };
-            said.push(Said::new(format!("of {name}"), Tone::Detail));
         }
         match under {
             Some(Heading::Day(day)) => {
@@ -652,6 +634,10 @@ impl Planner {
         let today = self.today();
         match field {
             Field::Title => Some(task.title.clone()),
+            Field::Parent => task
+                .parent_id
+                .and_then(|p| self.task(p))
+                .map(|p| p.title.clone()),
             Field::Project => self.project(task.project_id).map(|p| p.name.clone()),
             Field::Booked => {
                 let slots = self

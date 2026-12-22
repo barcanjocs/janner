@@ -858,7 +858,7 @@ impl App {
         };
         let mut lines = plain(self.detail_title(task, width)).collect::<Vec<_>>();
         lines.extend(self.detail_description(task.description.as_deref(), width));
-        lines.extend(plain(self.detail_fields(task)));
+        lines.extend(plain(self.detail_fields(task, width)));
         lines.extend(plain(self.detail_subtasks(task, width)));
         lines.extend(plain(self.detail_bookings(task, width)));
         lines.extend(plain(self.detail_sessions(task, width)));
@@ -932,17 +932,11 @@ impl App {
                 (line, Some(Item::Field(Field::Title)))
             })
             .collect::<Vec<_>>();
-        let status = match task.parent_id.and_then(|id| self.planner.task(id)) {
-            Some(parent) => format!("subtask of {} · {}", parent.title, task.status.label()),
-            None => task.status.label().to_string(),
-        };
-        // Wrapped, as the title is: a long task name stays whole.
-        for row in wrap_text(&status, width) {
-            lines.push((
-                Line::from(Span::styled(row.trim_end().to_string(), theme::DETAIL)),
-                None,
-            ));
-        }
+        // Its status; a subtask's task is a field (`parent`).
+        lines.push((
+            Line::from(Span::styled(task.status.label(), theme::DETAIL)),
+            None,
+        ));
         lines.push((Line::default(), None));
         lines
     }
@@ -972,15 +966,26 @@ impl App {
 
     /// The fields (unfocused, only what's set; focused, every one, to
     /// edit), then the time on it and when it was added and done.
-    fn detail_fields<'a>(&self, task: &Task) -> Vec<(Line<'a>, Option<Item>)> {
-        let row = |name: &'static str, value: Option<String>| {
-            Line::from(vec![
-                Span::styled(format!("{name:<10}"), theme::DETAIL),
-                match value {
-                    Some(value) => Span::raw(value),
-                    None => Span::styled("—", theme::NONE),
-                },
-            ])
+    fn detail_fields<'a>(&self, task: &Task, width: usize) -> Vec<(Line<'a>, Option<Item>)> {
+        // A value too long for the pane wraps under itself.
+        let rows = |name: &'static str, value: Option<String>| {
+            let Some(value) = value else {
+                return vec![Line::from(vec![
+                    Span::styled(format!("{name:<10}"), theme::DETAIL),
+                    Span::styled("—", theme::NONE),
+                ])];
+            };
+            wrap_text(&value, width.saturating_sub(10).max(10))
+                .into_iter()
+                .enumerate()
+                .map(|(i, part)| {
+                    let label = if i == 0 { name } else { "" };
+                    Line::from(vec![
+                        Span::styled(format!("{label:<10}"), theme::DETAIL),
+                        Span::raw(part.trim_end().to_string()),
+                    ])
+                })
+                .collect::<Vec<_>>()
         };
         let mut lines = Vec::new();
         for field in details::fields(task) {
@@ -991,10 +996,12 @@ impl App {
             if value.is_none() && self.focus != Pane::Details {
                 continue;
             }
-            lines.push((row(field.name(), value), Some(Item::Field(field))));
+            for line in rows(field.name(), value) {
+                lines.push((line, Some(Item::Field(field))));
+            }
         }
         for (name, value) in self.planner.task_facts(task) {
-            lines.push((row(name, Some(value)), None));
+            lines.extend(rows(name, Some(value)).into_iter().map(|line| (line, None)));
         }
         lines
     }
