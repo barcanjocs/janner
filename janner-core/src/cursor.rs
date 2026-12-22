@@ -23,8 +23,13 @@ pub struct Cursor {
     /// `week_day` picks the day and `selected` the row in it.
     pub columns: Vec<Vec<Row>>,
     pub week_day: usize,
-    /// The selected row; `NO_ROW` when none is (`unselected`).
-    pub selected: usize,
+    /// The selected row of `current_rows`; none in a project or an area
+    /// opened from the sidebar, or let go of with Esc, so the details
+    /// show its page (`j` `k`, or a click, pick one).
+    selected: Option<usize>,
+    /// The details were focused from the sidebar on a project or an area,
+    /// so they show its page while they have the keys (`enter_pane`).
+    page_held: bool,
     /// Weeks from this one that the week shows.
     pub week_offset: i64,
     /// Months from this one that the month shows.
@@ -43,22 +48,45 @@ pub struct Cursor {
     pub view_task: Option<i64>,
 }
 
-/// `selected` with no row selected: a project or an area opened from
-/// the sidebar, or let go of with Esc, so the details show its page. It
-/// indexes no row, so `selected_row` is none and no row is drawn
-/// selected; `j` `k` (or a click) pick one.
-pub const NO_ROW: usize = usize::MAX;
-
-/// Whether `view` opens with no row selected (see `NO_ROW`): a project's
-/// or an area's, which has a page to show instead.
+/// Whether `view` opens with no row selected: a project's or an area's,
+/// which has a page to show instead.
 fn opens_unselected(view: View) -> bool {
     matches!(view, View::Project(Some(_)) | View::Area(_))
 }
 
 impl Cursor {
-    /// No row selected (see `NO_ROW`).
+    /// The selected row's index in `current_rows`, if one is.
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// No row selected (see `selected`).
     pub fn unselected(&self) -> bool {
-        self.selected == NO_ROW
+        self.selected.is_none()
+    }
+
+    /// Row `index` selected: a click on it.
+    pub fn select_at(&mut self, index: usize) {
+        self.selected = Some(index);
+    }
+
+    /// The selection put back as `selected` gave it.
+    pub fn restore(&mut self, selected: Option<usize>) {
+        self.selected = selected;
+    }
+
+    /// Whether the details hold the view's page (see `enter_pane`).
+    pub(crate) fn page_held(&self) -> bool {
+        self.page_held
+    }
+
+    pub(crate) fn hold_page(&mut self, held: bool) {
+        self.page_held = held;
+    }
+
+    /// Where the selection is for moving from it: the first row with none.
+    fn at(&self) -> usize {
+        self.selected.unwrap_or(0)
     }
 
     /// Esc in the list: no row selected, in a project or an area, so the
@@ -67,7 +95,7 @@ impl Cursor {
         if !opens_unselected(self.view) {
             return false;
         }
-        self.selected = NO_ROW;
+        self.selected = None;
         true
     }
 
@@ -80,7 +108,8 @@ impl Cursor {
             rows: Vec::new(),
             columns: Vec::new(),
             week_day: 0,
-            selected: 0,
+            selected: Some(0),
+            page_held: false,
             week_offset: 0,
             month_offset: 0,
             boards: BTreeSet::new(),
@@ -124,7 +153,7 @@ impl Cursor {
             self.boards.insert(project);
         }
         self.week_day = 0;
-        self.selected = 0;
+        self.selected = Some(0);
         self.rows = self.views(planner).build_rows(self.view);
         self.columns = self.build_grid(planner);
         match was {
@@ -157,20 +186,17 @@ impl Cursor {
                     _ => None,
                 })
         };
-        if self.unselected() {
-            self.selected = 0;
-        }
+        let at = self.at();
         let from = &self.columns[self.week_day];
-        let here = band(from, self.selected);
+        let here = band(from, at);
         let offset = match here {
             Some(id) => {
-                self.selected
-                    - from
-                        .iter()
-                        .position(|r| *r == Row::Heading(Heading::Section(id)))
-                        .unwrap_or(0)
+                at - from
+                    .iter()
+                    .position(|r| *r == Row::Heading(Heading::Section(id)))
+                    .unwrap_or(0)
             }
-            None => self.selected,
+            None => at,
         };
         let column = &self.columns[to];
         let (start, end) = match here {
@@ -194,7 +220,7 @@ impl Cursor {
             ),
         };
         self.week_day = to;
-        self.selected = (start + offset).min(end.saturating_sub(1)).max(start);
+        self.selected = Some((start + offset).min(end.saturating_sub(1)).max(start));
         self.move_by(0);
     }
 
@@ -218,7 +244,7 @@ impl Cursor {
         if !self.sidebar.iter().any(|e| e.view == self.view) {
             let entry = self.sidebar[index.min(self.sidebar.len() - 1)];
             self.view = entry.view;
-            self.selected = 0;
+            self.selected = Some(0);
             was = None;
         }
         self.rows = self.views(planner).build_rows(self.view);
@@ -246,11 +272,11 @@ impl Cursor {
         match found {
             Some((day, index)) => {
                 self.week_day = day;
-                self.selected = index;
+                self.selected = Some(index);
             }
             None if keep_index => self.move_by(0),
             None => {
-                self.selected = 0;
+                self.selected = Some(0);
                 self.move_by(0);
             }
         }
@@ -297,12 +323,12 @@ impl Cursor {
             _ => {}
         }
         self.view = view;
-        self.selected = 0;
+        self.selected = Some(0);
         self.rows = self.views(planner).build_rows(view);
         self.columns = self.build_grid(planner);
         match self.view_task {
             // A project or an area opens on itself, its page.
-            _ if opens_unselected(view) => self.selected = NO_ROW,
+            _ if opens_unselected(view) => self.selected = None,
             Some(id) => self.select(Row::Task(id), false),
             None => self.move_by(0),
         }
@@ -345,14 +371,14 @@ impl Cursor {
     /// end to the same day in the week below or above.
     pub fn move_in_month(&mut self, delta: isize) {
         let last = self.row_count().saturating_sub(1);
-        match (delta > 0, self.selected) {
+        match (delta > 0, self.at()) {
             (true, at) if at >= last && self.week_day + 7 < self.columns.len() => {
                 self.week_day += 7;
-                self.selected = 0;
+                self.selected = Some(0);
             }
             (false, 0) if self.week_day >= 7 => {
                 self.week_day -= 7;
-                self.selected = self.row_count().saturating_sub(1);
+                self.selected = Some(self.row_count().saturating_sub(1));
             }
             _ => self.move_by(delta),
         }
@@ -363,14 +389,14 @@ impl Cursor {
         self.month_offset += delta;
         let (first, start, _) = month_grid(planner.today(), self.month_offset);
         self.week_day = (first - start).num_days() as usize;
-        self.selected = 0;
+        self.selected = Some(0);
         self.columns = self.build_grid(planner);
     }
 
     /// The week before or after.
     pub fn move_week(&mut self, planner: &Planner, delta: i64) {
         self.week_offset += delta;
-        self.selected = 0;
+        self.selected = Some(0);
         self.rebuild(planner, false);
     }
 
@@ -408,7 +434,7 @@ impl Cursor {
             if delta == 0 {
                 return;
             }
-            self.selected = if delta > 0 { 0 } else { last };
+            self.selected = Some(if delta > 0 { 0 } else { last });
             self.move_by(0);
             if delta < 0 && !self.is_grid() {
                 // move_by(0) looks down first: from the end, go up.
@@ -417,11 +443,11 @@ impl Cursor {
             return;
         }
         if self.is_grid() {
-            self.selected = self.selected.saturating_add_signed(delta).min(last);
+            self.selected = Some(self.at().saturating_add_signed(delta).min(last));
             return;
         }
         let is_task = |cursor: &Self, i: usize| cursor.pickable(i);
-        let mut at = self.selected.min(last);
+        let mut at = self.at().min(last);
         for _ in 0..delta.unsigned_abs() {
             let next = match delta > 0 {
                 true => (at + 1..=last).find(|&i| is_task(self, i)),
@@ -439,19 +465,19 @@ impl Cursor {
                 .or_else(|| (0..at).rev().find(|&i| is_task(self, i)))
                 .unwrap_or(at);
         }
-        self.selected = at;
+        self.selected = Some(at);
     }
 
     /// The first or last task (in a calendar day, row).
     pub fn select_end(&mut self, last: bool) {
-        self.selected = match last {
+        self.selected = Some(match last {
             true => self.row_count().saturating_sub(1),
             false => 0,
-        };
+        });
         let back = if last { -1 } else { 1 };
         self.move_by(0);
         // move_by(0) goes down first: from the end, go up instead.
-        if last && !self.is_grid() && !self.pickable(self.selected) {
+        if last && !self.is_grid() && !self.pickable(self.at()) {
             self.move_by(back);
         }
     }
@@ -475,7 +501,7 @@ impl Cursor {
     }
 
     pub fn selected_row(&self) -> Option<Row> {
-        self.current_rows().get(self.selected).copied()
+        self.current_rows().get(self.selected?).copied()
     }
 
     pub fn selected_task<'a>(&self, planner: &'a Planner) -> Option<&'a Task> {
@@ -488,10 +514,8 @@ impl Cursor {
     /// The heading the selection is under (or on).
     pub fn current_heading(&self) -> Option<Heading> {
         let rows = self.current_rows();
-        if self.unselected() {
-            return None;
-        }
-        rows[..(self.selected + 1).min(rows.len())]
+        let at = self.selected?;
+        rows[..(at + 1).min(rows.len())]
             .iter()
             .rev()
             .find_map(|row| match row {
@@ -504,7 +528,7 @@ impl Cursor {
     /// the week and the month, while the day (its heading) is selected;
     /// a task selected shows the task.
     pub fn shows_day(&self) -> bool {
-        matches!(self.view, View::Week | View::Month) && self.selected == 0
+        matches!(self.view, View::Week | View::Month) && self.selected == Some(0)
     }
 
     /// The day selected in the week or the month.

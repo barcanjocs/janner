@@ -86,10 +86,7 @@ pub struct App {
     /// (the task, and the item when focused): `draw` scrolls to the item
     /// when that changes, and `Ctrl+D` `Ctrl+U` scroll it by hand.
     detail_scroll: Cell<usize>,
-    detail_seen: Cell<Option<(details::Subject, Option<usize>)>>,
-    /// The details were focused from the sidebar, so they show its
-    /// project's or area's page (details.rs).
-    details_of_sidebar: bool,
+    detail_seen: Cell<Option<(janner_core::shown::Shown, Option<usize>)>>,
     /// The details' height on the last frame, for half a page.
     detail_height: Cell<usize>,
     /// The columns the input box's text wrapped to on the last frame, for
@@ -192,7 +189,6 @@ impl App {
             detail_item: 0,
             detail_scroll: Cell::new(0),
             detail_seen: Cell::new(None),
-            details_of_sidebar: false,
             detail_height: Cell::new(0),
             input_width: Cell::new(60),
             details_shown: Cell::new(true),
@@ -388,7 +384,7 @@ impl App {
         }
         // Hidden (a narrow screen), the details give focus back.
         if self.focus == Pane::Details && !self.details_shown.get() {
-            self.focus = Pane::List;
+            self.set_focus(Pane::List);
         }
         // Ctrl+h and Ctrl+l move between the panes, as in Neovim.
         if ctrl && self.overlay.is_none() {
@@ -436,17 +432,11 @@ impl App {
     /// Runs `command` (a key's, or the palette's): true when Janner
     /// should quit.
     pub(super) fn run(&mut self, command: Command) -> bool {
-        // On a project's or an area's page, the details act as the
-        // sidebar does: n and D write on that.
-        let pane = match self.scope() {
-            Some(_) if self.focus == Pane::Details => Pane::Sidebar,
-            _ => self.focus,
-        };
         let here = Here {
             planner: &mut self.planner,
             cursor: &mut self.cursor,
             settings: &mut self.settings,
-            pane,
+            pane: self.focus,
         };
         handle(here, command)
             .into_iter()
@@ -496,29 +486,26 @@ impl App {
             C::ShowView(view) => self.show_view(view),
             // Sidebar → list → details (when shown), and round.
             C::NextPane => match self.focus {
-                Pane::Sidebar => self.focus = Pane::List,
+                Pane::Sidebar => self.set_focus(Pane::List),
                 Pane::List if self.details_shown.get() => self.focus_details(),
-                Pane::List | Pane::Details => self.focus = Pane::Sidebar,
+                Pane::List | Pane::Details => self.set_focus(Pane::Sidebar),
             },
             C::PreviousPane => match self.focus {
                 // From a project or an area, its page.
-                Pane::Sidebar if self.details_shown.get() => {
-                    self.focus = Pane::Details;
-                    self.details_of_sidebar = self.cursor.scope(Pane::Sidebar).is_some();
-                }
-                Pane::Sidebar | Pane::Details => self.focus = Pane::List,
-                Pane::List => self.focus = Pane::Sidebar,
+                Pane::Sidebar if self.details_shown.get() => self.set_focus(Pane::Details),
+                Pane::Sidebar | Pane::Details => self.set_focus(Pane::List),
+                Pane::List => self.set_focus(Pane::Sidebar),
             },
             C::PaneLeft => match self.focus {
-                Pane::Details => self.focus = Pane::List,
-                _ => self.focus = Pane::Sidebar,
+                Pane::Details => self.set_focus(Pane::List),
+                _ => self.set_focus(Pane::Sidebar),
             },
             C::PaneRight => match self.focus {
-                Pane::Sidebar => self.focus = Pane::List,
+                Pane::Sidebar => self.set_focus(Pane::List),
                 _ => self.focus_details(),
             },
-            C::ToList => self.focus = Pane::List,
-            C::ToSidebar => self.focus = Pane::Sidebar,
+            C::ToList => self.set_focus(Pane::List),
+            C::ToSidebar => self.set_focus(Pane::Sidebar),
             C::ScrollDetails(by) => self.scroll_details(by),
             C::MoveInSidebar(by) => self.move_in_sidebar(by),
             C::MoveItem(by) => self.move_item(by),
@@ -763,7 +750,7 @@ impl App {
             After::LastRow => self.select_end(true),
             After::Show(view) => {
                 self.show_view(view);
-                self.focus = Pane::Sidebar;
+                self.set_focus(Pane::Sidebar);
             }
             After::Select(row) => self.cursor.select(row, true),
             After::Task { task: id, note } => {

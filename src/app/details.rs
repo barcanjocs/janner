@@ -8,51 +8,39 @@
 //! focuses it there, to pick and open them the same way.
 
 use janner_core::details::Item;
+use janner_core::shown::Shown;
 use janner_core::task::NoteOn;
 
 use super::{App, Pane, Purpose};
 
-/// What the details show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Subject {
-    Task(i64),
-    /// A project's or an area's page.
-    Scope(NoteOn),
-}
-
 impl App {
-    /// The project or area whose page the details show: the one the
-    /// sidebar is on, while it's focused or the details were reached from
-    /// it, or the list's with no task selected.
-    pub(super) fn scope(&self) -> Option<NoteOn> {
-        match self.focus {
-            Pane::Details if self.details_of_sidebar => self.cursor.scope(Pane::Sidebar),
-            pane => self.cursor.scope(pane),
-        }
+    /// The keys to `pane`; core keeps what the details show in step
+    /// (`Cursor::enter_pane`: from the sidebar, a project's page).
+    pub(super) fn set_focus(&mut self, pane: Pane) {
+        self.cursor.enter_pane(self.focus, pane);
+        self.focus = pane;
     }
 
-    /// What the details show: that page, else the selected task (none
-    /// with the sidebar focused elsewhere).
-    pub(super) fn subject(&self) -> Option<Subject> {
-        if let Some(on) = self.scope() {
-            return Some(Subject::Scope(on));
-        }
-        match self.focus {
-            Pane::Sidebar => None,
-            _ => self.selected_task().map(|t| Subject::Task(t.id)),
-        }
+    /// What the details show (core's `shown`).
+    pub(super) fn shown(&self) -> Shown {
+        self.cursor.shown(self.focus)
+    }
+
+    /// The project or area whose page the details show, if they do.
+    pub(super) fn scope(&self) -> Option<NoteOn> {
+        self.cursor.scope(self.focus)
     }
 
     /// The items the details list, to pick.
     fn detail_items(&self) -> Vec<Item> {
-        match self.subject() {
-            Some(Subject::Task(id)) => self
+        match self.shown() {
+            Shown::Task(id) => self
                 .planner
                 .task(id)
                 .map(|task| self.planner.items(task))
                 .unwrap_or_default(),
-            Some(Subject::Scope(on)) => self.planner.scope_items(on),
-            None => Vec::new(),
+            Shown::Page(on) => self.planner.scope_items(on),
+            _ => Vec::new(),
         }
     }
 
@@ -83,24 +71,24 @@ impl App {
     /// written in quick add (a day as `2026-11-30`), or the selected note
     /// or description.
     pub(super) fn open_item(&mut self) {
-        let (Some(subject), Some(item)) = (self.subject(), self.selected_item()) else {
+        let Some(item) = self.selected_item() else {
             return;
         };
-        let (purpose, text) = match (subject, item) {
+        let (purpose, text) = match (self.shown(), item) {
             (_, Item::Note(id)) => {
                 let note = self.planner.notes().iter().find(|n| n.id == id);
                 let text = note.map(|n| n.text.clone()).unwrap_or_default();
                 (Purpose::EditNote(id), text)
             }
-            (Subject::Scope(on), Item::Line) => {
+            (Shown::Page(on), Item::Line) => {
                 match janner_core::handle::edit_line(&self.planner, on) {
                     Some(line) => line,
                     None => return,
                 }
             }
-            (Subject::Scope(on), _) => (Purpose::DescribeOn(on), self.planner.description_of(on)),
-            (Subject::Task(_), Item::Line) => return,
-            (Subject::Task(id), Item::Field(field)) => {
+            (Shown::Page(on), _) => (Purpose::DescribeOn(on), self.planner.description_of(on)),
+            (Shown::Task(_), Item::Line) => return,
+            (Shown::Task(id), Item::Field(field)) => {
                 let Some(task) = self.planner.task(id) else {
                     return;
                 };
@@ -109,10 +97,11 @@ impl App {
                     self.planner.field_text(task, field),
                 )
             }
-            (Subject::Task(id), Item::Description) => (
+            (Shown::Task(id), Item::Description) => (
                 Purpose::Describe(id),
                 self.planner.description_of(NoteOn::Task(id)),
             ),
+            _ => return,
         };
         let cursor = text.chars().count();
         self.open(purpose, text, cursor);
@@ -121,8 +110,7 @@ impl App {
     /// Focus the details, when they're on screen: the selected task's.
     pub(super) fn focus_details(&mut self) {
         if self.details_shown.get() {
-            self.focus = Pane::Details;
-            self.details_of_sidebar = false;
+            self.set_focus(Pane::Details);
         }
     }
 }

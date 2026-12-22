@@ -58,7 +58,10 @@ impl App {
             .flatten()
             .enumerate()
         {
-            if let Some(line) = rows.iter().position(|(i, _)| *i == self.cursor.selected) {
+            if let Some(line) = rows
+                .iter()
+                .position(|(i, _)| Some(*i) == self.cursor.selected())
+            {
                 at = heights[..band].iter().sum::<usize>() + line;
             }
         }
@@ -86,7 +89,7 @@ impl App {
             for (b, band) in bands.iter().enumerate() {
                 for (i, row) in band {
                     let line = self.card_line(*row, width);
-                    let selected = c == self.cursor.week_day && *i == self.cursor.selected;
+                    let selected = c == self.cursor.week_day && Some(*i) == self.cursor.selected();
                     lines.push(match selected {
                         true => line.style(style),
                         false => line,

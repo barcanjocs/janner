@@ -20,7 +20,6 @@ use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::task::{Booking, Note, NoteOn, Status, Task};
 
-use super::details::Subject;
 use super::help::draw_help;
 use super::markdown::Tick;
 use super::modal::{
@@ -35,6 +34,7 @@ use janner_core::days::day_heading;
 use janner_core::describe::{self, Tone, WorkKind};
 use janner_core::details::{self, Field, Item};
 use janner_core::settings::Settings;
+use janner_core::shown::Shown;
 use janner_core::views::{Heading, Row, View, month_grid, overdue, week_start};
 
 /// The frame: the strip with what's running, the panes and the status
@@ -673,7 +673,7 @@ impl App {
         let height = usize::from(area.height).max(1);
         let at = drawn
             .iter()
-            .position(|(row, _)| *row == Some(self.cursor.selected))
+            .position(|(row, _)| row.is_some() && *row == self.cursor.selected())
             .unwrap_or(0);
         let first = at.saturating_sub(height - 1);
         let style = selected_style(self.focus == Pane::List);
@@ -681,7 +681,7 @@ impl App {
         let mut lines = Vec::new();
         for (row, line) in drawn.into_iter().skip(first).take(height) {
             rows.push(row);
-            lines.push(match row == Some(self.cursor.selected) {
+            lines.push(match row.is_some() && row == self.cursor.selected() {
                 true => line.style(style),
                 false => line,
             });
@@ -758,7 +758,7 @@ impl App {
             let style = selected_style(self.focus == Pane::List);
             lines.extend(column.iter().enumerate().skip(1).map(|(i, row)| {
                 let line = self.day_task_line(*row, width, false);
-                match i == self.cursor.selected {
+                match Some(i) == self.cursor.selected() {
                     true => line.style(style),
                     false => line,
                 }
@@ -777,55 +777,35 @@ impl App {
         let inner = block.inner(area);
         frame.render_widget(block, area);
         let width = usize::from(inner.width);
-        let task = match self.focus {
-            Pane::List | Pane::Details => self.selected_task(),
-            Pane::Sidebar => None,
+        // What they show is core's answer (janner_core::shown).
+        let said_lines = |said: Vec<janner_core::describe::Said>| {
+            said.into_iter()
+                .enumerate()
+                .map(|(i, said)| {
+                    let style = match i {
+                        0 => theme::TITLE,
+                        _ => tone_style(said.tone),
+                    };
+                    Line::from(Span::styled(said.text, style))
+                })
+                .collect::<Vec<_>>()
         };
-        let scope = self.scope();
-        if scope.is_none()
-            && self.focus != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_section()
-        {
-            let lines = self
-                .planner
-                .section_details(id)
-                .into_iter()
-                .enumerate()
-                .map(|(i, said)| {
-                    let style = match i {
-                        0 => theme::TITLE,
-                        _ => tone_style(said.tone),
-                    };
-                    Line::from(Span::styled(said.text, style))
-                })
-                .collect::<Vec<_>>();
-            return frame.render_widget(Paragraph::new(lines), inner);
-        }
-        if self.cursor.view == View::Dailies
-            && scope.is_none()
-            && self.focus != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_daily()
-        {
-            let day = self.cursor.daily_day(&self.planner);
-            let lines = self
-                .planner
-                .daily_details(id, day)
-                .into_iter()
-                .enumerate()
-                .map(|(i, said)| {
-                    let style = match i {
-                        0 => theme::TITLE,
-                        _ => tone_style(said.tone),
-                    };
-                    Line::from(Span::styled(said.text, style))
-                })
-                .collect::<Vec<_>>();
-            return frame.render_widget(Paragraph::new(lines), inner);
-        }
-        let (subject, rows) = match (scope, task) {
-            (Some(on), _) => (Subject::Scope(on), self.scope_details(on, width)),
-            (None, Some(task)) => (Subject::Task(task.id), self.task_details(task, width)),
-            (None, None) => {
+        let shown = self.shown();
+        let rows = match shown {
+            Shown::Section(id) => {
+                let lines = said_lines(self.planner.section_details(id));
+                return frame.render_widget(Paragraph::new(lines), inner);
+            }
+            Shown::Daily(id) => {
+                let day = self.cursor.daily_day(&self.planner);
+                let lines = said_lines(self.planner.daily_details(id, day));
+                return frame.render_widget(Paragraph::new(lines), inner);
+            }
+            Shown::Page(on) => self.scope_details(on, width),
+            Shown::Task(id) if let Some(task) = self.planner.task(id) => {
+                self.task_details(task, width)
+            }
+            Shown::Task(_) | Shown::Day | Shown::Summary => {
                 return frame.render_widget(Paragraph::new(self.view_summary()), inner);
             }
         };
@@ -835,10 +815,10 @@ impl App {
         self.detail_height.set(height);
         // Scrolled to the selected item when it (or the task) changes;
         // otherwise where Ctrl+D and Ctrl+U left it.
-        let seen = Some((subject, selected.map(|_| self.detail_item)));
+        let seen = Some((shown, selected.map(|_| self.detail_item)));
         let mut first = self.detail_scroll.get();
         if self.detail_seen.get() != seen {
-            if self.detail_seen.get().map(|(was, _)| was) != Some(subject) {
+            if self.detail_seen.get().map(|(was, _)| was) != Some(shown) {
                 first = 0;
             }
             let on = |(_, item, _): &DetailRow| item.is_some() && *item == selected;
@@ -1508,7 +1488,9 @@ impl App {
             };
             let width = usize::from(area.width);
             let date = monday + chrono::Days::new(day as u64);
-            let selected = (day == self.cursor.week_day).then_some(self.cursor.selected);
+            let selected = (day == self.cursor.week_day)
+                .then(|| self.cursor.selected())
+                .flatten();
             let [head, list, _, timeline] = Layout::vertical([
                 Constraint::Length(1),
                 Constraint::Length(room),
@@ -1641,7 +1623,8 @@ impl App {
                 let first_task = match selected {
                     true => self
                         .cursor
-                        .selected
+                        .selected()
+                        .unwrap_or(0)
                         .saturating_sub(1)
                         .saturating_sub(room.saturating_sub(1)),
                     false => 0,
@@ -1667,7 +1650,7 @@ impl App {
                 }
                 for (i, row) in column.iter().enumerate().skip(1 + first_task).take(room) {
                     let line = self.day_task_line(*row, width, true);
-                    lines.push(match selected && i == self.cursor.selected {
+                    lines.push(match selected && Some(i) == self.cursor.selected() {
                         true => line.style(style),
                         false => line,
                     });

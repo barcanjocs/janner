@@ -49,7 +49,7 @@ impl Janner {
         };
         let day = self.cursor.daily_day(&self.planner);
         let rating = self.planner.daily_rating(id, day);
-        let selected = self.cursor.selected == index;
+        let selected = self.cursor.selected() == Some(index);
         let dots = (1..=MOST).map(|n| {
             let filled = rating.is_some_and(|r| n <= r);
             div()

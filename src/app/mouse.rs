@@ -17,10 +17,10 @@ use ratatui::layout::{Position, Rect};
 
 use janner_core::settings::Divider;
 
-use super::details::Subject;
 use super::markdown::{Tick, ticked};
 use super::{App, Overlay, Pane};
 use janner_core::details::Item;
+use janner_core::shown::Shown;
 use janner_core::task::NoteOn;
 use janner_core::views::{Heading, Row, View};
 
@@ -256,16 +256,16 @@ impl App {
         self.last_click = (!double).then_some((now, target));
         match target {
             Target::Title => {
-                self.focus = Pane::List;
+                self.set_focus(Pane::List);
                 self.cursor.deselect();
             }
             Target::Entry(index) => {
-                self.focus = Pane::Sidebar;
+                self.set_focus(Pane::Sidebar);
                 if let Some(entry) = self.cursor.sidebar.get(index) {
                     self.show_view(entry.view);
                 }
                 if double {
-                    self.focus = Pane::List;
+                    self.set_focus(Pane::List);
                 }
             }
             Target::Row(row) => {
@@ -277,8 +277,8 @@ impl App {
                 if project.is_none() && !matches!(self.cursor.rows.get(row), Some(Row::Task(_))) {
                     return;
                 }
-                self.focus = Pane::List;
-                self.cursor.selected = row;
+                self.set_focus(Pane::List);
+                self.cursor.select_at(row);
                 match (double, project) {
                     // A project's heading, twice: the project.
                     (true, Some(id)) => self.show_view(View::Project(Some(id))),
@@ -289,19 +289,16 @@ impl App {
                 }
             }
             Target::Day(day, row) => {
-                self.focus = Pane::List;
+                self.set_focus(Pane::List);
                 self.cursor.week_day = day;
-                self.cursor.selected = row;
+                self.cursor.select_at(row);
                 if double {
                     self.run(janner_core::control::Command::Edit);
                 }
             }
             Target::Item(item) => {
-                // On a project's or an area's page, it stays that.
-                let scope = self.scope().is_some();
                 if let Some(index) = self.item_index(item) {
-                    self.focus = Pane::Details;
-                    self.details_of_sidebar = scope;
+                    self.set_focus(Pane::Details);
                     self.detail_item = index;
                     if double {
                         self.open_item();
@@ -315,10 +312,10 @@ impl App {
     /// selected task's description or one of its notes, and saves it.
     /// Undone like any edit.
     fn tick(&mut self, item: Item, tick: &Tick) {
-        let on = match self.subject() {
-            Some(Subject::Task(id)) => NoteOn::Task(id),
-            Some(Subject::Scope(on)) => on,
-            None => return,
+        let on = match self.shown() {
+            Shown::Task(id) => NoteOn::Task(id),
+            Shown::Page(on) => on,
+            _ => return,
         };
         let text = match item {
             Item::Description => Some(self.planner.description_of(on)),

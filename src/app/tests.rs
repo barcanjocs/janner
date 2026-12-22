@@ -155,7 +155,7 @@ impl TestApp {
             .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen())),
             None => panic!("no row with {text:?} in\n{}", self.screen()),
         };
-        self.app.cursor.selected = index;
+        self.app.cursor.select_at(index);
         self
     }
 
@@ -542,7 +542,7 @@ fn adding_under_a_day_schedules_it_there() {
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:tomorrow");
     t.keys("call mum").key(KeyCode::Enter);
     assert_eq!(t.rows()[1], "  [ ] call mum");
-    assert_eq!(t.app.cursor.selected, 1);
+    assert_eq!(t.app.cursor.selected(), Some(1));
 }
 
 #[test]
@@ -1603,7 +1603,10 @@ fn the_month_is_a_box_a_day() {
     let day = t.app.cursor.week_day;
     t.keys("j").keys("j");
     if day + 7 < t.app.cursor.columns.len() {
-        assert_eq!((t.app.cursor.week_day, t.app.cursor.selected), (day + 7, 0));
+        assert_eq!(
+            (t.app.cursor.week_day, t.app.cursor.selected()),
+            (day + 7, Some(0))
+        );
         t.keys("k");
         assert_eq!(t.app.cursor.week_day, day);
         assert_eq!(t.app.selected_task().unwrap().title, "plan");
@@ -1933,7 +1936,7 @@ fn dragging_on_a_timeline_books_the_selected_task() {
     }
     // On tomorrow's column, its task.
     t.app.cursor.week_day = (tomorrow - week_start(tomorrow, 0)).num_days() as usize;
-    t.app.cursor.selected = 1;
+    t.app.cursor.select_at(1);
     assert_eq!(t.app.selected_task().unwrap().title, "review");
     // The size `mouse` draws at, so the rows are where it clicks.
     t.screen_at(120, 30);
@@ -2321,7 +2324,7 @@ fn the_calendars_details_are_the_task_or_the_day() {
     // The week: on the task, its details (focusable, to edit).
     t.app.cursor.week_day =
         (t.app.planner.today() - week_start(t.app.planner.today(), 0)).num_days() as usize;
-    t.app.cursor.selected = 1;
+    t.app.cursor.select_at(1);
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Details"), "{screen}");
     assert!(screen.contains("est       1h"), "{screen}");
@@ -2330,15 +2333,15 @@ fn the_calendars_details_are_the_task_or_the_day() {
     assert_eq!(t.app.focus, Pane::Details);
     // On the day itself: the day and its timeline.
     t.key(KeyCode::Esc);
-    t.app.cursor.selected = 0;
+    t.app.cursor.select_at(0);
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("1 task"), "{screen}");
     // The month as the week: on a task, the task; on the day, the day.
     t.keys("6");
-    assert_ne!(t.app.cursor.selected, 0);
+    assert_ne!(t.app.cursor.selected(), Some(0));
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("est       1h"), "{screen}");
-    t.app.cursor.selected = 0;
+    t.app.cursor.select_at(0);
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("Booked"), "{screen}");
     let hits = t.app.hits.borrow();
@@ -2560,7 +2563,7 @@ fn a_selected_days_tasks_show_under_its_schedule() {
     t.keys("6");
     assert_eq!(t.app.cursor.view, View::Month);
     // On the day, not the task.
-    t.app.cursor.selected = 0;
+    t.app.cursor.select_at(0);
     let screen = t.screen_at(160, 48);
     assert!(screen.contains("Tasks"), "{screen}");
     // Cut short in the day's box, whole under the day's schedule.
@@ -2578,7 +2581,7 @@ fn dailies_are_added_and_rated_one_to_five_a_day() {
         t.keys("a").keys(name).key(KeyCode::Enter);
     }
     // The new one is selected; back to the first.
-    assert_eq!(t.app.cursor.selected, 2);
+    assert_eq!(t.app.cursor.selected(), Some(2));
     t.keys("g");
     // 4 rates Gym and moves on to Mood; 3 rates Mood.
     t.keys("43");
@@ -2586,7 +2589,7 @@ fn dailies_are_added_and_rated_one_to_five_a_day() {
     let ids = t.app.planner.dailies().map(|d| d.id).collect::<Vec<_>>();
     assert_eq!(t.app.planner.daily_rating(ids[0], today), Some(4));
     assert_eq!(t.app.planner.daily_rating(ids[1], today), Some(3));
-    assert_eq!(t.app.cursor.selected, 2);
+    assert_eq!(t.app.cursor.selected(), Some(2));
     let rows = t.rows();
     assert!(
         rows[0].starts_with(" Gym") && rows[0].ends_with("●●●●○ 4"),
@@ -2676,7 +2679,7 @@ fn sections_split_a_project_and_j_k_put_tasks_in_order() {
     // S adds a section, its heading selected; a under it adds there.
     t.keys("S").keys("release").key(KeyCode::Enter);
     assert_eq!(t.rows().last().unwrap(), "▾ release  0 open");
-    assert_eq!(t.app.cursor.selected, 4);
+    assert_eq!(t.app.cursor.selected(), Some(4));
     t.add_here("cut it");
     assert_eq!(t.rows().last().unwrap(), "  [ ] cut it");
 
@@ -2696,7 +2699,7 @@ fn sections_split_a_project_and_j_k_put_tasks_in_order() {
     // K again swaps it with intro; the selection follows it.
     t.keys("K");
     assert_eq!(t.rows()[3], "  [ ] cut it");
-    assert!(line_text(&t.app.list_line(t.app.cursor.selected)).contains("cut it"));
+    assert!(line_text(&t.app.list_line(t.app.cursor.selected().unwrap())).contains("cut it"));
 
     // Enter folds a section; e renames it; J moves it down.
     t.select("docs").key(KeyCode::Enter);
@@ -3287,4 +3290,18 @@ fn in_an_area_a_projects_heading_is_picked_with_its_page() {
     assert!(t.screen_at(140, 30).contains("Walls first."));
     t.key(KeyCode::Enter);
     assert_eq!(t.app.cursor.view, View::Project(Some(second)));
+}
+
+#[test]
+fn an_empty_area_says_a_adds_a_project() {
+    let mut t = TestApp::new();
+    t.add("fix the tap p:kitchen");
+    let done = t.app.planner.add_area("Garden").unwrap();
+    t.app.planner.record(done.change).unwrap();
+    t.app.cursor.rebuild(&t.app.planner, true);
+    let garden = t.app.planner.areas()[0].id;
+    t.app.show_view(View::Area(garden));
+    let screen = t.screen_at(140, 30);
+    assert!(screen.contains("No projects here. a adds one"), "{screen}");
+    assert!(!screen.contains("a adds a task"), "{screen}");
 }

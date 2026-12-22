@@ -84,8 +84,8 @@ fn open_at_start(purpose: Purpose, text: String) -> Vec<Effect> {
 }
 
 impl Cursor {
-    /// The project the focused pane is on: the sidebar's, or the list's
-    /// heading.
+    /// The project the focused pane is on: the sidebar's, the list's
+    /// heading, or the details' page.
     pub fn selected_project(&self, pane: Pane) -> Option<i64> {
         match pane {
             Pane::Sidebar => match self.view {
@@ -96,36 +96,33 @@ impl Cursor {
                 Row::Heading(Heading::Project(id)) => id,
                 _ => None,
             },
-            Pane::Details => None,
+            Pane::Details => match self.scope(pane)? {
+                NoteOn::Project(id) => Some(id),
+                _ => None,
+            },
         }
     }
 
-    /// The project or area the sidebar is on, when it's on one, or the
-    /// list's with no row selected, or the project whose heading is
-    /// selected in an area: what `n` and `D` write on there, and the
-    /// details show.
-    pub fn scope(&self, pane: Pane) -> Option<NoteOn> {
-        // In an area's list, a project's heading: that project.
-        if pane != Pane::Sidebar
-            && let Some(id) = self.selected_project_heading()
-        {
-            return Some(NoteOn::Project(id));
-        }
-        if pane != Pane::Sidebar && !self.unselected() {
-            return None;
-        }
-        match self.view {
-            View::Project(Some(id)) => Some(NoteOn::Project(id)),
-            View::Area(id) => Some(NoteOn::Area(id)),
-            _ => None,
-        }
-    }
-
-    /// The area the sidebar is on.
+    /// The area the sidebar is on, or the details' page.
     pub fn selected_area(&self, pane: Pane) -> Option<i64> {
         match (pane, self.view) {
             (Pane::Sidebar, View::Area(id)) => Some(id),
+            (Pane::Details, _) => match self.scope(pane)? {
+                NoteOn::Area(id) => Some(id),
+                _ => None,
+            },
             _ => None,
+        }
+    }
+
+    /// Whether the keys in `pane` act on the list's selected row: the
+    /// list's, and the details' unless they show a page (whose project
+    /// or area they act on instead, as the sidebar's).
+    pub fn on_rows(&self, pane: Pane) -> bool {
+        match pane {
+            Pane::List => true,
+            Pane::Details => self.scope(pane).is_none(),
+            Pane::Sidebar => false,
         }
     }
 
@@ -160,7 +157,11 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
         settings,
         pane,
     } = here;
-    let task_id = cursor.selected_task(planner).map(|t| t.id);
+    // The list's task, unless the details show a page: then theirs.
+    let task_id = cursor
+        .selected_task(planner)
+        .filter(|_| pane != Pane::Details || cursor.on_rows(pane))
+        .map(|t| t.id);
     // A task's keys, with none selected (a project's page showing).
     if pane == Pane::List
         && cursor.unselected()
@@ -406,6 +407,7 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
         C::Archive => {
             // `z` on a task that missed its bookings: let them go.
             if let Some(task) = cursor.selected_task(planner)
+                && cursor.on_rows(pane)
                 && !planner.missed(task).is_empty()
             {
                 let id = task.id;
@@ -580,7 +582,7 @@ fn edit(planner: &Planner, cursor: &Cursor, pane: Pane) -> Vec<Effect> {
     {
         return open(Purpose::RenameArea(area.id), area.name.clone());
     }
-    if pane != Pane::Sidebar
+    if cursor.on_rows(pane)
         && let Some(section) = cursor
             .selected_section()
             .and_then(|id| planner.section(Some(id)))
@@ -590,7 +592,7 @@ fn edit(planner: &Planner, cursor: &Cursor, pane: Pane) -> Vec<Effect> {
     if let Some(id) = cursor.selected_project(pane) {
         return open(Purpose::Rename(id), project_line(planner, id));
     }
-    if pane != Pane::Sidebar
+    if cursor.on_rows(pane)
         && let Some(Row::Task(id)) = cursor.selected_row()
         && let Some(task) = planner.task(id)
     {
@@ -620,7 +622,7 @@ fn delete(planner: &mut Planner, cursor: &Cursor, pane: Pane) -> Vec<Effect> {
             })),
         ];
     }
-    if pane != Pane::Sidebar
+    if cursor.on_rows(pane)
         && let Some(id) = cursor.selected_section()
     {
         return vec![Effect::Act(planner.delete_section(id))];
@@ -629,7 +631,7 @@ fn delete(planner: &mut Planner, cursor: &Cursor, pane: Pane) -> Vec<Effect> {
         return vec![Effect::Act(planner.delete_project(id))];
     }
     match cursor.selected_row() {
-        Some(Row::Task(id)) if pane != Pane::Sidebar => vec![Effect::Act(planner.delete_task(id))],
+        Some(Row::Task(id)) if cursor.on_rows(pane) => vec![Effect::Act(planner.delete_task(id))],
         _ => Vec::new(),
     }
 }

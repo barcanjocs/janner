@@ -59,7 +59,7 @@ impl Janner {
         }
         self.cursor.rebuild(&self.planner, true);
         self.cursor.select(Row::Task(id), true);
-        self.pane = Pane::List;
+        self.set_pane(Pane::List);
         cx.notify();
     }
 
@@ -170,7 +170,7 @@ impl Janner {
         let Some(task) = self.planner.task(id) else {
             return div().into_any_element();
         };
-        let selected = self.cursor.week_day == column && self.cursor.selected == index;
+        let selected = self.cursor.week_day == column && self.cursor.selected() == Some(index);
         let details = self.views().row_details(task, None, false);
         let over = theme.primary.opacity(0.18);
         let dragged = DraggedTask {
@@ -197,8 +197,8 @@ impl Janner {
             .hover(|card| card.border_color(theme.primary.opacity(0.6)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.cursor.week_day = column;
-                this.cursor.selected = index;
-                this.pane = Pane::List;
+                this.cursor.select_at(index);
+                this.set_pane(Pane::List);
                 if event.click_count() >= 2 {
                     this.run_command(janner_core::control::Command::Edit, window, cx);
                 }

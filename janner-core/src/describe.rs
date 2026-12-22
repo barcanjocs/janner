@@ -726,6 +726,14 @@ pub fn empty_list(planner: &Planner, view: View, show_closed: bool, hints: bool)
                 each day."
             .to_string();
     }
+    // An area holds projects: a adds one to it.
+    if let View::Area(_) = view {
+        return match (hints, show_closed) {
+            (false, _) => "No projects here.".to_string(),
+            (true, true) => "No projects here. a adds one.".to_string(),
+            (true, false) => "No projects here. a adds one; . shows archived ones.".to_string(),
+        };
+    }
     if planner.tasks().is_empty() {
         return "No tasks yet. a adds one, like: plan the week p:home on:mon every:week"
             .to_string();

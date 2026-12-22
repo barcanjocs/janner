@@ -36,5 +36,6 @@ pub mod quick_add;
 pub mod repeat;
 pub mod session;
 pub mod settings;
+pub mod shown;
 pub mod task;
 pub mod views;

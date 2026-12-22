@@ -213,10 +213,10 @@ impl Janner {
         match place {
             Place::Row { day, index } => self.click_row(day, index, cx),
             Place::Sidebar(view) => {
-                self.pane = Pane::Sidebar;
+                self.set_pane(Pane::Sidebar);
                 self.show_view(view, cx);
             }
-            Place::List => self.pane = Pane::List,
+            Place::List => self.set_pane(Pane::List),
         }
         self.list_key(key, window, cx);
     }
@@ -233,10 +233,10 @@ impl Janner {
         match place {
             Place::Row { day, index } => self.click_row(day, index, cx),
             Place::Sidebar(view) => {
-                self.pane = Pane::Sidebar;
+                self.set_pane(Pane::Sidebar);
                 self.show_view(view, cx);
             }
-            Place::List => self.pane = Pane::List,
+            Place::List => self.set_pane(Pane::List),
         }
         self.run_command(command, window, cx);
     }

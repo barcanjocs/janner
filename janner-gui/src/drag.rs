@@ -104,7 +104,7 @@ impl Janner {
     ) {
         self.act(result, window, cx);
         self.cursor.select(Row::Task(id), true);
-        self.pane = crate::app::Pane::List;
+        self.set_pane(crate::app::Pane::List);
         cx.notify();
     }
 }

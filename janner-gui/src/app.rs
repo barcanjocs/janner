@@ -24,6 +24,7 @@ use janner_core::settings::{Appearance, Divider, Settings};
 use crate::away::{Away, Watch};
 use crate::menubar::MenuBar;
 use crate::themes::Family;
+use janner_core::shown::Shown;
 use janner_core::task::{NoteOn, Task};
 use janner_core::views::{Row, View, Views};
 
@@ -128,7 +129,7 @@ pub use janner_core::control::{self, Command, Key, Pane};
 pub struct Toast;
 
 /// A selection's place: view, week day, row, week and month shown.
-pub type Spot = (View, usize, usize, i64, i64);
+pub type Spot = (View, usize, Option<usize>, i64, i64);
 
 pub struct Janner {
     pub planner: Planner,
@@ -150,9 +151,6 @@ pub struct Janner {
     /// The calendars kept fresh (calendar.rs), made at the first tick.
     pub(crate) calendars: Option<janner_core::calendar::Sync>,
     pub pane: Pane,
-    /// The details were focused from the sidebar on a project or an area,
-    /// so they show its page (`set_pane`).
-    pub details_of_sidebar: bool,
     /// The details' selected item, an index into the task's items.
     pub detail_item: usize,
     pub line: Option<LineBox>,
@@ -270,7 +268,6 @@ impl Janner {
             settings,
             settings_path,
             pane: Pane::List,
-            details_of_sidebar: false,
             detail_item: 0,
             line: None,
             overlay: None,
@@ -359,44 +356,41 @@ impl Janner {
         self.cursor.selected_task(&self.planner)
     }
 
-    /// The task the details show: the selected one, unless the sidebar
-    /// has the keys, the details show a day, or a project's or an area's
-    /// page.
+    /// The task the details show, when they show one.
     pub fn details_task(&self) -> Option<&Task> {
-        match self.pane {
-            Pane::Sidebar => None,
-            _ if self.scope().is_some() => None,
-            _ if self.cursor.shows_day() => None,
-            _ => self.selected_task(),
+        match self.shown() {
+            Shown::Task(id) => self.planner.task(id),
+            _ => None,
         }
     }
 
-    /// The project or area whose page the details show: the one the
-    /// sidebar is on, while it has the keys or the details were focused
-    /// from it, or the list's with no task selected.
+    /// What the details show (core's `shown`).
+    pub fn shown(&self) -> Shown {
+        self.cursor.shown(self.pane)
+    }
+
+    /// The project or area whose page the details show, if they do.
     pub fn scope(&self) -> Option<NoteOn> {
-        match self.pane {
-            Pane::Details if self.details_of_sidebar => self.cursor.scope(Pane::Sidebar),
-            pane => self.cursor.scope(pane),
-        }
+        self.cursor.scope(self.pane)
     }
 
-    /// `pane` given the keys. The details reached from the sidebar on a
-    /// project or an area stay its page; from anywhere else, the task's.
+    /// `pane` given the keys; core keeps what the details show in step
+    /// (`Cursor::enter_pane`: from the sidebar, a project's page).
     pub fn set_pane(&mut self, pane: Pane) {
-        if pane == Pane::Details && self.pane != Pane::Details {
-            self.details_of_sidebar =
-                self.pane == Pane::Sidebar && self.cursor.scope(Pane::Sidebar).is_some();
-        }
+        self.cursor.enter_pane(self.pane, pane);
         self.pane = pane;
     }
 
     /// The items the details list, to pick: the task's, or the page's.
     pub fn detail_items(&self) -> Vec<janner_core::details::Item> {
-        match (self.scope(), self.details_task()) {
-            (Some(on), _) => self.planner.scope_items(on),
-            (None, Some(task)) => self.planner.items(task),
-            (None, None) => Vec::new(),
+        match self.shown() {
+            Shown::Page(on) => self.planner.scope_items(on),
+            Shown::Task(id) => self
+                .planner
+                .task(id)
+                .map(|t| self.planner.items(t))
+                .unwrap_or_default(),
+            _ => Vec::new(),
         }
     }
 
@@ -477,10 +471,7 @@ impl Janner {
     pub fn scroll_to_selection(&self) {
         if !self.cursor.is_grid() {
             // None selected: from the top.
-            let at = match self.cursor.unselected() {
-                true => 0,
-                false => self.cursor.selected,
-            };
+            let at = self.cursor.selected().unwrap_or(0);
             self.list_scroll.scroll_to_item(at);
         }
     }
@@ -497,8 +488,8 @@ impl Janner {
         if let Some(day) = day {
             self.cursor.week_day = day;
         }
-        self.cursor.selected = index;
-        self.pane = Pane::List;
+        self.cursor.select_at(index);
+        self.set_pane(Pane::List);
         cx.notify();
     }
 
@@ -554,17 +545,11 @@ impl Janner {
     /// do, the window's way.
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         use janner_core::handle::{Here, handle};
-        // On a project's or an area's page, the details act as the
-        // sidebar does: n and D write on that.
-        let pane = match self.scope() {
-            Some(_) if self.pane == Pane::Details => Pane::Sidebar,
-            _ => self.pane,
-        };
         let here = Here {
             planner: &mut self.planner,
             cursor: &mut self.cursor,
             settings: &mut self.settings,
-            pane,
+            pane: self.pane,
         };
         for effect in handle(here, command) {
             self.apply(effect, window, cx);
@@ -637,8 +622,8 @@ impl Janner {
                 Pane::Sidebar => Pane::List,
                 _ => Pane::Details,
             }),
-            C::ToList => self.pane = Pane::List,
-            C::ToSidebar => self.pane = Pane::Sidebar,
+            C::ToList => self.set_pane(Pane::List),
+            C::ToSidebar => self.set_pane(Pane::Sidebar),
             C::ScrollDetails(by) => self.scroll_details(by as f32),
             C::MoveInSidebar(by) => self.cursor.move_in_sidebar(&self.planner, by),
             C::MoveItem(by) => self.move_item(by),

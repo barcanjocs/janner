@@ -121,7 +121,7 @@ impl Janner {
             }
             self.notice("Closed tasks are shown now; . hides them.", window, cx);
         }
-        self.pane = Pane::List;
+        self.set_pane(Pane::List);
         self.detail_item = 0;
         self.scroll_to_selection();
         cx.notify();

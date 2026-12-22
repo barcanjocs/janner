@@ -591,7 +591,7 @@ impl Janner {
             (_, Status::Dropped, true) => "– ",
             (_, status, false) => janner_core::describe::mark(status),
         };
-        let selected = self.cursor.week_day == day_index && self.cursor.selected == index;
+        let selected = self.cursor.week_day == day_index && self.cursor.selected() == Some(index);
         let menu = self.task_menu(task, Some(self.cursor.column_day(&self.planner, day_index)));
         // The whole title on hover, and its project: the column cuts it.
         let place = self.planner.place_name(task);
@@ -685,7 +685,7 @@ impl Janner {
                 .iter()
                 .map(|b| b.minutes)
                 .sum();
-            let selected = self.cursor.week_day == index && self.cursor.selected == 0;
+            let selected = self.cursor.week_day == index && self.cursor.selected() == Some(0);
             // The date, and under it the day's booked total (a line kept
             // even with none, so every column's tasks start level, at any
             // width).
@@ -1023,7 +1023,7 @@ impl Janner {
                     Some(Heading::Day(day)),
                     task.parent_id.is_none(),
                 );
-                let selected = self.cursor.selected == index;
+                let selected = self.cursor.selected() == Some(index);
                 let id = *id;
                 // Its menu, as in the week's column: on this day.
                 let menu = self.task_menu(task, Some(day));

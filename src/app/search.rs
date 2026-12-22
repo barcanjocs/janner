@@ -137,6 +137,6 @@ impl App {
             }
             self.notice("Closed tasks are shown now; . hides them.");
         }
-        self.focus = super::Pane::List;
+        self.set_focus(super::Pane::List);
     }
 }

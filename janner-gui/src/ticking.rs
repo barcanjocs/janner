@@ -232,7 +232,7 @@ impl Janner {
     /// selects it in the list, in this view if it's there (`Cursor::go_to`).
     pub fn go_to_task(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         if self.cursor.go_to(&self.planner, id) {
-            self.pane = Pane::List;
+            self.set_pane(Pane::List);
             self.detail_item = 0;
             self.scroll_to_selection();
         } else {

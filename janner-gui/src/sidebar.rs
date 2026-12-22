@@ -186,7 +186,7 @@ impl Janner {
                         let janner = janner.clone();
                         move |_, _, cx| {
                             let _ = janner.update(cx, |this, cx| {
-                                this.pane = Pane::Sidebar;
+                                this.set_pane(Pane::Sidebar);
                                 this.show_view(view, cx);
                             });
                         }

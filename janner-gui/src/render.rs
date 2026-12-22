@@ -17,6 +17,7 @@ use janner_core::days::day_heading;
 use janner_core::quick_add;
 use janner_core::session::{FOCUS, Session, fmt_clock};
 use janner_core::settings::Divider;
+use janner_core::shown::Shown;
 use janner_core::task::{Status, Task};
 use janner_core::views::{Heading, Row, View, week_start};
 
@@ -311,7 +312,7 @@ impl Janner {
                         .child(count.clone())
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pane = Pane::Sidebar;
+                    this.set_pane(Pane::Sidebar);
                     this.show_view(view, cx);
                 }));
             if let Some(icon) = view_icon(view) {
@@ -378,7 +379,7 @@ impl Janner {
             .icon(IconName::Plus)
             .label("New area")
             .on_click(cx.listener(|this, _, window, cx| {
-                this.pane = Pane::Sidebar;
+                this.set_pane(Pane::Sidebar);
                 this.open(crate::app::Purpose::AddArea, String::new(), 0, window, cx);
             }));
         div()
@@ -606,7 +607,7 @@ impl Janner {
             (Heading::Project(Some(id)), View::Area(_)) => Some(id),
             _ => None,
         };
-        let selected = pickable.is_some() && self.cursor.selected == index;
+        let selected = pickable.is_some() && self.cursor.selected() == Some(index);
         div()
             .id(ElementId::named_usize("heading", index))
             .h_flex()
@@ -672,7 +673,7 @@ impl Janner {
             .planner
             .running()
             .is_some_and(|s| s.task_id == Some(id));
-        let selected = self.cursor.selected == index && !self.cursor.view.is_grid();
+        let selected = self.cursor.selected() == Some(index) && !self.cursor.view.is_grid();
         let view = self.cursor.view;
         let names_project = (view.by_day() || view == View::Overview) && task.parent_id.is_none();
         let details = self.views().row_details(task, under, names_project);
@@ -814,7 +815,7 @@ impl Janner {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     let key = crate::app::Key::Char('[');
                                     if this.cursor.view == View::Dailies {
-                                        this.pane = Pane::List;
+                                        this.set_pane(Pane::List);
                                     }
                                     this.list_key(key, window, cx)
                                 })),
@@ -827,7 +828,7 @@ impl Janner {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     let key = crate::app::Key::Char(']');
                                     if this.cursor.view == View::Dailies {
-                                        this.pane = Pane::List;
+                                        this.set_pane(Pane::List);
                                     }
                                     this.list_key(key, window, cx)
                                 })),
@@ -947,7 +948,7 @@ impl Janner {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.pane = Pane::List;
+                            this.set_pane(Pane::List);
                             cx.notify();
                         }),
                     )
@@ -1015,33 +1016,27 @@ impl Janner {
         if let Some(event) = self.shown_meeting().cloned() {
             return panel.child(content.child(self.meeting_details(&event, cx)));
         }
-        if let Some(on) = self.scope() {
-            return panel.child(content.child(self.scope_details(on, cx)));
-        }
-        // A day: not one scroll for all, but its tasks and its timeline
-        // each scrolling in the pane's height.
-        if self.pane != Pane::Sidebar && self.cursor.shows_day() {
-            return panel.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .v_flex()
-                    .p_4()
-                    .child(self.render_day(cx)),
-            );
-        }
-        if self.pane != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_section()
-        {
-            return panel.child(content.child(self.section_details(id, cx)));
-        }
-        if self.cursor.view == View::Dailies
-            && self.pane != Pane::Sidebar
-            && let Some(id) = self.cursor.selected_daily()
-        {
-            return panel.child(content.child(self.daily_details(id, cx)));
-        }
-        let Some(task) = self.details_task() else {
+        // What they show is core's answer (janner_core::shown).
+        let task = match self.shown() {
+            Shown::Page(on) => return panel.child(content.child(self.scope_details(on, cx))),
+            // A day: not one scroll for all, but its tasks and its
+            // timeline each scrolling in the pane's height.
+            Shown::Day => {
+                return panel.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .v_flex()
+                        .p_4()
+                        .child(self.render_day(cx)),
+                );
+            }
+            Shown::Section(id) => return panel.child(content.child(self.section_details(id, cx))),
+            Shown::Daily(id) => return panel.child(content.child(self.daily_details(id, cx))),
+            Shown::Task(id) => self.planner.task(id),
+            Shown::Summary => None,
+        };
+        let Some(task) = task else {
             let rows = match self.cursor.view {
                 View::Week | View::Month => self.cursor.columns.concat(),
                 _ => self.cursor.rows.clone(),

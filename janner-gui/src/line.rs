@@ -158,17 +158,20 @@ impl Janner {
             }
         };
         self.close_line(window, cx);
-        let selected = (self.cursor.week_day, self.cursor.selected);
+        let selected = (self.cursor.week_day, self.cursor.selected());
         let (task, note) = (done.task, done.note);
         // Recorded and said, its task selected (`done`); then what the
         // box says to select (core's `after_input`).
         self.done(done, window, cx);
         match self.planner.after_input(purpose, task, note) {
-            After::Keep => (self.cursor.week_day, self.cursor.selected) = selected,
+            After::Keep => {
+                self.cursor.week_day = selected.0;
+                self.cursor.restore(selected.1);
+            }
             After::LastRow => self.cursor.select_end(true),
             After::Show(view) => {
                 self.show_view(view, cx);
-                self.pane = Pane::Sidebar;
+                self.set_pane(Pane::Sidebar);
             }
             After::Select(row) => self.cursor.select(row, true),
             After::Task { .. } | After::Nothing => {}

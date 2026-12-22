@@ -177,7 +177,7 @@ impl Janner {
         (
             c.view,
             c.week_day,
-            c.selected,
+            c.selected(),
             c.week_offset,
             c.month_offset,
         )
@@ -188,7 +188,7 @@ impl Janner {
         // From the list's timeline, so the list is focused, as a click on
         // a task there makes it (the sidebar's summary would show instead).
         if self.pane == Pane::Sidebar {
-            self.pane = Pane::List;
+            self.set_pane(Pane::List);
         }
         self.meeting = Some((event, self.spot()));
         cx.notify();

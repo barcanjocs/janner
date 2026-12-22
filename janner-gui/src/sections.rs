@@ -37,7 +37,7 @@ impl Janner {
         let Some(section) = self.planner.section(Some(id)) else {
             return div().into_any_element();
         };
-        let selected = self.cursor.selected == index;
+        let selected = self.cursor.selected() == Some(index);
         let project = section.project_id;
         let menu = self.section_menu(id);
         let element = div()
