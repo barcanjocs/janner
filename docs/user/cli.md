@@ -3,7 +3,7 @@
 Besides the planner, `janner` takes a few commands for scripts and AI
 agents: add tasks and subtasks, rename them, write notes and rewrite
 them, finish tasks, book time, track the time worked, look tasks up,
-and export a project as Markdown. They work while Janner is
+and export a project or an area as Markdown. They work while Janner is
 open, and the open planner shows what they did within a moment, with no
 key pressed.
 
@@ -14,7 +14,7 @@ janner agent                     how an AI agent should use these commands
 janner current                   the task being worked on
 janner find [--all] <words>      tasks whose title or project has every word
 janner show <id>                 a task, its subtasks and its notes
-janner export <project>          a project, all of it, as Markdown
+janner export [--area] <name>    a project, or an area's projects, as Markdown
 janner add [--under <id>] <line>...
                                  a task per line, in quick add's syntax
 janner rename <id> <title>       a task's new title, nothing else changed
@@ -72,9 +72,14 @@ it (each session) and its notes. The project is named in any case, or
 by part of its name when only one project has it; `inbox` exports the
 Inbox. The same file `:export` saves in the apps.
 
+An area's name exports the area: each of its projects, as above, under
+the area's title, in the sidebar's order, archived ones last. A project
+named like an area wins; `--area` looks among the areas alone.
+
 ```
 $ janner export janner > janner.md
 $ janner export "home office" | pbcopy
+$ janner export --area home > home.md
 ```
 
 Open tasks are `- [ ]` (in progress says so under it), done ones

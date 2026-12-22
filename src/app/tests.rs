@@ -3022,4 +3022,34 @@ fn export_saves_the_project_shown_in_the_export_folder() {
     let text = std::fs::read_to_string(file).unwrap();
     assert!(text.contains("- [ ] write the notes"), "{text}");
     assert!(!text.contains("plan"), "{text}");
+    std::fs::remove_file(file).unwrap();
+
+    // An area's view: its projects.
+    let janner = t
+        .app
+        .planner
+        .projects()
+        .iter()
+        .find(|p| p.name == "janner")
+        .unwrap()
+        .id;
+    t.app.show_view(View::Project(Some(janner)));
+    t.app.focus = Pane::Sidebar;
+    t.keys("e")
+        .key(KeyCode::End)
+        .keys(" a:Work")
+        .key(KeyCode::Enter);
+    let work = t.app.planner.areas()[0].id;
+    t.app.show_view(View::Area(work));
+    t.keys(":export").key(KeyCode::Enter);
+    let file = dir.join(format!(
+        "Work {}.md",
+        t.app.planner.today().format("%Y-%m-%d")
+    ));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("# Work\n"), "{text}");
+    assert!(
+        text.contains("## janner") && !text.contains("garden"),
+        "{text}"
+    );
 }

@@ -439,6 +439,13 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
             vec![Effect::SaveSettings, Effect::Notice(said.to_string())]
         }
         C::Export => {
+            // The area shown: its projects.
+            if let View::Area(id) = cursor.view {
+                return match crate::export::area(&planner.records(), id, planner.now()) {
+                    Some(export) => vec![Effect::Export(export)],
+                    None => Vec::new(),
+                };
+            }
             // The project shown, else the one picked in a list of them,
             // else the selected task's.
             let project = match cursor.view {
@@ -453,7 +460,7 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
                 }),
             };
             let Some(project) = project else {
-                return error("Open a project to export it, or select one of its tasks.");
+                return error("Open a project or an area to export it, or select a task.");
             };
             match crate::export::project(&planner.records(), project, planner.now()) {
                 Some(export) => vec![Effect::Export(export)],

@@ -1,4 +1,4 @@
-//! A project as Markdown, everything in it: its tasks open and closed,
+//! A project as Markdown, or an area's projects, everything in them: its tasks open and closed,
 //! in their sections and in the app's order, each with its fields, its
 //! description, its subtasks, its bookings, the time worked on it and
 //! its notes. For the user to keep, share or hand to someone else; the
@@ -58,75 +58,48 @@ pub fn project(records: &Records, project: Option<i64>, now: DateTime<Utc>) -> O
         None => None,
     };
     let name = found.map_or("Inbox", |p| p.name.as_str());
-    let local = now.with_timezone(&Local);
     let doc = Doc { records, now };
-    let mut out = vec![format!("# {}", escape(name)), String::new()];
+    let mut out = Vec::new();
+    doc.project(found, project, 1, &mut out);
+    Some(doc.export(name, out))
+}
 
-    // Where it is and when this was made, then its notes.
-    let mut about = Vec::new();
-    if let Some(area) = found.and_then(|p| records.areas.iter().find(|a| Some(a.id) == p.area_id)) {
-        about.push(format!("In {}", escape(&area.name)));
-    }
-    if let Some(at) = found.and_then(|p| p.archived_at) {
-        about.push(format!("archived {}", day(at)));
-    }
-    about.push(format!(
-        "exported {} {}",
-        long_day(local.date_naive()),
-        local.format("%H:%M")
-    ));
-    out.push(capitalized(&about.join(" · ")));
-    if let Some(notes) = found
-        .and_then(|p| p.notes.as_deref())
-        .filter(|n| !n.trim().is_empty())
-    {
-        out.push(String::new());
-        out.extend(notes.trim_end().lines().map(str::to_string));
-    }
-
-    // Its tasks: those filed nowhere first, then each section's.
-    let mut tasks = records
-        .tasks
+/// Area `area` as Markdown: its projects, each as `project` writes it
+/// a heading level down, in the sidebar's order, archived ones last;
+/// `None` when there's no such area.
+pub fn area(records: &Records, area: i64, now: DateTime<Utc>) -> Option<Export> {
+    let found = records.areas.iter().find(|a| a.id == area)?;
+    let doc = Doc { records, now };
+    let mut projects = records
+        .projects
         .iter()
-        .filter(|t| t.parent_id.is_none() && t.project_id == project)
-        .filter(|t| project.is_some() || doc.in_inbox(t))
+        .filter(|p| p.area_id == Some(area))
         .collect::<Vec<_>>();
-    tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
-    let mut sections = records
-        .sections
+    projects.sort_by_key(|p| (p.archived_at.is_some(), p.position, p.id));
+    let mut out = vec![
+        format!("# {}", escape(&found.name)),
+        String::new(),
+        capitalized(&doc.exported()),
+        String::new(),
+    ];
+    let tasks = projects
         .iter()
-        .filter(|s| project == Some(s.project_id))
+        .flat_map(|p| doc.top_tasks(Some(p.id)))
         .collect::<Vec<_>>();
-    sections.sort_by_key(|s| (s.position, s.id));
-    let known = |t: &Task| sections.iter().any(|s| Some(s.id) == t.section_id);
-
-    out.push(String::new());
-    out.push(doc.summary(&tasks));
-    for task in tasks.iter().filter(|t| !known(t)) {
-        out.push(String::new());
-        doc.task(task, 0, &mut out);
+    let archived = projects.iter().filter(|p| p.archived_at.is_some()).count();
+    let mut count = plural(projects.len(), "project");
+    if archived > 0 {
+        count.push_str(&format!(" ({archived} archived)"));
     }
-    for section in &sections {
+    out.push(match projects.is_empty() {
+        true => "No projects.".to_string(),
+        false => format!("{count} · {}", doc.summary(&tasks)),
+    });
+    for project in projects {
         out.push(String::new());
-        out.push(format!("## {}", escape(&section.name)));
-        let mut any = false;
-        for task in tasks.iter().filter(|t| t.section_id == Some(section.id)) {
-            out.push(String::new());
-            doc.task(task, 0, &mut out);
-            any = true;
-        }
-        if !any {
-            out.push(String::new());
-            out.push("*No tasks.*".to_string());
-        }
+        doc.project(Some(project), Some(project.id), 2, &mut out);
     }
-    out.push(String::new());
-
-    let file_name = format!("{} {}.md", file_safe(name), local.format("%Y-%m-%d"));
-    Some(Export {
-        file_name,
-        text: out.join("\n"),
-    })
+    Some(doc.export(&found.name, out))
 }
 
 /// Where the apps save an export: the Downloads folder, else home.
@@ -185,6 +158,118 @@ struct Doc<'a> {
 }
 
 impl Doc<'_> {
+    /// `out`, the lines of a document called `name`, as a file.
+    fn export(&self, name: &str, mut out: Vec<String>) -> Export {
+        out.push(String::new());
+        let date = self.now.with_timezone(&Local).format("%Y-%m-%d");
+        Export {
+            file_name: format!("{} {date}.md", file_safe(name)),
+            text: out.join("\n"),
+        }
+    }
+
+    /// `exported Tue 22 Dec 2026 14:05`.
+    fn exported(&self) -> String {
+        let local = self.now.with_timezone(&Local);
+        format!(
+            "exported {} {}",
+            long_day(local.date_naive()),
+            local.format("%H:%M")
+        )
+    }
+
+    /// Project `id`'s tasks (`None`: the Inbox's), not their subtasks, in
+    /// the app's order: by hand, closed ones last.
+    fn top_tasks(&self, id: Option<i64>) -> Vec<&Task> {
+        let mut tasks = self
+            .records
+            .tasks
+            .iter()
+            .filter(|t| t.parent_id.is_none() && t.project_id == id)
+            .filter(|t| id.is_some() || self.in_inbox(t))
+            .collect::<Vec<_>>();
+        tasks.sort_by_key(|t| (t.status.is_closed(), t.position, t.id));
+        tasks
+    }
+
+    /// Project `project` (`found`; none: the Inbox) under a heading
+    /// `level` deep, its sections a level deeper. On its own (level 1),
+    /// it says its area and when it was exported; in an area's, the
+    /// area's heading does.
+    fn project(
+        &self,
+        found: Option<&Project>,
+        project: Option<i64>,
+        level: usize,
+        out: &mut Vec<String>,
+    ) {
+        let records = self.records;
+        let name = found.map_or("Inbox", |p| p.name.as_str());
+        let alone = level == 1;
+        out.push(format!("{} {}", "#".repeat(level), escape(name)));
+
+        // Where it is and when this was made, then its notes.
+        let mut about = Vec::new();
+        if alone
+            && let Some(area) =
+                found.and_then(|p| records.areas.iter().find(|a| Some(a.id) == p.area_id))
+        {
+            about.push(format!("In {}", escape(&area.name)));
+        }
+        if let Some(at) = found.and_then(|p| p.archived_at) {
+            about.push(format!("archived {}", day(at)));
+        }
+        if alone {
+            about.push(self.exported());
+        }
+        if !about.is_empty() {
+            out.push(String::new());
+            out.push(capitalized(&about.join(" · ")));
+        }
+        if let Some(notes) = found
+            .and_then(|p| p.notes.as_deref())
+            .filter(|n| !n.trim().is_empty())
+        {
+            out.push(String::new());
+            out.extend(notes.trim_end().lines().map(str::to_string));
+        }
+
+        // Its tasks: those filed nowhere first, then each section's.
+        let tasks = self.top_tasks(project);
+        let mut sections = records
+            .sections
+            .iter()
+            .filter(|s| project == Some(s.project_id))
+            .collect::<Vec<_>>();
+        sections.sort_by_key(|s| (s.position, s.id));
+        let known = |t: &Task| sections.iter().any(|s| Some(s.id) == t.section_id);
+
+        out.push(String::new());
+        out.push(self.summary(&tasks));
+        for task in tasks.iter().filter(|t| !known(t)) {
+            out.push(String::new());
+            self.task(task, 0, out);
+        }
+        for section in &sections {
+            out.push(String::new());
+            out.push(format!(
+                "{} {}",
+                "#".repeat(level + 1),
+                escape(&section.name)
+            ));
+            let mut any = false;
+            for task in tasks.iter().filter(|t| t.section_id == Some(section.id)) {
+                out.push(String::new());
+                self.task(task, 0, out);
+                any = true;
+            }
+            if !any {
+                out.push(String::new());
+                out.push("*No tasks.*".to_string());
+            }
+        }
+    }
+
     fn in_inbox(&self, task: &Task) -> bool {
         task.project_id.is_none()
             && task.due.is_none()
@@ -672,6 +757,99 @@ The planner.
         assert!(export.text.contains("- [ ] Sort me"));
         assert!(!export.text.contains("Dated"));
         assert_eq!(project(&records, Some(9), at(22, 14, 5)), None);
+    }
+
+    #[test]
+    fn an_area_is_its_projects_a_level_down() {
+        let areas = [Area {
+            id: 1,
+            name: "Home".to_string(),
+            position: 0,
+            created_at: at(1, 9, 0),
+        }];
+        let project = |id, name: &str, position, area_id, archived_at| Project {
+            id,
+            name: name.to_string(),
+            notes: None,
+            activity: None,
+            area_id,
+            position,
+            created_at: at(1, 9, 0),
+            archived_at,
+            color: None,
+        };
+        let projects = [
+            project(1, "Garden", 1, Some(1), None),
+            project(2, "Old flat", 0, Some(1), Some(at(5, 9, 0))),
+            project(3, "Kitchen", 2, Some(1), None),
+            project(4, "Work", 0, None, None),
+        ];
+        let sections = [Section {
+            id: 1,
+            project_id: 1,
+            name: "Spring".to_string(),
+            position: 0,
+            folded: false,
+            created_at: at(1, 9, 0),
+        }];
+        let tasks = [
+            Task {
+                section_id: Some(1),
+                ..task(1, "Plant bulbs", Status::Todo)
+            },
+            Task {
+                project_id: Some(2),
+                done_at: Some(at(4, 9, 0)),
+                ..task(2, "Hand back keys", Status::Done)
+            },
+            Task {
+                project_id: Some(4),
+                ..task(3, "Not home", Status::Todo)
+            },
+        ];
+        let records = Records {
+            areas: &areas,
+            projects: &projects,
+            sections: &sections,
+            tasks: &tasks,
+            notes: &[],
+            bookings: &[],
+            sessions: &[],
+        };
+        let export = area(&records, 1, at(22, 14, 5)).unwrap();
+        assert_eq!(export.file_name, "Home 2026-12-22.md");
+        assert_eq!(
+            export.text,
+            "# Home
+
+Exported Tue 22 Dec 2026 14:05
+
+3 projects (1 archived) · 2 tasks: 1 to do, 1 done
+
+## Garden
+
+1 task: 1 to do
+
+### Spring
+
+- [ ] Plant bulbs
+  Added Tue 1 Dec 2026
+
+## Kitchen
+
+No tasks.
+
+## Old flat
+
+Archived Sat 5 Dec 2026
+
+1 task: 1 done
+
+- [x] Hand back keys
+  Added Tue 1 Dec 2026 · done Fri 4 Dec 2026
+"
+        );
+        assert_eq!(area(&records, 9, at(22, 14, 5)), None);
     }
 
     #[test]

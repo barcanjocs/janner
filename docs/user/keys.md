@@ -121,7 +121,7 @@ them (a few letters do: `:boa`):
 | `:board` | The project as a board (To do, Doing, Done), or back to its list |
 | `:new-project` | Add a project (in the area you're in) |
 | `:new-area` | Add an area |
-| `:export` | The project shown (else the selected task's), all of it, as Markdown in your Downloads folder; see [export](cli.md#export) |
+| `:export` | The project or area shown (else the selected task's project), all of it, as Markdown in your Downloads folder; see [export](cli.md#export) |
 | `:book-next` | Book the soonest free slot today (tomorrow, in Tomorrow) |
 | `:schedule-tomorrow` | Book it for tomorrow; again takes the day off |
 | `:hints` | Explanations and key hints on or off, remembered |

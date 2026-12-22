@@ -434,12 +434,52 @@ fn export_prints_a_project_as_markdown() {
     assert!(cli.ok(&["export", "inbox"]).contains("- [ ] unfiled"));
     assert_eq!(
         cli.err(&["export"]),
-        "export takes a project's name (or inbox)."
+        "export takes a project's or an area's name (or inbox)."
     );
-    assert_eq!(cli.err(&["export", "nope"]), "There's no project 'nope'.");
+    assert_eq!(
+        cli.err(&["export", "nope"]),
+        "There's no project or area 'nope'."
+    );
     cli.add("x p:\"Office party\"");
     assert_eq!(
         cli.err(&["export", "office"]),
         "'office' could be Home office, Office party: give its whole name."
+    );
+}
+
+#[test]
+fn export_takes_an_area_too() {
+    let mut cli = Cli::new();
+    cli.db.add_area("Home").unwrap();
+    cli.add("plant bulbs p:garden");
+    cli.add("fix the tap p:kitchen");
+    cli.add("elsewhere p:work");
+    for name in ["garden", "kitchen"] {
+        let projects = cli.db.projects().unwrap();
+        let id = projects.iter().find(|p| p.name == name).unwrap().id;
+        cli.db
+            .edit_project(id, name, None, Some("Home"), None)
+            .unwrap();
+    }
+    let text = cli.ok(&["export", "home"]);
+    assert!(text.starts_with("# Home\n"), "{text}");
+    assert!(
+        text.contains("## garden") && text.contains("## kitchen"),
+        "{text}"
+    );
+    assert!(text.contains("- [ ] plant bulbs"), "{text}");
+    assert!(!text.contains("elsewhere"), "{text}");
+    // A project of the same name wins; --area looks among areas alone.
+    cli.add("x p:Home");
+    assert!(cli.ok(&["export", "home"]).contains("- [ ] x"));
+    assert_eq!(cli.ok(&["export", "--area", "home"]), text);
+    assert_eq!(
+        cli.err(&["export", "--area", "garden"]),
+        "There's no area 'garden'."
+    );
+    // Parts of names: an area is said to be one.
+    assert_eq!(
+        cli.err(&["export", "o"]),
+        "'o' could be work, Home, Home (area): give its whole name."
     );
 }

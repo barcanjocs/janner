@@ -177,7 +177,8 @@ fn key_name(key: Key) -> String {
     }
 }
 
-/// A project's menu item that saves it as Markdown (export.rs).
+/// A project's or an area's menu item that saves it as Markdown
+/// (export.rs).
 const EXPORT: &str = "Export as Markdown";
 
 impl Janner {
@@ -449,6 +450,7 @@ impl Janner {
                     'F',
                 ),
                 run("Rename…", 'e'),
+                Entry::Named(EXPORT.to_string(), Command::Export),
                 Entry::Separator,
                 run("Move up", 'K'),
                 run("Move down", 'J'),

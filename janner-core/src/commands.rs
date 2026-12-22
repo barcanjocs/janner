@@ -164,7 +164,7 @@ pub const COMMANDS: &[PaletteCommand] = &[
     named("board", "the project as a board, or a list", C::Board),
     named(
         "export",
-        "the project, all of it, as Markdown in Downloads",
+        "the project or area, all of it, as Markdown in Downloads",
         C::Export,
     ),
     named("new-project", "add a project", C::NewProject),

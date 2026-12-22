@@ -31,8 +31,8 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
   janner find [--all] <words>      tasks whose title or project has every word
                                    (open ones; --all: done and dropped too)
   janner show <id>                 a task, its subtasks and its notes
-  janner export <project>          a project, all of it, as Markdown (its
-                                   name, or inbox; > a file to keep it)
+  janner export [--area] <name>    a project, or an area's projects, all of
+                                   it, as Markdown (> a file to keep it)
   janner add [--under <id>] <line>...
                                    a task per line, in quick add's syntax;
                                    --under makes them subtasks. Prints the ids.
@@ -63,8 +63,9 @@ COMMANDS
   janner find [--all] <words>        open tasks whose title or project has
                                      every word (--all: done/dropped too)
   janner show <id>                   a task, its subtasks and its notes
-  janner export "<project>"          a whole project as Markdown: every
-                                     task (done and dropped too), with
+  janner export "<project or area>"  a whole project, or an area's
+                                     projects, as Markdown: every task
+                                     (done and dropped too), with
                                      descriptions, notes, bookings and time
   janner add [--under <id>] "<line>" ...
                                      one task per argument; prints the new
@@ -364,30 +365,64 @@ fn show(db: &Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, Strin
     Ok(lines)
 }
 
-/// `janner export <project>`: the project (by name, any case; or the
-/// Inbox) as the apps' `:export` writes it.
+/// `janner export [--area] <name>`: the project or area named (any case;
+/// or the Inbox) as the apps' `:export` writes it. A project's name
+/// wins over an area's; `--area` looks among areas alone.
 fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, String> {
+    enum Target {
+        Project(Option<i64>),
+        Area(i64),
+    }
+    let (areas_only, args) = match args {
+        [flag, rest @ ..] if flag == "--area" => (true, rest),
+        _ => (false, args),
+    };
     let name = args.join(" ");
     let name = name.trim();
     if name.is_empty() {
-        return Err("export takes a project's name (or inbox).".to_string());
+        return Err(match areas_only {
+            true => "export --area takes an area's name.".to_string(),
+            false => "export takes a project's or an area's name (or inbox).".to_string(),
+        });
     }
     let projects = db.projects().map_err(|e| e.to_string())?;
-    let project = match projects.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
-        Some(project) => Some(project.id),
-        None if name.eq_ignore_ascii_case("inbox") => None,
+    let areas = db.areas().map_err(|e| e.to_string())?;
+    // Each it could be, with its name.
+    let mut candidates = areas
+        .iter()
+        .map(|a| {
+            (
+                format!("{} (area)", a.name),
+                a.name.as_str(),
+                Target::Area(a.id),
+            )
+        })
+        .collect::<Vec<_>>();
+    if !areas_only {
+        let projects = projects
+            .iter()
+            .map(|p| (p.name.clone(), p.name.as_str(), Target::Project(Some(p.id))));
+        candidates.splice(0..0, projects);
+    }
+    let exact = candidates
+        .iter()
+        .position(|(_, n, _)| n.eq_ignore_ascii_case(name));
+    let target = match exact {
+        Some(i) => candidates.swap_remove(i).2,
+        None if !areas_only && name.eq_ignore_ascii_case("inbox") => Target::Project(None),
         None => {
             // Else the one whose name has it, if only one does.
             let lower = name.to_lowercase();
-            let like = projects
-                .iter()
-                .filter(|p| p.name.to_lowercase().contains(&lower))
+            let mut like = candidates
+                .into_iter()
+                .filter(|(_, n, _)| n.to_lowercase().contains(&lower))
                 .collect::<Vec<_>>();
-            match like.as_slice() {
-                [project] => Some(project.id),
-                [] => return Err(format!("There's no project '{name}'.")),
-                more => {
-                    let names = more.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+            match like.len() {
+                1 => like.remove(0).2,
+                0 if areas_only => return Err(format!("There's no area '{name}'.")),
+                0 => return Err(format!("There's no project or area '{name}'.")),
+                _ => {
+                    let names = like.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>();
                     return Err(format!(
                         "'{name}' could be {}: give its whole name.",
                         names.join(", ")
@@ -398,7 +433,6 @@ fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, S
     };
     let load = || {
         Ok::<_, janner_core::db::DbError>((
-            db.areas()?,
             db.sections()?,
             db.tasks()?,
             db.notes()?,
@@ -406,7 +440,7 @@ fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, S
             db.sessions()?,
         ))
     };
-    let (areas, sections, tasks, notes, bookings, sessions) = load().map_err(|e| e.to_string())?;
+    let (sections, tasks, notes, bookings, sessions) = load().map_err(|e| e.to_string())?;
     let records = janner_core::export::Records {
         areas: &areas,
         projects: &projects,
@@ -416,8 +450,11 @@ fn export(db: &Db, args: &[String], now: DateTime<Utc>) -> Result<Vec<String>, S
         bookings: &bookings,
         sessions: &sessions,
     };
-    let export = janner_core::export::project(&records, project, now)
-        .ok_or_else(|| format!("There's no project '{name}'."))?;
+    let export = match target {
+        Target::Project(id) => janner_core::export::project(&records, id, now),
+        Target::Area(id) => janner_core::export::area(&records, id, now),
+    }
+    .ok_or_else(|| format!("There's no '{name}'."))?;
     Ok(vec![export.text.trim_end_matches('\n').to_string()])
 }
 
