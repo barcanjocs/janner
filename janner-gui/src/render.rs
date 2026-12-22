@@ -892,7 +892,7 @@ impl Janner {
                     });
                 }
                 // Empty: core's words for it (the same as the terminal's).
-                let empty = rows.iter().all(|r| matches!(r, Row::Heading(_)));
+                let empty = self.cursor.list_is_empty();
                 let first_run = self.planner.tasks().is_empty() && view != View::Dailies;
                 if (empty && view != View::Overview) || first_run {
                     elements.push(

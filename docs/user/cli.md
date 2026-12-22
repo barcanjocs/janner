@@ -22,7 +22,7 @@ janner rename <id> <title>       a task's new title, nothing else changed
 janner describe <id> <text>      a task's description, replaced
 janner note [<id>] <text>        a note on the task, else the current one
 janner note --edit <note> <text> rewrite a note, keeping its date
-janner target <project> <day>    when a project should be done by
+janner due <project> <day>       when a project should be done by
 janner done [<id>]...            mark tasks done, else the current one
 janner book <id> <when>          book time for a task, as on: takes it
 janner work <id>                 start tracking time on a task
@@ -66,14 +66,14 @@ The task, then:
   written (`note 7 · 2026-12-21 13:22`); `note --edit` takes the id.
 
 `show --project <name>` (or `--area <name>`) prints a project's area,
-target and open tasks, or an area's projects; then its description and
+due date and open tasks, or an area's projects; then its description and
 its notes, each under its id.
 
 ```
 $ janner show --project garden
 project garden
   in Home
-  target 2027-03-01
+  due 2027-03-01
   4 open tasks
 Description:
   Grow our own vegetables by summer.
@@ -199,16 +199,17 @@ $ janner note --edit 7 "Draft done; numbers in."
 Rewrote note 7 on 12  [~] write the release notes p:janner due:2026-12-22 est:1h
 ```
 
-## target
+## due
 
 When a project should be done by: a day as `due:` takes it (`fri`,
 `2027-03-01`), or `none` to take it away. The project's name comes
 first, quoted or not; the day is the last word. The same as `due:` on
-the project's line in the planner.
+the project's line in the planner. (`janner target` is its old name, and
+still works.)
 
 ```
-$ janner target garden 2027-03-01
-Target for garden: 2027-03-01
+$ janner due garden 2027-03-01
+garden is due 2027-03-01
 ```
 
 ## done

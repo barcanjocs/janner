@@ -21,9 +21,12 @@ use janner_core::task::{Area, Booking, Note, NoteOn, Project, Section, Status, T
 
 /// The commands, as `main` tells them from the TUI's arguments.
 pub const COMMANDS: [&str; 13] = [
-    "current", "find", "show", "export", "add", "rename", "describe", "note", "target", "done",
+    "current", "find", "show", "export", "add", "rename", "describe", "note", "due", "done",
     "book", "work", "stop",
 ];
+
+/// Old names still taken: `target` is `due`.
+pub const OLD_NAMES: [&str; 1] = ["target"];
 
 pub const USAGE: &str = "Commands, for scripts and agents (they work while Janner is open):
   janner agent                     how an AI agent should use these commands
@@ -49,7 +52,7 @@ pub const USAGE: &str = "Commands, for scripts and agents (they work while Janne
                                    place of <id>: a note on that
   janner note --edit <note> <text> rewrite a note (its id from show), keeping
                                    its date; text - reads it from stdin
-  janner target <project> <day>    when the project should be done by
+  janner due <project> <day>       when the project should be done by
                                    (a day as due: takes it; none clears it)
   janner done [<id>]...            mark tasks done (else the current one)
   janner book <id> <when>          book time for a task, as on: takes it
@@ -71,7 +74,7 @@ COMMANDS
   janner find [--all] <words>        open tasks whose title or project has
                                      every word (--all: done/dropped too)
   janner show <id>                   a task, its subtasks and its notes
-  janner show --project "<name>"     a project: its area, target,
+  janner show --project "<name>"     a project: its area, due date,
                                      description and notes (with their
                                      ids); --area "<name>" for an area
   janner export "<project or area>"  a whole project, or an area's
@@ -104,7 +107,7 @@ COMMANDS
                                      a note on a project (--area "<name>":
                                      on an area): progress or decisions
                                      about it as a whole; - reads stdin
-  janner target "<project>" <day>    when a project should be done by
+  janner due "<project>" <day>       when a project should be done by
                                      (a day as due: takes it; none clears)
   janner done [<id>] ...             mark tasks done (else the current one);
                                      stops work on them, and a repeating
@@ -243,7 +246,8 @@ pub fn run(
         "find" => find(db, rest, today)?,
         "show" => show(db, rest, today)?,
         "export" => export(db, rest, now)?,
-        "target" => target(db, rest, today)?,
+        // `target` its old name.
+        "due" | "target" => due(db, rest, today)?,
         "add" => add(db, rest, today)?,
         "rename" => rename(db, rest, today)?,
         "describe" => describe(db, rest, input, today)?,
@@ -627,7 +631,7 @@ fn note(
 }
 
 /// `show --project <name>`, `show --area <name>`: where it is and its
-/// target, its description, and its notes with their ids.
+/// due date, its description, and its notes with their ids.
 fn show_scope(db: &Db, on: NoteOn) -> Result<Vec<String>, String> {
     let data = Data::load(db)?;
     let areas = db.areas().map_err(|e| e.to_string())?;
@@ -646,7 +650,7 @@ fn show_scope(db: &Db, on: NoteOn) -> Result<Vec<String>, String> {
                 .ok_or("There's no such project.")?;
             let mut head = vec![format!("project {}", project.name)];
             head.extend(area_name(project.area_id).map(|a| format!("in {a}")));
-            head.extend(project.target.map(|d| format!("target {d}")));
+            head.extend(project.target.map(|d| format!("due {d}")));
             head.extend(project.archived_at.map(|_| "archived".to_string()));
             let open = data
                 .tasks
@@ -704,15 +708,15 @@ fn show_scope(db: &Db, on: NoteOn) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// `target <project> <day>`: when the project should be done by, a day
+/// `due <project> <day>`: when the project should be done by, a day
 /// as `due:` takes it; `none` takes it away. The name's words needn't be
 /// quoted: the day is the last.
-fn target(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
+fn due(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>, String> {
     let [name @ .., day] = args else {
-        return Err("target takes a project's name and a day (or none).".to_string());
+        return Err("due takes a project's name and a day (or none).".to_string());
     };
     if name.is_empty() {
-        return Err("target takes a project's name and a day (or none).".to_string());
+        return Err("due takes a project's name and a day (or none).".to_string());
     }
     let project = project_named(db, &name.join(" "))?;
     let day = match day.as_str() {
@@ -722,8 +726,8 @@ fn target(db: &mut Db, args: &[String], today: NaiveDate) -> Result<Vec<String>,
     db.set_project_target(project.id, day)
         .map_err(|e| e.to_string())?;
     Ok(vec![match day {
-        Some(day) => format!("Target for {}: {day}", project.name),
-        None => format!("No target for {} now", project.name),
+        Some(day) => format!("{} is due {day}", project.name),
+        None => format!("No due date for {} now", project.name),
     }])
 }
 

@@ -693,7 +693,7 @@ impl App {
         }
         // Empty: core's words for it (the same as the desktop app's).
         let first_run = self.planner.tasks().is_empty() && self.cursor.view != View::Dailies;
-        let empty = self.cursor.rows.is_empty() && self.cursor.view != View::Overview;
+        let empty = self.cursor.list_is_empty() && self.cursor.view != View::Overview;
         if !(empty || first_run) {
             return frame.render_widget(Paragraph::new(lines), area);
         }

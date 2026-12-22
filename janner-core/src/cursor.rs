@@ -419,6 +419,20 @@ impl Cursor {
         }
     }
 
+    /// Whether the list has nothing in it to say "Nothing here" for: no
+    /// task or daily, and no section or project heading (a folded
+    /// section, an empty project in an area, are something).
+    pub fn list_is_empty(&self) -> bool {
+        !self.rows.iter().any(|row| {
+            matches!(
+                row,
+                Row::Task(_)
+                    | Row::Daily(_)
+                    | Row::Heading(Heading::Section(_) | Heading::Project(Some(_)))
+            )
+        })
+    }
+
     pub fn row_count(&self) -> usize {
         self.current_rows().len()
     }
@@ -605,6 +619,25 @@ mod tests {
         let done = planner.add(line, None).unwrap();
         planner.record(done.change).unwrap();
         done.task.unwrap()
+    }
+
+    #[test]
+    fn a_list_of_folded_sections_is_not_empty() {
+        let (mut planner, dir) = planner();
+        add(&mut planner, "call the bank p:home");
+        let home = planner.projects()[0].id;
+        let done = planner.add_section(home, "later").unwrap();
+        planner.record(done.change).unwrap();
+        let section = planner.sections_of(home).next().unwrap().id;
+        let done = planner.toggle_folded(section).unwrap();
+        planner.record(done.change).unwrap();
+        let mut cursor = Cursor::new(&planner);
+        cursor.show_view(&planner, View::Project(Some(home)));
+        assert!(!cursor.list_is_empty(), "{:?}", cursor.rows);
+        cursor.show_view(&planner, View::Project(None));
+        assert!(cursor.list_is_empty(), "{:?}", cursor.rows);
+        drop(planner);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

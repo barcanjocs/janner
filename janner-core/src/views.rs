@@ -341,12 +341,21 @@ impl<'a> Views<'a> {
 
     /// Top-level tasks the views can show (not in archived projects,
     /// unless `.`): being done, then to do, then closed; the soonest first.
+    /// A closed one with a subtask left open shows, to show that.
     fn top_tasks(&self) -> Vec<&'a Task> {
+        let holding: std::collections::HashSet<i64> = self
+            .planner
+            .tasks()
+            .iter()
+            .filter(|t| !t.status.is_closed())
+            .filter_map(|t| t.parent_id)
+            .collect();
         let mut top = self
             .planner
             .tasks()
             .iter()
-            .filter(|t| t.parent_id.is_none() && self.shown(t) && self.in_focus(t))
+            .filter(|t| t.parent_id.is_none() && self.in_focus(t))
+            .filter(|t| self.shown(t) || holding.contains(&t.id))
             .filter(|t| {
                 self.show_closed
                     || self
@@ -492,7 +501,7 @@ impl<'a> Views<'a> {
                 Row::Task(id) => self.planner.task(*id),
                 Row::Heading(_) | Row::Daily(_) => None,
             })
-            .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
+            .filter(|t| self.planner.counts_open(t))
             .count()
     }
 

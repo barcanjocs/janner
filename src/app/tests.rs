@@ -3067,7 +3067,7 @@ fn export_saves_the_project_shown_in_the_export_folder() {
 }
 
 #[test]
-fn a_projects_page_has_its_description_target_and_notes() {
+fn a_projects_page_has_its_description_due_date_and_notes() {
     let mut t = TestApp::new();
     t.add("plant bulbs p:garden");
     let garden = t.app.planner.projects()[0].id;
@@ -3095,7 +3095,7 @@ fn a_projects_page_has_its_description_target_and_notes() {
         Some("Grow **food**.\n\n- [ ] order seeds")
     );
     assert_eq!(t.app.planner.notes_on(NoteOn::Project(garden)).count(), 1);
-    // A target from its line.
+    // A due date from its line.
     t.keys("e")
         .key(KeyCode::End)
         .keys(" due:2027-03-01")
@@ -3104,8 +3104,8 @@ fn a_projects_page_has_its_description_target_and_notes() {
     assert!(screen.contains("Grow food."), "{screen}");
     assert!(screen.contains("[ ] order seeds"), "{screen}");
     assert!(screen.contains("Beds dug."), "{screen}");
-    // Its fields as a task's: the target among them.
-    assert!(screen.contains("target    1 Mar 2027 (in"), "{screen}");
+    // Its fields as a task's: due among them, said as a task's is.
+    assert!(screen.contains("due       1 Mar 2027"), "{screen}");
 
     // Shift+Tab: the page focused, on the note just written; its items
     // picked as a task's are; e on the note opens it.

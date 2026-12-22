@@ -65,7 +65,7 @@ fn main() {
             println!("{}", cli::AGENT_GUIDE);
             return;
         }
-        Some(command) if cli::COMMANDS.contains(&command) => {
+        Some(command) if cli::COMMANDS.contains(&command) || cli::OLD_NAMES.contains(&command) => {
             let Some(dir) = files::data_dir() else {
                 eprintln!("janner: could not determine the application data directory");
                 std::process::exit(1);

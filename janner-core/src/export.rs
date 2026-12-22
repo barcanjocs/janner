@@ -228,7 +228,7 @@ impl Doc<'_> {
             about.push(format!("In {}", escape(&area.name)));
         }
         if let Some(target) = found.and_then(|p| p.target) {
-            about.push(format!("target {}", long_day(target)));
+            about.push(format!("due {}", long_day(target)));
         }
         if let Some(at) = found.and_then(|p| p.archived_at) {
             about.push(format!("archived {}", day(at)));
@@ -885,7 +885,7 @@ Archived Sat 5 Dec 2026
     }
 
     #[test]
-    fn descriptions_targets_and_notes_of_projects_and_areas() {
+    fn descriptions_due_dates_and_notes_of_projects_and_areas() {
         let areas = [Area {
             id: 1,
             name: "Home".to_string(),
@@ -933,7 +933,7 @@ Archived Sat 5 Dec 2026
             alone,
             "# Garden
 
-In Home · target Mon 1 Mar 2027 · exported Tue 22 Dec 2026 14:05
+In Home · due Mon 1 Mar 2027 · exported Tue 22 Dec 2026 14:05
 
 Grow things.
 
@@ -965,7 +965,7 @@ Moving in May.
 
 ## Garden
 
-Target Mon 1 Mar 2027
+Due Mon 1 Mar 2027
 
 Grow things.
 "

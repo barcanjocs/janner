@@ -213,7 +213,7 @@ how many open tasks it has.
 - **Rename** one with `e` on its heading. Its tasks follow. The same
   line takes an activity, `janner @programming`: the kind of work its
   tasks are unless they say otherwise. Deleting the `@` word clears it.
-- **A target date**: `due:` on its line, as a task's due date is
+- **A due date**: `due:` on its line, as a task's due date is
   written (`garden due:2027-03-01`, `due:fri`), says when the project
   should be done by; deleting the word takes it away.
 - **Archive** one with `z` on its heading: it and its tasks leave the
@@ -227,7 +227,7 @@ how many open tasks it has.
 
 With a project picked in the sidebar, the details are its page, laid out
 as a task's: its name, how many tasks it has open, its description, its
-fields (area, target, activity), the time on it (estimated, spent, this
+fields (area, due, activity), the time on it (estimated, spent, this
 week, last worked, booked, done, added), then its notes (see
 [Notes](views.md#notes)). Its name and fields are its line: a double
 click (or `e` on them) opens it to edit.
@@ -243,8 +243,8 @@ one first.
   in Markdown, as a task's. Empty takes it away.
 - `n` writes a **note** on it: progress and decisions about the project
   as a whole, kept under the day and time it was written.
-- Its **target** is `due:` on its line (`e`). Past it with tasks still
-  open, the page says so in red.
+- Its **due** date is `due:` on its line (`e`). Past it with tasks
+  still open, the page says so in red.
 - `Shift+Tab` from the sidebar focuses the page: `j` `k` pick the
   description or a note, `e` opens it, and an emptied note is deleted.
   A click picks one too, and a click on a `- [ ]` box ticks it.

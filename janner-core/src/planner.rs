@@ -409,6 +409,24 @@ impl Planner {
         self.tasks.iter().find(|t| t.id == id)
     }
 
+    /// Whether `task` counts in "N tasks open": open, and a task or a
+    /// subtask whose task is closed (left open after it), as subtasks
+    /// otherwise count with their task.
+    pub fn counts_open(&self, task: &Task) -> bool {
+        if task.status.is_closed() {
+            return false;
+        }
+        match task.parent_id {
+            None => true,
+            Some(parent) => self.task(parent).is_none_or(|p| p.status.is_closed()),
+        }
+    }
+
+    /// `task`'s own, or its task's when it's a subtask: where it is.
+    pub fn top_of<'a>(&'a self, task: &'a Task) -> &'a Task {
+        task.parent_id.and_then(|p| self.task(p)).unwrap_or(task)
+    }
+
     pub fn project(&self, id: Option<i64>) -> Option<&Project> {
         self.projects.iter().find(|p| Some(p.id) == id)
     }

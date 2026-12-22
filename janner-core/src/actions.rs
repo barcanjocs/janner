@@ -184,7 +184,7 @@ impl Planner {
         Ok(Done::new(change, described(had, text), None))
     }
 
-    /// Project `id`'s target date set (none: no target).
+    /// Project `id`'s due date set (none: no due date).
     pub fn set_project_target(
         &mut self,
         id: i64,
@@ -193,8 +193,8 @@ impl Planner {
         let change = self.db.set_project_target(id, target)?;
         let name = self.name_of(NoteOn::Project(id));
         let summary = match target {
-            Some(day) => format!("{name}'s target: {}.", fmt_day(day, self.today())),
-            None => format!("{name} has no target now."),
+            Some(day) => format!("{name} is due {}.", fmt_day(day, self.today())),
+            None => format!("{name} has no due date now."),
         };
         Ok(Done::new(change, summary, None))
     }

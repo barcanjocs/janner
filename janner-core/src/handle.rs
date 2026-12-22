@@ -546,7 +546,7 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
 }
 
 /// A project's line as it's edited: name, `@activity`, `a:area`,
-/// `c:colour`, `due:` its target.
+/// `c:colour`, `due:` its due date.
 /// What opens to edit `on`'s name and fields, from its page: a
 /// project's line (as `e` in the sidebar), an area's name.
 pub fn edit_line(planner: &Planner, on: NoteOn) -> Option<(Purpose, String)> {

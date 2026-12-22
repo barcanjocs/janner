@@ -488,7 +488,7 @@ fn export_takes_an_area_too() {
 }
 
 #[test]
-fn projects_and_areas_take_descriptions_notes_and_a_target() {
+fn projects_and_areas_take_descriptions_notes_and_a_due_date() {
     let mut cli = Cli::new();
     cli.add("plant bulbs p:garden");
     cli.db.add_area("Home").unwrap();
@@ -514,13 +514,13 @@ fn projects_and_areas_take_descriptions_notes_and_a_target() {
         "Rewrote note 2 on area Home\n"
     );
     assert_eq!(
-        cli.ok(&["target", "garden", "2027-03-01"]),
-        "Target for garden: 2027-03-01\n"
+        cli.ok(&["due", "garden", "2027-03-01"]),
+        "garden is due 2027-03-01\n"
     );
 
     let shown = cli.ok(&["show", "--project", "garden"]);
     assert!(
-        shown.starts_with("project garden\n  target 2027-03-01\n  1 open tasks\n"),
+        shown.starts_with("project garden\n  due 2027-03-01\n  1 open tasks\n"),
         "{shown}"
     );
     assert!(
@@ -535,8 +535,9 @@ fn projects_and_areas_take_descriptions_notes_and_a_target() {
     );
 
     assert_eq!(
+        // Its old name, target, still works.
         cli.ok(&["target", "garden", "none"]),
-        "No target for garden now\n"
+        "No due date for garden now\n"
     );
     assert_eq!(cli.db.projects().unwrap()[0].target, None);
     assert_eq!(
@@ -548,7 +549,7 @@ fn projects_and_areas_take_descriptions_notes_and_a_target() {
         "--area needs a name; quote it if it has spaces."
     );
     assert_eq!(
-        cli.err(&["target", "garden"]),
-        "target takes a project's name and a day (or none)."
+        cli.err(&["due", "garden"]),
+        "due takes a project's name and a day (or none)."
     );
 }

@@ -436,7 +436,7 @@ impl<'a> Views<'a> {
                 Row::Task(id) => planner.task(*id),
                 Row::Heading(_) | Row::Daily(_) => None,
             })
-            .filter(|t| t.parent_id.is_none() && !t.status.is_closed())
+            .filter(|t| planner.counts_open(t))
             .collect::<Vec<_>>();
         let mut said = vec![
             Said::new(planner.view_name(view), Tone::Plain),
@@ -527,8 +527,7 @@ impl Planner {
         let open = self
             .tasks()
             .iter()
-            .filter(|t| t.section_id == Some(id) && t.parent_id.is_none())
-            .filter(|t| !t.status.is_closed())
+            .filter(|t| self.top_of(t).section_id == Some(id) && self.counts_open(t))
             .collect::<Vec<_>>();
         let mut said = vec![
             Said::new(section.name.clone(), Tone::Plain),
@@ -697,24 +696,15 @@ impl Planner {
     }
 }
 
-/// A project's target date as its page's field says it: when, and how
-/// far off; past it with tasks `open`, said as gone wrong.
-pub fn target_said(target: NaiveDate, today: NaiveDate, open: bool) -> Said {
-    let when = fmt_day(target, today);
-    let days = (target - today).num_days();
-    let away = |days: i64| match days {
-        1 => "1 day".to_string(),
-        2..14 => format!("{days} days"),
-        _ => plural(((days + 3) / 7) as usize, "week"),
+/// A project's due date as its page's field says it, as a task's due
+/// field does; past it with tasks `open`, said as gone wrong.
+pub fn due_said(due: NaiveDate, today: NaiveDate, open: bool) -> Said {
+    let tone = match (due - today).num_days() {
+        ..0 if open => Tone::Bad,
+        0 if open => Tone::Warn,
+        _ => Tone::Plain,
     };
-    // The value of its target field, as a task's due: the day, and how
-    // far; past it with tasks open, in red.
-    match days {
-        ..0 if open => Said::new(format!("{when}, {} ago", away(-days)), Tone::Bad),
-        ..0 => Said::new(when, Tone::Detail),
-        0 => Said::new("today", Tone::Warn),
-        _ => Said::new(format!("{when} (in {})", away(days)), Tone::Plain),
-    }
+    Said::new(fmt_day(due, today), tone)
 }
 
 /// What an empty list says, the same in both apps: how to begin, the

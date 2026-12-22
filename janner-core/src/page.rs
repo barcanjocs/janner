@@ -6,7 +6,7 @@
 use chrono::{Datelike, Local, NaiveDate, Utc};
 
 use crate::days::fmt_day;
-use crate::describe::{Said, Tone, plural, target_said};
+use crate::describe::{Said, Tone, due_said, plural};
 use crate::planner::Planner;
 use crate::quick_add;
 use crate::task::{NoteOn, Status};
@@ -17,7 +17,7 @@ pub struct Page {
     pub title: String,
     /// Under the title, as a task's status: its open tasks.
     pub status: Said,
-    /// As a task's fields: a project's area, target and activity, None
+    /// As a task's fields: a project's area, due date and activity, None
     /// shown as a dash. An area has none.
     pub fields: Vec<(&'static str, Option<Said>)>,
     /// As a task's facts: only those it has.
@@ -116,9 +116,7 @@ impl Planner {
         let open = self
             .tasks()
             .iter()
-            .filter(|t| {
-                t.parent_id.is_none() && !t.status.is_closed() && self.within(on, t.project_id)
-            })
+            .filter(|t| self.counts_open(t) && self.within(on, self.top_of(t).project_id))
             .collect::<Vec<_>>();
         let open_said = match open.len() {
             0 => "nothing open".to_string(),
@@ -127,16 +125,16 @@ impl Planner {
         let (title, status, fields, added, archived) = match on {
             NoteOn::Project(id) => {
                 let project = self.project(Some(id))?;
-                let target = project
+                let due = project
                     .target
-                    .map(|target| target_said(target, today, !open.is_empty()));
+                    .map(|due| due_said(due, today, !open.is_empty()));
                 let fields = vec![
                     (
                         "area",
                         self.area(project.area_id)
                             .map(|a| Said::new(a.name.clone(), Tone::Plain)),
                     ),
-                    ("target", target),
+                    ("due", due),
                     (
                         "activity",
                         project
@@ -232,6 +230,46 @@ mod tests {
     use crate::db::Db;
 
     #[test]
+    fn an_open_subtask_of_a_done_task_counts_as_open() {
+        let dir = std::env::temp_dir().join(format!("janner-page-sub-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut planner = Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap();
+        let done = planner.add("write the paper p:paper", None).unwrap();
+        planner.record(done.change).unwrap();
+        let paper = done.task.unwrap();
+        let done = planner.add("answer the reviewers", Some(paper)).unwrap();
+        planner.record(done.change).unwrap();
+        let reviewers = done.task.unwrap();
+        let done = planner.toggle_status(paper, Status::Done).unwrap();
+        planner.record(done.change).unwrap();
+        // Done with its subtask: reopen the subtask, the task stays done.
+        if planner.task(reviewers).unwrap().status.is_closed() {
+            let done = planner.toggle_status(reviewers, Status::Done).unwrap();
+            planner.record(done.change).unwrap();
+        }
+        assert!(planner.task(paper).unwrap().status.is_closed());
+        assert!(!planner.task(reviewers).unwrap().status.is_closed());
+        let project = planner.projects()[0].id;
+        let page = planner.page(NoteOn::Project(project)).unwrap();
+        assert_eq!(page.status.text, "1 task open");
+        // The sidebar's count says so too, and the list shows it with
+        // closed tasks hidden.
+        let views = crate::views::Views::new(&planner, false);
+        let entry = views
+            .build_sidebar()
+            .into_iter()
+            .find(|e| e.view == crate::views::View::Project(Some(project)))
+            .unwrap();
+        assert_eq!(entry.open, 1);
+        let rows = views.build_rows(crate::views::View::Project(Some(project)));
+        assert!(
+            rows.contains(&crate::views::Row::Task(reviewers)),
+            "{rows:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_projects_page_has_its_fields_and_facts_as_a_tasks() {
         let dir = std::env::temp_dir().join(format!("janner-page-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -259,7 +297,7 @@ mod tests {
         };
         assert_eq!(field("area").as_deref(), Some("Home"));
         assert_eq!(field("activity").as_deref(), Some("gardening"));
-        assert_eq!(field("target"), None);
+        assert_eq!(field("due"), None);
         assert_eq!(page.facts[0], ("est", "1h for 1 task".to_string()));
         assert_eq!(page.facts.last().unwrap().0, "added");
 
