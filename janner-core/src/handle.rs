@@ -180,7 +180,7 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
     }
     match command {
         C::Deselect => {
-            cursor.deselect();
+            cursor.step_out();
             Vec::new()
         }
         C::Capture => open(Purpose::Capture, String::new()),

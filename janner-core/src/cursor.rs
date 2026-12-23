@@ -49,9 +49,13 @@ pub struct Cursor {
 }
 
 /// Whether `view` opens with no row selected: a project's or an area's,
-/// which has a page to show instead.
+/// which has a page to show instead; the week or the month, their
+/// summary.
 fn opens_unselected(view: View) -> bool {
-    matches!(view, View::Project(Some(_)) | View::Area(_) | View::Month)
+    matches!(
+        view,
+        View::Project(Some(_)) | View::Area(_) | View::Week | View::Month
+    )
 }
 
 impl Cursor {
@@ -94,11 +98,48 @@ impl Cursor {
     /// the month, their summary and tasks day by day. False elsewhere
     /// (nothing done).
     pub fn deselect(&mut self) -> bool {
-        if !opens_unselected(self.view) && self.view != View::Week {
+        if !opens_unselected(self.view) {
             return false;
         }
         self.selected = None;
         true
+    }
+
+    /// Esc in the list: a level up. In the week or the month, from a
+    /// task to its day, from the day to the period; elsewhere as
+    /// `deselect`.
+    pub fn step_out(&mut self) -> bool {
+        match self.selected {
+            Some(at) if at > 0 && self.view.is_grid() => {
+                self.selected = Some(0);
+                true
+            }
+            _ => self.deselect(),
+        }
+    }
+
+    /// With none picked in the week or the month, the day the cursor
+    /// waits on: today when it's shown, else the period's first day (the
+    /// month's 1st, the week's Monday). h, j, k and l pick it first, and
+    /// a adds there.
+    fn rest_on_default_day(&mut self, planner: &Planner) {
+        let today = planner.today();
+        let first = match self.view {
+            View::Month => month_grid(today, self.month_offset).0,
+            _ => week_start(today, self.week_offset),
+        };
+        let start = self.column_day(planner, 0);
+        let last = self.columns.len().saturating_sub(1);
+        let day = match (today - start).num_days() {
+            n if n >= 0
+                && n as usize <= last
+                && (self.view != View::Month || today.month() == first.month()) =>
+            {
+                n as usize
+            }
+            _ => (first - start).num_days().max(0) as usize,
+        };
+        self.week_day = day.min(last);
     }
 
     /// On the Overview, the Inbox first: what's new, before what's planned.
@@ -329,8 +370,8 @@ impl Cursor {
         self.rows = self.views(planner).build_rows(view);
         self.columns = self.build_grid(planner);
         match self.view_task {
-            // A project or an area opens on itself, its page; the month
-            // on its summary, no day picked.
+            // A project or an area opens on itself, its page; the week
+            // and the month on their summary, no day picked.
             _ if opens_unselected(view) => self.selected = None,
             Some(id) => self.select(Row::Task(id), false),
             None => self.move_by(0),
@@ -365,18 +406,23 @@ impl Cursor {
 
     /// The day before or after in a calendar.
     pub fn move_day(&mut self, delta: isize) {
-        let last = self.columns.len().saturating_sub(1);
-        self.week_day = self.week_day.saturating_add_signed(delta).min(last);
-        // With none selected (the summary): the day itself.
+        // With none selected (the summary): the day waited on, first.
         if self.unselected() {
             self.selected = Some(0);
+            return;
         }
+        let last = self.columns.len().saturating_sub(1);
+        self.week_day = self.week_day.saturating_add_signed(delta).min(last);
         self.move_by(0);
     }
 
     /// Down or up in the month: through the day's tasks, and past either
     /// end to the same day in the week below or above.
     pub fn move_in_month(&mut self, delta: isize) {
+        if self.unselected() {
+            self.selected = Some(0);
+            return;
+        }
         let last = self.row_count().saturating_sub(1);
         match (delta > 0, self.at()) {
             (true, at) if at >= last && self.week_day + 7 < self.columns.len() => {
@@ -391,20 +437,29 @@ impl Cursor {
         }
     }
 
-    /// The month before or after, on its first day.
+    /// The month before or after, on its first day; with none picked,
+    /// still none (today's day waited on, if it's in it).
     pub fn move_month(&mut self, planner: &Planner, delta: i64) {
         self.month_offset += delta;
         let (first, start, _) = month_grid(planner.today(), self.month_offset);
         self.week_day = (first - start).num_days() as usize;
-        self.selected = Some(0);
         self.columns = self.build_grid(planner);
+        match self.unselected() {
+            true => self.rest_on_default_day(planner),
+            false => self.selected = Some(0),
+        }
     }
 
-    /// The week before or after.
+    /// The week before or after; with none picked, still none.
     pub fn move_week(&mut self, planner: &Planner, delta: i64) {
         self.week_offset += delta;
+        let unselected = self.unselected();
         self.selected = Some(0);
         self.rebuild(planner, false);
+        if unselected {
+            self.selected = None;
+            self.rest_on_default_day(planner);
+        }
     }
 
     /// The rows the selection moves through: the list's, or the
@@ -453,6 +508,11 @@ impl Cursor {
         // With none selected: down picks the first, up the last.
         if self.unselected() {
             if delta == 0 {
+                return;
+            }
+            // In a calendar, either way: the day waited on, itself.
+            if self.view.is_grid() {
+                self.selected = Some(0);
                 return;
             }
             self.selected = Some(if delta > 0 { 0 } else { last });
@@ -716,5 +776,64 @@ mod tests {
         cursor.show_view(&planner, View::Today);
         cursor.show_view(&planner, View::Project(None));
         assert!(!cursor.deselect());
+    }
+
+    #[test]
+    fn the_calendars_open_on_the_period_and_pick_today_first() {
+        let (mut planner, _dir) = planner();
+        let task = add(&mut planner, "water the plants on:today");
+        let today = planner.today();
+        for view in [View::Week, View::Month] {
+            let mut cursor = Cursor::new(&planner);
+            cursor.select(Row::Task(task), false);
+            // On the task, in the period: the period still.
+            cursor.show_view(&planner, view);
+            assert!(cursor.unselected(), "{view:?}");
+            // l, h, j or k: today, itself, not the day beside it.
+            for pick in [
+                Cursor::move_day as fn(&mut Cursor, isize),
+                Cursor::move_by,
+                Cursor::move_in_month,
+            ] {
+                for delta in [1, -1] {
+                    assert!(cursor.deselect());
+                    pick(&mut cursor, delta);
+                    assert_eq!(cursor.selected(), Some(0), "{view:?}");
+                    assert_eq!(cursor.selected_day(&planner), today, "{view:?}");
+                }
+            }
+            // Esc: from the task to its day, from the day to the period.
+            cursor.move_by(1);
+            assert_eq!(cursor.selected_row(), Some(Row::Task(task)));
+            assert!(cursor.step_out());
+            assert_eq!(cursor.selected(), Some(0));
+            assert!(cursor.step_out());
+            assert!(cursor.unselected());
+            // Another period, none picked: still none, on its first day;
+            // back to this one, on today.
+            match view {
+                View::Week => cursor.move_week(&planner, 1),
+                _ => cursor.move_month(&planner, 1),
+            }
+            assert!(cursor.unselected());
+            let first = match view {
+                View::Week => week_start(today, 1),
+                _ => month_grid(today, 1).0,
+            };
+            assert_eq!(cursor.selected_day(&planner), first);
+            match view {
+                View::Week => cursor.move_week(&planner, -1),
+                _ => cursor.move_month(&planner, -1),
+            }
+            assert!(cursor.unselected());
+            assert_eq!(cursor.selected_day(&planner), today);
+            // With a day picked, a period over picks its first day.
+            cursor.move_day(1);
+            match view {
+                View::Week => cursor.move_week(&planner, 1),
+                _ => cursor.move_month(&planner, 1),
+            }
+            assert_eq!(cursor.selected(), Some(0));
+        }
     }
 }

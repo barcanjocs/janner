@@ -839,10 +839,16 @@ impl Janner {
                 ) {
                     // Its hover as a task's row has it, the padding for it
                     // taken back so the name stays where it was.
+                    // With no row picked, it is what's picked: marked as
+                    // a picked row is.
                     true => title
                         .px_2()
                         .mx_neg_2()
                         .rounded_md()
+                        .when(
+                            self.cursor.unselected() && self.pane == Pane::List,
+                            |title| title.bg(theme.list_active),
+                        )
                         .hover(|title| title.bg(theme.list_hover))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {

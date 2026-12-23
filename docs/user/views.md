@@ -152,17 +152,22 @@ tomorrow, and `:book-next` books tomorrow's first free time.
 ## Week
 
 A calendar week, a column a day, Monday first, with today's day in the
-accent. It opens on this week, on the selected task's day (or today's).
+accent. It opens on this week with no day picked, its title marked as
+the selection: the week itself.
 
-- `h` `l` or `←` `→` move between days, `j` `k` within one.
-- `]` and `[` go to the next and previous week.
-- `a` adds a task for the selected day.
+- `h` `l` `j` or `k` (or the arrows) pick today first; then `h` `l`
+  move between days, `j` `k` within one.
+- `Esc` goes a level up: from a task to its day, from the day to the
+  week. A click on the title goes straight to the week.
+- `]` and `[` go to the next and previous week; with no day picked,
+  none is picked there either.
+- `a` adds a task for the selected day, or with none, for today (the
+  week's Monday in another week).
 
-With the sidebar on the week, or after a click on its title (or `Esc`
-in it), the details list its tasks day by day, each day with tasks
-under its heading, to see the week at once; a click on one selects it
-in its day, and `h` `l` pick a day again. The month's do the same for
-its own days.
+With the week itself picked (or the sidebar on it), the details list
+its tasks day by day, each day with tasks under its heading, to see the
+week at once; a click on one selects it in its day. The month's do the
+same for its own days.
 
 Unlike Today, a task stays on its days in the week after they pass; past
 its due date, its mark turns red. Each day is a column: the day at the
@@ -179,15 +184,17 @@ Monday of its first week to the Sunday of its last, the days of the
 months around it dimmed. Each box is titled with its day (today's in the
 accent) and lists its tasks with a short mark (`○` to do, `~` in progress, `✓`
 done, `–` dropped, `●` being worked on), and `+N more` when they don't
-fit. It opens on this month with no day picked, the details listing its
-tasks day by day; `j` or `k` picks today, `h` `l` the day before or
-after it, and a click any day.
+fit. It opens on this month with no day picked, as the week does: its
+title marked, the details listing its tasks day by day. `h` `j` `k` or
+`l` pick today first, a click any day, and `Esc` goes back up a level.
 
 - `h` `l` or `←` `→` move between days.
 - `j` `k` move through a day's tasks, and past the last or first to the
   same day in the week below or above.
-- `]` and `[` go to the next and previous month, on its first day.
-- `a` adds a task for the selected day. A click picks a day or a task.
+- `]` and `[` go to the next and previous month, on its first day (with
+  no day picked, none is picked there either).
+- `a` adds a task for the selected day, or with none, for today (the
+  1st in another month). A click picks a day or a task.
 
 As in the Week, the details pane shows the selected task, or, with the
 day itself selected, that day: how many tasks, its timeline (with its

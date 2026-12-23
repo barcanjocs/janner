@@ -240,7 +240,21 @@ impl App {
             hits.details_pane = details;
         }
         self.draw_sidebar(frame, sidebar);
-        let block = pane_block(self.list_title(), self.focus == Pane::List);
+        // With no row picked in a project, an area, the week or the month,
+        // its title is what's picked: marked as a picked row is.
+        let titled = matches!(
+            self.cursor.view,
+            View::Project(Some(_)) | View::Area(_) | View::Week | View::Month
+        );
+        let focused = self.focus == Pane::List;
+        let mut title = self.list_title();
+        if titled && focused && self.cursor.unselected() {
+            // On the spans: pane_block sets the line's own style.
+            for span in &mut title.spans {
+                span.style = span.style.patch(theme::SELECTED);
+            }
+        }
+        let block = pane_block(title, focused);
         let inner = block.inner(list);
         frame.render_widget(block, list);
         self.hits.borrow_mut().list = inner;
