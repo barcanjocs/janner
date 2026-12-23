@@ -13,7 +13,6 @@ use gpui_kit::*;
 use janner_core::booking::{DAY_MINUTES, is_night};
 use janner_core::describe::WorkKind;
 use janner_core::quick_add;
-use janner_core::task::Status;
 use janner_core::views::{Heading, Row, month_grid, overdue, week_start};
 
 use crate::app::{Janner, Pane};
@@ -587,14 +586,15 @@ impl Janner {
             .get(day_index)
             .is_some_and(|column| self.planner.nested(column, index));
         let late = !nested && overdue(task, self.planner.local_now().naive_local());
-        let mark = match (running, task.status, compact) {
-            (true, ..) => "● ",
-            (_, Status::Todo, true) => "○ ",
-            (_, Status::Doing, true) => "~ ",
-            (_, Status::Done, true) => "✓ ",
-            (_, Status::Dropped, true) => "– ",
-            (_, status, false) => janner_core::describe::mark(status),
-        };
+        // Its box as the lists have it, small; red past its due date.
+        let mark = self.status_box(
+            format!("cell-mark-{day_index}-{index}"),
+            id,
+            task.status,
+            if compact { 10. } else { 11. },
+            late && !task.status.is_closed(),
+            cx,
+        );
         let selected = self.cursor.week_day == day_index && self.cursor.selected() == Some(index);
         let menu = self.task_menu(task, Some(self.cursor.column_day(&self.planner, day_index)));
         // The whole title on hover, and its project: the column cuts it.
@@ -636,21 +636,23 @@ impl Janner {
                     this.run_command(janner_core::control::Command::Edit, window, cx);
                 }
             }))
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(match (running, late) {
-                        (true, _) => theme.primary,
-                        (_, true) => theme.danger,
-                        _ => theme.muted_foreground,
-                    })
-                    .child(mark),
-            )
+            .gap_1()
+            .when(task.parent_id.is_some(), |line| {
+                line.child(
+                    div()
+                        .flex_none()
+                        .text_color(theme.muted_foreground)
+                        .child("└"),
+                )
+            })
+            .child(mark)
             .child(
                 div()
                     .when(task.status.is_closed(), |title| {
                         title.line_through().text_color(theme.muted_foreground)
                     })
+                    // Being worked on: in the accent, as the list has it.
+                    .when(running, |title| title.text_color(crate::style::accent(cx)))
                     .child(task.title.clone()),
             );
         self.with_menu(

@@ -36,34 +36,59 @@ impl Janner {
         status: Status,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.status_box(name, id, status, 16., false, cx)
+    }
+
+    /// A task's box, the same everywhere (the lists, the calendars' cells,
+    /// the details' lists), `size` pixels square: empty to do, a dot in
+    /// progress, ticked done, a dash dropped; a click ticks it. `late`
+    /// (overdue, in the calendars): an open one's border in red.
+    pub fn status_box(
+        &self,
+        name: impl Into<SharedString>,
+        id: i64,
+        status: Status,
+        size: f32,
+        late: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let box_ = div()
-            .id(ElementId::named_usize(name, id as usize))
-            .size(px(16.))
+            .id(ElementId::NamedInteger(name.into(), id as u64))
+            .size(px(size))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(px(size / 4.))
             .border_1()
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.toggle_status_of(id, Status::Done, window, cx)
             }));
+        let open = match late {
+            true => theme.danger,
+            false => theme.muted_foreground.opacity(0.6),
+        };
         match status {
-            Status::Todo => box_.border_color(theme.muted_foreground.opacity(0.6)),
+            Status::Todo => box_.border_color(open),
             Status::Doing => box_
-                .border_color(theme.primary)
-                .child(div().size(px(6.)).rounded_full().bg(theme.primary)),
+                .border_color(if late { theme.danger } else { theme.primary })
+                .child(
+                    div()
+                        .size(px((size * 0.375).round()))
+                        .rounded_full()
+                        .bg(theme.primary),
+                ),
             Status::Done => box_.border_color(theme.primary).bg(theme.primary).child(
                 Icon::new(IconName::Check)
-                    .xsmall()
+                    .size(px((size * 0.75).round()))
                     .text_color(theme.primary_foreground),
             ),
             Status::Dropped => box_
                 .border_color(theme.muted_foreground)
-                .child(div().w(px(8.)).h(px(1.5)).bg(theme.muted_foreground)),
+                .child(div().w(px(size / 2.)).h(px(1.5)).bg(theme.muted_foreground)),
         }
         .into_any_element()
     }
@@ -1112,12 +1137,14 @@ impl Janner {
                     .when(task.parent_id.is_some(), |line| {
                         line.child(div().text_color(theme.muted_foreground).child("└"))
                     })
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.muted_foreground)
-                            .child(janner_core::describe::mark(task.status)),
-                    )
+                    .child(self.status_box(
+                        format!("period-mark-{day}-{index}"),
+                        task.id,
+                        task.status,
+                        14.,
+                        false,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex_1()
