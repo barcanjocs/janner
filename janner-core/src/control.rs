@@ -196,7 +196,10 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::CtrlH => C::PaneLeft,
         K::CtrlL => C::PaneRight,
         K::Esc if details => C::ToList,
-        K::Esc if list => C::Deselect,
+        // Esc goes a level up: in the list, to the day or the period or
+        // the page, then out to the sidebar.
+        K::Esc if list && cursor.can_step_out() => C::Deselect,
+        K::Esc if list => C::ToSidebar,
         K::Backspace => C::ToSidebar,
         K::Down | K::Char('j') if sidebar => C::MoveInSidebar(1),
         K::Up | K::Char('k') if sidebar => C::MoveInSidebar(-1),
@@ -260,7 +263,8 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         // The rest are for tasks, in the list or its details.
         _ if sidebar => return None,
         K::Char('w') => C::WorkOnSelected,
-        K::Enter => C::Edit,
+        // Enter goes in, as from the sidebar: the task's details (e edits).
+        K::Enter => C::PaneRight,
         K::Char('A') => C::AddSubtask,
         K::Char('n') => C::Note,
         K::Char('D') => C::Describe,

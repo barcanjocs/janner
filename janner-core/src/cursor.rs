@@ -109,12 +109,23 @@ impl Cursor {
     /// task to its day, from the day to the period; elsewhere as
     /// `deselect`.
     pub fn step_out(&mut self) -> bool {
+        if !self.can_step_out() {
+            return false;
+        }
+        self.selected = match self.selected {
+            Some(at) if at > 0 && self.view.is_grid() => Some(0),
+            _ => None,
+        };
+        true
+    }
+
+    /// Whether `step_out` has a level to go up in the list; with none,
+    /// Esc leaves the list for the sidebar.
+    pub fn can_step_out(&self) -> bool {
         match self.selected {
-            Some(at) if at > 0 && self.view.is_grid() => {
-                self.selected = Some(0);
-                true
-            }
-            _ => self.deselect(),
+            Some(at) if at > 0 && self.view.is_grid() => true,
+            Some(_) => opens_unselected(self.view),
+            None => false,
         }
     }
 

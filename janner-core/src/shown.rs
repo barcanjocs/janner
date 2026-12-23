@@ -199,6 +199,47 @@ mod tests {
     }
 
     #[test]
+    fn with_none_picked_a_projects_and_an_areas_keys_are_theirs_and_esc_climbs_out() {
+        use crate::control::{Key, command_for};
+        let dir = std::env::temp_dir().join(format!("janner-shown-title-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut planner = Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap();
+        let done = planner.add_project("garden a:home").unwrap();
+        planner.record(done.change).unwrap();
+        let done = planner.add("plant bulbs p:garden", None).unwrap();
+        planner.record(done.change).unwrap();
+        let garden = planner.projects()[0].id;
+        let home = planner.areas()[0].id;
+        let mut cursor = Cursor::new(&planner);
+        // The project's list, no task picked: e renames the project.
+        cursor.show_view(&planner, View::Project(Some(garden)));
+        assert!(cursor.unselected());
+        assert_eq!(
+            edits(&mut planner, &mut cursor, Pane::List),
+            Some(Purpose::Rename(garden))
+        );
+        // The area's: the area.
+        cursor.show_view(&planner, View::Area(home));
+        assert_eq!(
+            edits(&mut planner, &mut cursor, Pane::List),
+            Some(Purpose::RenameArea(home))
+        );
+        // Enter on a task goes into its details; Esc climbs back out:
+        // the task let go, then the sidebar.
+        cursor.show_view(&planner, View::Project(Some(garden)));
+        cursor.move_by(1);
+        let key = |cursor: &Cursor, key| command_for(key, Pane::List, cursor);
+        assert_eq!(key(&cursor, Key::Enter), Some(Command::PaneRight));
+        assert_eq!(key(&cursor, Key::Esc), Some(Command::Deselect));
+        assert!(cursor.step_out());
+        assert_eq!(key(&cursor, Key::Esc), Some(Command::ToSidebar));
+        // Where the list has no level above its rows: straight out.
+        cursor.show_view(&planner, View::Today);
+        assert_eq!(key(&cursor, Key::Esc), Some(Command::ToSidebar));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_details_keys_act_on_the_page_they_show() {
         let dir = std::env::temp_dir().join(format!("janner-shown-keys-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

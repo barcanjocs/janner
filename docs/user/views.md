@@ -28,6 +28,10 @@ Janner opens on the **Overview**, with the list focused.
   `Shift+Tab` the other way.
 - In the sidebar, `j` `k` move, and the list shows each entry as you go.
   `Enter` goes to its tasks, and `Backspace` back.
+- `Enter` goes in, `Esc` a level up: from the sidebar to the list, from
+  a task to its details; and back, from the details to the list, from a
+  task to its project's page (or in the week and month, to its day and
+  then the period), then out to the sidebar.
 - `1` to `8` jump to the Overview, the Inbox, Today, Tomorrow, Week,
   Month, Projects and the Dailies from anywhere (in the Dailies' list,
   `1` to `5` rate instead; the sidebar and the palette still switch).
@@ -182,9 +186,9 @@ that day and its timeline; the Month does the same.
 A calendar month, a box a day, a row a week, Monday first: from the
 Monday of its first week to the Sunday of its last, the days of the
 months around it dimmed. Each box is titled with its day (today's in the
-accent) and lists its tasks with a short mark (`○` to do, `~` in progress, `✓`
-done, `–` dropped, `●` being worked on), and `+N more` when they don't
-fit. It opens on this month with no day picked, as the week does: its
+accent) and lists its tasks, each with its box as in the lists (in the
+terminal, a short mark: `○` to do, `~` in progress, `✓` done, `–`
+dropped, `●` being worked on), and `+N more` when they don't fit. It opens on this month with no day picked, as the week does: its
 title marked, the details listing its tasks day by day. `h` `j` `k` or
 `l` pick today first, a click any day, and `Esc` goes back up a level.
 

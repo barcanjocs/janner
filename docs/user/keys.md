@@ -25,7 +25,7 @@ See [Tracking time](time.md).
 | `a` | Add a task (in the selected project, or on the selected day) |
 | `A` | Add a subtask to the selected task |
 | `c` | Capture a task to the Inbox, from anywhere, without leaving where you are |
-| `e` or `Enter` | Edit the selected task; rename the selected project |
+| `e` | Edit the selected task; rename the selected project (or, with no task picked in its list, the project or area itself) |
 | `n` | Write a note on the selected task, dated now |
 | `D` | Write or change the selected task's description (empty takes it away) |
 | `t` | Book it for today; again takes the day off (`:schedule-tomorrow` for tomorrow) |
@@ -57,9 +57,9 @@ The other task keys need the list.
 |-----|--------|
 | `Ctrl+H` / `Ctrl+L` | One pane left / right, as between Neovim windows |
 | `Tab` / `Shift+Tab` | Next / previous pane: sidebar, list, details |
-| `Enter` | Sidebar: go to its tasks |
+| `Enter` | Go in: from the sidebar to its tasks, from a task to its details |
 | `Backspace` | Back to the sidebar |
-| `Esc` | In a project's or an area's list: let go of the task, to see its page; in the week or the month, a level up (task, day, the period) |
+| `Esc` | A level up: from a task to its project's or area's page (in the week or the month, to its day, then the period), then out to the sidebar |
 | `1` … `8` | Overview, Inbox, Today, Tomorrow, Week, Month, Projects, Dailies |
 | `j` `k` or `↓` `↑` | Move down / up |
 | `g` `G` or `Home` `End` | First / last row |

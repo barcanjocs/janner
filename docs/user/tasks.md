@@ -252,9 +252,11 @@ field clears it. `e` in the sidebar still opens the whole line.
 A project opens with no task selected, so its page stays in the details
 in the list too, till `j` or `k` (or a click) picks a task; `Esc`, or a
 click on the project's name at the top of the list, lets go of it
-again. With no task selected, `D` and `n` write on the project,
-`a` adds a task to it, and a task's keys (`x`, `e`, `d`…) say to pick
-one first.
+again. With no task selected, its name at the top is marked as the
+selection, and the project's keys work on it as in the sidebar: `e`
+renames it, `D` and `n` write on it, `z` archives it, `d` deletes it,
+and `a` adds a task to it. The other task keys (`x`, `J`…) say to pick
+one first. An area's list works the same way (areas aren't archived).
 
 - `D` writes its **description**: what it's for, what done looks like,
   in Markdown, as a task's. Empty takes it away.

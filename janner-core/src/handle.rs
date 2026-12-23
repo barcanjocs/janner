@@ -162,6 +162,21 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
         .selected_task(planner)
         .filter(|_| pane != Pane::Details || cursor.on_rows(pane))
         .map(|t| t.id);
+    // With none selected in a project's or an area's list, its title is
+    // what's picked: e, d and z act on it, as from the sidebar.
+    if pane == Pane::List
+        && cursor.unselected()
+        && matches!(cursor.view, View::Project(Some(_)) | View::Area(_))
+        && matches!(command, C::Edit | C::Delete | C::Archive)
+    {
+        let here = Here {
+            planner,
+            cursor,
+            settings,
+            pane: Pane::Sidebar,
+        };
+        return handle(here, command);
+    }
     // A task's keys, with none selected (a project's page showing).
     if pane == Pane::List
         && cursor.unselected()
