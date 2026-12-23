@@ -739,7 +739,12 @@ impl Janner {
                 .when(date == today, |head| {
                     head.text_color(crate::style::accent(cx))
                 })
+                .cursor_pointer()
                 .when(selected, |head| head.bg(theme.list_active))
+                // Its hover as a task's row has it.
+                .when(!selected, |head| {
+                    head.hover(|head| head.bg(theme.list_hover))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.click_row(Some(index), 0, cx)))
                 .child(
                     div()
@@ -890,6 +895,9 @@ impl Janner {
                             (true, false) => theme.muted_foreground,
                             (false, _) => theme.border,
                         })
+                        // Its hover as a task's row has it; its tasks', theirs.
+                        .cursor_pointer()
+                        .hover(|cell| cell.bg(theme.list_hover))
                         // The day, even with one of its tasks selected (a
                         // click on the task stops at the task).
                         .on_click(
