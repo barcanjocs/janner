@@ -572,16 +572,36 @@ impl Janner {
         let theme = cx.theme().clone();
         // A subtask's task above it, dimmed: whose it is.
         if let Row::Parent(id) = row {
-            let title = self.planner.task(id).map(|t| t.title.clone());
+            let Some(task) = self.planner.task(id) else {
+                return div().into_any_element();
+            };
+            let size = if compact { 10. } else { 11. };
             return div()
-                .h(px(18.))
+                .id(ElementId::named_usize(
+                    format!("cell-parent-{day_index}"),
+                    index,
+                ))
+                .h_flex()
+                .gap_1()
                 .px_1()
-                .pl(px(if compact { 18. } else { 19. }))
+                .rounded_sm()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .children(title)
+                .cursor_pointer()
+                .hover(|line| line.bg(theme.list_hover))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.click_row(Some(day_index), index, cx);
+                }))
+                .child(self.faded_box(
+                    format!("cell-parent-mark-{day_index}-{index}"),
+                    task,
+                    size,
+                    cx,
+                ))
+                .child(task.title.clone())
                 .into_any_element();
         }
         let Row::Task(id) = row else {
@@ -1037,18 +1057,50 @@ impl Janner {
             .skip(1)
             .filter_map(|(index, row)| {
                 // A subtask's task above it, dimmed: whose it is.
+                // Its box faded, its project's dot; a click picks it.
                 if let Row::Parent(id) = row {
-                    let title = self.planner.task(*id)?.title.clone();
+                    let task = self.planner.task(*id)?;
+                    let selected = self.cursor.selected() == Some(index);
+                    let project = self.planner.project_said(task);
                     return Some(
                         div()
+                            .id(ElementId::named_usize("day-detail-parent", index))
+                            .h_flex()
+                            .gap_2()
                             .px_1()
                             .py_0p5()
-                            .pl(px(28.))
+                            .rounded_sm()
                             .text_sm()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
+                            .cursor_pointer()
                             .text_color(theme.muted_foreground)
-                            .child(title)
+                            .when(selected, |row| row.bg(theme.list_active))
+                            .hover(|row| row.bg(theme.list_hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.click_row(Some(day_index), index, cx);
+                            }))
+                            .child(self.faded_box(
+                                format!("day-detail-parent-{index}"),
+                                task,
+                                16.,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(task.title.clone()),
+                            )
+                            .when_some(project, |row, project| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_xs()
+                                        .opacity(0.7)
+                                        .child(crate::style::said(project, cx)),
+                                )
+                            })
                             .into_any_element(),
                     );
                 }

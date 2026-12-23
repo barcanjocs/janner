@@ -89,10 +89,12 @@ impl Cursor {
         self.selected.unwrap_or(0)
     }
 
-    /// Esc in the list: no row selected, in a project or an area, so the
-    /// details show its page. False elsewhere (nothing done).
+    /// Esc in the list (or a click on its title): no row selected, in a
+    /// project or an area, so the details show its page; in the week or
+    /// the month, their summary and tasks day by day. False elsewhere
+    /// (nothing done).
     pub fn deselect(&mut self) -> bool {
-        if !opens_unselected(self.view) {
+        if !opens_unselected(self.view) && !matches!(self.view, View::Week | View::Month) {
             return false;
         }
         self.selected = None;
@@ -364,6 +366,10 @@ impl Cursor {
     pub fn move_day(&mut self, delta: isize) {
         let last = self.columns.len().saturating_sub(1);
         self.week_day = self.week_day.saturating_add_signed(delta).min(last);
+        // With none selected (the summary): the day itself.
+        if self.unselected() {
+            self.selected = Some(0);
+        }
         self.move_by(0);
     }
 

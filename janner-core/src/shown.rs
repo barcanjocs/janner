@@ -40,7 +40,8 @@ impl Cursor {
                 }
                 match self.selected_row() {
                     None => view_page(),
-                    Some(Row::Task(id)) => Shown::Task(id),
+                    // A subtask's task, dimmed above it: picked, its own.
+                    Some(Row::Task(id) | Row::Parent(id)) => Shown::Task(id),
                     Some(Row::Heading(Heading::Section(id))) => Shown::Section(id),
                     Some(Row::Daily(id)) if self.view == View::Dailies => Shown::Daily(id),
                     Some(Row::Heading(Heading::Project(Some(id))))
@@ -120,6 +121,40 @@ mod tests {
         // Elsewhere, no page: the Inbox's summary from the sidebar.
         cursor.show_view(&planner, View::Project(None));
         assert_eq!(cursor.shown(Pane::Sidebar), Shown::Summary);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_week_with_none_picked_shows_its_summary_and_a_subtasks_task_its_own() {
+        let dir = std::env::temp_dir().join(format!("janner-shown-week-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut planner = Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap();
+        let done = planner.add("plan the garden", None).unwrap();
+        planner.record(done.change).unwrap();
+        let parent = done.task.unwrap();
+        let today = planner.today();
+        let done = planner
+            .add(&format!("order seeds on:{today}"), Some(parent))
+            .unwrap();
+        planner.record(done.change).unwrap();
+        let seeds = done.task.unwrap();
+        let mut cursor = Cursor::new(&planner);
+        cursor.show_view(&planner, View::Week);
+        // Esc, or a click on the title: the summary, the list keeping
+        // the keys; a day picked again with h or l.
+        assert!(cursor.deselect());
+        assert_eq!(cursor.shown(Pane::List), Shown::Summary);
+        cursor.move_day(0);
+        assert_eq!(cursor.shown(Pane::List), Shown::Day);
+        // Today's column: its heading, the subtask's task dimmed, the
+        // subtask; the dimmed one picked shows that task.
+        let column = cursor.week_day;
+        assert_eq!(
+            cursor.columns[column][1..],
+            [Row::Parent(parent), Row::Task(seeds)]
+        );
+        cursor.move_by(1);
+        assert_eq!(cursor.shown(Pane::List), Shown::Task(parent));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

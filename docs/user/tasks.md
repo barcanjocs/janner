@@ -74,8 +74,9 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
   task itself, or its dimmed name where only the subtask is listed.
 - A subtask with its own day or due date shows on that day (Today,
   Tomorrow, Week, Month) and in the Overview's groups (Missed, Overdue,
-  Needs booking, In progress), under its task's name, dimmed: there to
-  say whose it is, not counted (a click shows the task). Where its task
+  Needs booking, In progress), under its task, dimmed (its box and
+  project too): there to say whose it is, not counted; a click shows the
+  task's details. Where its task
   is listed too, it shows under it instead, once.
 - A subtask's details have its task as a field, `parent`, then its
   `project`, its task's: `e` on either (or a double click) goes there,

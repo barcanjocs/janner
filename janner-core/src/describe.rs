@@ -107,6 +107,16 @@ fn minutes_of(time: chrono::NaiveTime) -> i64 {
 }
 
 impl Planner {
+    /// `task`'s project (a subtask's, its task's) as a list names it, its
+    /// colour's dot with it.
+    pub fn project_said(&self, task: &Task) -> Option<Said> {
+        let project = self.project(self.top_of(task).project_id)?;
+        Some(Said::new(
+            project.name.clone(),
+            Tone::Project(project.color),
+        ))
+    }
+
     /// What a task line says about time: spent against the estimate
     /// (`1h10/2h`), or either alone. Time shows from a minute on, or while
     /// it runs.

@@ -1455,25 +1455,29 @@ impl App {
                 left.extend(right);
                 Line::from(left)
             }
-            // A subtask's task above it, dimmed: whose it is, its project
-            // at the end.
+            // A subtask's task above it, dimmed, its mark too: whose it
+            // is; its project at the end, in its colour.
             Row::Parent(id) => {
                 let Some(task) = self.planner.task(*id) else {
                     return Line::default();
                 };
-                let project = self
-                    .planner
-                    .project(task.project_id)
-                    .map_or(String::new(), |p| p.name.clone());
-                let room = width.saturating_sub(project.chars().count() + 6);
+                let project = self.planner.project_said(task);
+                let name = project.as_ref().map_or("", |p| p.text.as_str());
+                let mark = Span::styled(mark(task), theme::DETAIL);
+                let lead = 2 + mark.content.chars().count();
+                let room = width.saturating_sub(lead + name.chars().count() + 4);
                 let title = truncate(&task.title, room);
-                let gap = width.saturating_sub(title.chars().count() + project.chars().count() + 2);
-                Line::from(vec![
+                let gap = width.saturating_sub(lead + title.chars().count() + name.chars().count());
+                let mut spans = vec![
                     Span::raw("  "),
+                    mark,
                     Span::styled(title, theme::DETAIL),
                     Span::raw(" ".repeat(gap.max(2))),
-                    Span::styled(project, theme::DETAIL),
-                ])
+                ];
+                if let Some(project) = project {
+                    spans.push(Span::styled(project.text, tone_style(project.tone)));
+                }
+                Line::from(spans)
             }
             // The name, and its rating on the day shown as dots.
             Row::Daily(id) => {
@@ -1986,8 +1990,15 @@ impl App {
             }
             // A subtask's task above it, dimmed: whose it is.
             Row::Parent(id) => {
-                let title = self.planner.task(id).map_or("", |t| t.title.as_str());
-                Line::from(Span::styled(truncate(title, width), theme::DETAIL))
+                let Some(task) = self.planner.task(id) else {
+                    return Line::default();
+                };
+                let mark = mark(task);
+                let room = width.saturating_sub(mark.chars().count());
+                Line::from(vec![
+                    Span::styled(mark, theme::DETAIL),
+                    Span::styled(truncate(&task.title, room), theme::DETAIL),
+                ])
             }
             Row::Heading(_) | Row::Daily(_) => Line::default(),
             Row::Task(id) => {

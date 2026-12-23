@@ -831,8 +831,12 @@ impl Janner {
                     .text_xl()
                     .font_semibold()
                     .child(self.list_title());
-                // A project's or an area's name: a click shows its page.
-                match matches!(view, View::Project(Some(_)) | View::Area(_)) {
+                // A project's or an area's name: a click shows its page;
+                // the week's or the month's, its summary and tasks.
+                match matches!(
+                    view,
+                    View::Project(Some(_)) | View::Area(_) | View::Week | View::Month
+                ) {
                     // Its hover as a task's row has it, the padding for it
                     // taken back so the name stays where it was.
                     true => title
@@ -1112,10 +1116,7 @@ impl Janner {
             return div().into_any_element();
         };
         let selected = self.cursor.selected() == Some(index);
-        let project = self
-            .planner
-            .project(task.project_id)
-            .map(|p| p.name.clone());
+        let project = self.planner.project_said(task);
         div()
             .id(ElementId::named_usize("parent-row", index))
             .h_flex()
@@ -1129,8 +1130,8 @@ impl Janner {
             .when(selected, |row| row.bg(theme.list_active))
             .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.click_row(None, index, cx)))
-            // Where a task's box is: the titles line up.
-            .child(div().size(px(16.)).flex_none())
+            // Its box, faded with the rest.
+            .child(self.faded_box(format!("parent-mark-{index}"), task, 16., cx))
             .child(
                 div()
                     .flex_1()
@@ -1140,8 +1141,30 @@ impl Janner {
                     .child(task.title.clone()),
             )
             .when_some(project, |row, project| {
-                row.child(div().flex_none().text_xs().child(project))
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .opacity(0.7)
+                        .child(style::said(project, cx)),
+                )
             })
+            .into_any_element()
+    }
+
+    /// A subtask's task's box where it's dimmed above it: as anywhere
+    /// (a click ticks it), faded.
+    pub fn faded_box(
+        &self,
+        name: impl Into<SharedString>,
+        task: &janner_core::task::Task,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex_none()
+            .opacity(0.5)
+            .child(self.status_box(name, task.id, task.status, size, false, cx))
             .into_any_element()
     }
 
@@ -1156,31 +1179,15 @@ impl Janner {
             list = list.child(self.day_line(date, cx));
             for (index, row) in column.iter().enumerate().skip(1) {
                 // A subtask's task above it, dimmed.
-                if let Row::Parent(id) = row {
-                    let title = self.planner.task(*id).map(|t| t.title.clone());
-                    list = list.child(
-                        div()
-                            .px_1()
-                            .py_0p5()
-                            .pl(px(26.))
-                            .text_sm()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_color(theme.muted_foreground)
-                            .children(title),
-                    );
+                let (Row::Task(id) | Row::Parent(id)) = row else {
                     continue;
-                }
-                let Row::Task(id) = row else { continue };
+                };
+                let parent = matches!(row, Row::Parent(_));
                 let Some(task) = self.planner.task(*id) else {
                     continue;
                 };
                 let nested = self.planner.nested(&column, index);
-                let project = self
-                    .planner
-                    .project(self.planner.top_of(task).project_id)
-                    .filter(|_| !nested)
-                    .map(|p| p.name.clone());
+                let project = self.planner.project_said(task).filter(|_| !nested);
                 let line = div()
                     .id(ElementId::named_usize(format!("period-{day}"), index))
                     .h_flex()
@@ -1192,25 +1199,34 @@ impl Janner {
                     .cursor_pointer()
                     .hover(|line| line.bg(theme.list_hover))
                     .when(nested, |line| line.pl_4())
-                    .when(task.parent_id.is_some(), |line| {
+                    .when(task.parent_id.is_some() && !parent, |line| {
                         line.child(div().text_color(theme.muted_foreground).child("└"))
                     })
-                    .child(self.status_box(
-                        format!("period-mark-{day}-{index}"),
-                        task.id,
-                        task.status,
-                        14.,
-                        false,
-                        cx,
-                    ))
+                    .child(match parent {
+                        // A subtask's task above it: faded, whose it is.
+                        true => {
+                            self.faded_box(format!("period-parent-{day}-{index}"), task, 14., cx)
+                        }
+                        false => self.status_box(
+                            format!("period-mark-{day}-{index}"),
+                            task.id,
+                            task.status,
+                            14.,
+                            false,
+                            cx,
+                        ),
+                    })
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .when(task.status.is_closed(), |title| {
-                                title.line_through().text_color(theme.muted_foreground)
+                            .when(task.status.is_closed() || parent, |title| {
+                                title.text_color(theme.muted_foreground)
+                            })
+                            .when(task.status.is_closed() && !parent, |title| {
+                                title.line_through()
                             })
                             .child(task.title.clone()),
                     )
@@ -1219,8 +1235,8 @@ impl Janner {
                             div()
                                 .flex_none()
                                 .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(project),
+                                .when(parent, |p| p.opacity(0.7))
+                                .child(style::said(project, cx)),
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
