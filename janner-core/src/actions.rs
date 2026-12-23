@@ -1288,14 +1288,20 @@ mod tests {
             .task
             .unwrap();
         let rows = |p: &Planner, view| Views::new(p, false).build_rows(view);
-        // Today: the subtask on its own, its task not being on today.
+        // Today: the subtask on its own, its task not being on today,
+        // under its task's dimmed row (whose it is, not counted).
         let today_rows = rows(&tmp.planner, View::Today);
         assert_eq!(
             today_rows,
-            [Row::Heading(Heading::Day(today)), Row::Task(figures)]
+            [
+                Row::Heading(Heading::Day(today)),
+                Row::Parent(paper),
+                Row::Task(figures)
+            ]
         );
-        assert!(!tmp.planner.nested(&today_rows, 1));
+        assert!(tmp.planner.nested(&today_rows, 2));
         assert_eq!(tmp.planner.open_listed(&today_rows).len(), 1);
+        assert_eq!(tmp.planner.open_listed(&today_rows)[0].id, figures);
         // It names its project (its task's), as a task does.
         let task = tmp.planner.task(figures).unwrap().clone();
         let said = Views::new(&tmp.planner, false)
@@ -1314,7 +1320,10 @@ mod tests {
             .iter()
             .position(|r| *r == Row::Heading(Heading::Missed))
             .unwrap();
-        assert_eq!(overview[missed + 1], Row::Task(draft));
+        assert_eq!(
+            overview[missed + 1..missed + 3],
+            [Row::Parent(paper), Row::Task(draft)]
+        );
         // Its task on today too: it carries both, each listed once.
         let done = tmp.planner.book(paper, today, 23 * 60, 30).unwrap();
         tmp.planner.record(done.change).unwrap();

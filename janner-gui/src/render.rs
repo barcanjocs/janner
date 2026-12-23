@@ -936,6 +936,7 @@ impl Janner {
                             None => div().into_any_element(),
                         },
                         Row::Daily(id) => self.daily_row(index, *id, cx),
+                        Row::Parent(id) => self.parent_row(index, *id, cx),
                     });
                 }
                 // Empty: core's words for it (the same as the terminal's).
@@ -1103,6 +1104,47 @@ impl Janner {
         panel.child(content.child(self.task_details(task, cx)))
     }
 
+    /// A subtask's task above it, dimmed (`Row::Parent`): its title where
+    /// a task's is, no box, its project at the end; a click picks it.
+    fn parent_row(&self, index: usize, id: i64, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Some(task) = self.planner.task(id) else {
+            return div().into_any_element();
+        };
+        let selected = self.cursor.selected() == Some(index);
+        let project = self
+            .planner
+            .project(task.project_id)
+            .map(|p| p.name.clone());
+        div()
+            .id(ElementId::named_usize("parent-row", index))
+            .h_flex()
+            .gap_3()
+            .mx_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(theme.muted_foreground)
+            .when(selected, |row| row.bg(theme.list_active))
+            .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
+            .on_click(cx.listener(move |this, _, _, cx| this.click_row(None, index, cx)))
+            // Where a task's box is: the titles line up.
+            .child(div().size(px(16.)).flex_none())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(task.title.clone()),
+            )
+            .when_some(project, |row, project| {
+                row.child(div().flex_none().text_xs().child(project))
+            })
+            .into_any_element()
+    }
+
     /// The week's or the month's tasks in the details, day by day, to see
     /// at once (none in another view); a click selects one in its day.
     fn period_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1113,6 +1155,22 @@ impl Janner {
             let date = self.cursor.column_day(&self.planner, day);
             list = list.child(self.day_line(date, cx));
             for (index, row) in column.iter().enumerate().skip(1) {
+                // A subtask's task above it, dimmed.
+                if let Row::Parent(id) = row {
+                    let title = self.planner.task(*id).map(|t| t.title.clone());
+                    list = list.child(
+                        div()
+                            .px_1()
+                            .py_0p5()
+                            .pl(px(26.))
+                            .text_sm()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_color(theme.muted_foreground)
+                            .children(title),
+                    );
+                    continue;
+                }
                 let Row::Task(id) = row else { continue };
                 let Some(task) = self.planner.task(*id) else {
                     continue;

@@ -1249,7 +1249,7 @@ impl App {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) | Row::Daily(_) => None,
+                Row::Task(_) | Row::Daily(_) | Row::Parent(_) => None,
             });
         match row {
             Row::Heading(heading) => self.heading_line(*heading),
@@ -1257,7 +1257,7 @@ impl App {
                 Some(task) => self.task_line(task, under),
                 None => Line::default(),
             },
-            Row::Daily(_) => self.list_row_line(index, 60),
+            Row::Daily(_) | Row::Parent(_) => self.list_row_line(index, 60),
         }
     }
 
@@ -1408,7 +1408,7 @@ impl App {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) | Row::Daily(_) => None,
+                Row::Task(_) | Row::Daily(_) | Row::Parent(_) => None,
             });
         let length = |spans: &[Span]| {
             spans
@@ -1454,6 +1454,26 @@ impl App {
                 left.push(Span::raw(" ".repeat(gap.max(2))));
                 left.extend(right);
                 Line::from(left)
+            }
+            // A subtask's task above it, dimmed: whose it is, its project
+            // at the end.
+            Row::Parent(id) => {
+                let Some(task) = self.planner.task(*id) else {
+                    return Line::default();
+                };
+                let project = self
+                    .planner
+                    .project(task.project_id)
+                    .map_or(String::new(), |p| p.name.clone());
+                let room = width.saturating_sub(project.chars().count() + 6);
+                let title = truncate(&task.title, room);
+                let gap = width.saturating_sub(title.chars().count() + project.chars().count() + 2);
+                Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(title, theme::DETAIL),
+                    Span::raw(" ".repeat(gap.max(2))),
+                    Span::styled(project, theme::DETAIL),
+                ])
             }
             // The name, and its rating on the day shown as dots.
             Row::Daily(id) => {
@@ -1963,6 +1983,11 @@ impl App {
                     truncate(&day.format("%a %-d").to_string(), width),
                     style,
                 ))
+            }
+            // A subtask's task above it, dimmed: whose it is.
+            Row::Parent(id) => {
+                let title = self.planner.task(id).map_or("", |t| t.title.as_str());
+                Line::from(Span::styled(truncate(title, width), theme::DETAIL))
             }
             Row::Heading(_) | Row::Daily(_) => Line::default(),
             Row::Task(id) => {

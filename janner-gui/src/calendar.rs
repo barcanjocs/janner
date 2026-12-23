@@ -570,6 +570,20 @@ impl Janner {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        // A subtask's task above it, dimmed: whose it is.
+        if let Row::Parent(id) = row {
+            let title = self.planner.task(id).map(|t| t.title.clone());
+            return div()
+                .h(px(18.))
+                .px_1()
+                .pl(px(if compact { 18. } else { 19. }))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .children(title)
+                .into_any_element();
+        }
         let Row::Task(id) = row else {
             return div().into_any_element();
         };
@@ -1022,6 +1036,22 @@ impl Janner {
             .enumerate()
             .skip(1)
             .filter_map(|(index, row)| {
+                // A subtask's task above it, dimmed: whose it is.
+                if let Row::Parent(id) = row {
+                    let title = self.planner.task(*id)?.title.clone();
+                    return Some(
+                        div()
+                            .px_1()
+                            .py_0p5()
+                            .pl(px(28.))
+                            .text_sm()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_color(theme.muted_foreground)
+                            .child(title)
+                            .into_any_element(),
+                    );
+                }
                 let Row::Task(id) = row else { return None };
                 let task = self.planner.task(*id)?;
                 let nested = self.planner.nested(&column, index);

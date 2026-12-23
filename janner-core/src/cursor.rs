@@ -500,7 +500,9 @@ impl Cursor {
     /// section's heading, and in an area a project's (its page).
     fn pickable(&self, i: usize) -> bool {
         match self.rows.get(i) {
-            Some(Row::Task(_) | Row::Daily(_) | Row::Heading(Heading::Section(_))) => true,
+            Some(
+                Row::Task(_) | Row::Daily(_) | Row::Parent(_) | Row::Heading(Heading::Section(_)),
+            ) => true,
             Some(Row::Heading(Heading::Project(Some(_)))) => matches!(self.view, View::Area(_)),
             _ => false,
         }
@@ -520,7 +522,8 @@ impl Cursor {
 
     pub fn selected_task<'a>(&self, planner: &'a Planner) -> Option<&'a Task> {
         match self.selected_row()? {
-            Row::Task(id) => planner.task(id),
+            // A subtask's task, dimmed above it: picked, it's that.
+            Row::Task(id) | Row::Parent(id) => planner.task(id),
             Row::Heading(_) | Row::Daily(_) => None,
         }
     }
@@ -534,7 +537,7 @@ impl Cursor {
             .rev()
             .find_map(|row| match row {
                 Row::Heading(heading) => Some(*heading),
-                Row::Task(_) | Row::Daily(_) => None,
+                Row::Task(_) | Row::Daily(_) | Row::Parent(_) => None,
             })
     }
 

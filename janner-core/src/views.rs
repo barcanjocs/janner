@@ -207,6 +207,11 @@ pub enum Row {
     Task(i64),
     /// A daily, in the Dailies.
     Daily(i64),
+    /// A subtask's task, dimmed above it where the subtask is listed and
+    /// its task isn't (on its day, under Missed), so its `└` points at
+    /// its own task: there to say whose it is, not counted; picked, its
+    /// details.
+    Parent(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -499,8 +504,27 @@ impl<'a> Views<'a> {
         tasks: impl IntoIterator<Item = &'t Task>,
     ) {
         rows.push(Row::Heading(heading));
-        for task in tasks {
-            self.push_task(rows, task);
+        let tasks = tasks.into_iter().collect::<Vec<_>>();
+        let mut pushed = HashSet::new();
+        for (i, task) in tasks.iter().enumerate() {
+            if !pushed.insert(task.id) {
+                continue;
+            }
+            let Some(parent) = task.parent_id else {
+                self.push_task(rows, task);
+                continue;
+            };
+            // On its own: its task above it, dimmed, and its siblings
+            // here with it under that.
+            rows.push(Row::Parent(parent));
+            rows.push(Row::Task(task.id));
+            for sibling in tasks[i + 1..]
+                .iter()
+                .filter(|t| t.parent_id == Some(parent))
+            {
+                pushed.insert(sibling.id);
+                rows.push(Row::Task(sibling.id));
+            }
         }
     }
 

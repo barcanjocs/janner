@@ -423,29 +423,27 @@ impl Planner {
     }
 
     /// Whether `rows[index]` is a subtask drawn under its task: right
-    /// after it (or its other subtasks), as a project's list has them;
-    /// else it's listed on its own (on its own day, under Missed…), and
-    /// drawn as a task, its task named.
+    /// after it (or its other subtasks), as a project's list has them, or
+    /// after its task's dimmed row (`Row::Parent`) where it's listed on
+    /// its own (on its day, under Missed…).
     pub fn nested(&self, rows: &[crate::views::Row], index: usize) -> bool {
-        let Some(crate::views::Row::Task(id)) = rows.get(index) else {
-            return false;
+        self.nested_under(rows, index).is_some()
+    }
+
+    /// What `rows[index]`, a subtask, is drawn under: `Some(true)` its
+    /// task's row, `Some(false)` its task's dimmed one; `None` neither.
+    fn nested_under(&self, rows: &[crate::views::Row], index: usize) -> Option<bool> {
+        use crate::views::Row;
+        let Some(Row::Task(id)) = rows.get(index) else {
+            return None;
         };
-        let Some(parent) = self.task(*id).and_then(|t| t.parent_id) else {
-            return false;
-        };
-        rows[..index]
-            .iter()
-            .rev()
-            .find_map(|row| match row {
-                crate::views::Row::Task(t) if *t == parent => Some(true),
-                crate::views::Row::Task(t)
-                    if self.task(*t).is_some_and(|t| t.parent_id == Some(parent)) =>
-                {
-                    None
-                }
-                _ => Some(false),
-            })
-            .unwrap_or(false)
+        let parent = self.task(*id)?.parent_id?;
+        rows[..index].iter().rev().find_map(|row| match row {
+            Row::Task(t) if *t == parent => Some(Some(true)),
+            Row::Parent(t) if *t == parent => Some(Some(false)),
+            Row::Task(t) if self.task(*t).is_some_and(|t| t.parent_id == Some(parent)) => None,
+            _ => Some(None),
+        })?
     }
 
     /// The open tasks `rows` count in "N open": each listed as a task,
@@ -456,10 +454,12 @@ impl Planner {
             .enumerate()
             .filter_map(|(i, row)| match row {
                 crate::views::Row::Task(id) => self.task(*id).map(|t| (i, t)),
-                crate::views::Row::Heading(_) | crate::views::Row::Daily(_) => None,
+                _ => None,
             })
+            // A subtask under its task's dimmed row is listed on its own.
             .filter(|(i, t)| {
-                !t.status.is_closed() && (self.counts_open(t) || !self.nested(rows, *i))
+                !t.status.is_closed()
+                    && (self.counts_open(t) || self.nested_under(rows, *i) != Some(true))
             })
             .map(|(_, t)| t)
             .collect()
