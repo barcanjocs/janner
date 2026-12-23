@@ -1633,7 +1633,8 @@ impl App {
                     .columns
                     .get(index)
                     .map_or(&[][..], Vec::as_slice);
-                let selected = index == self.cursor.week_day;
+                // With none picked (the title clicked), the month is.
+                let selected = index == self.cursor.week_day && !self.cursor.unselected();
                 let title_style = match day {
                     _ if day == self.planner.today() => theme::TITLE,
                     _ if day.month() != first.month() => theme::BORDER,

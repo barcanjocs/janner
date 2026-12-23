@@ -855,7 +855,8 @@ impl Janner {
                 let index = week * 7 + weekday;
                 let day = start + chrono::Days::new(index as u64);
                 let column = columns.get(index).cloned().unwrap_or_default();
-                let selected = self.cursor.week_day == index;
+                // With none picked (the title clicked), the month is.
+                let selected = self.cursor.week_day == index && !self.cursor.unselected();
                 const SHOWN: usize = 4;
                 // The day's meetings first, by time (all-day ones before),
                 // then its tasks, four in all.
