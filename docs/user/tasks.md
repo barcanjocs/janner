@@ -70,6 +70,7 @@ task). Subtasks go one level deep: a subtask has no subtasks of its own.
   task to another project moves its subtasks too.
 - A subtask can't repeat; its task can.
 - A task shows how many of its subtasks are finished, like `1/3`.
+- In a list, a subtask is marked `└`: under its task, or on its own.
 - A subtask with its own day or due date shows on that day (Today,
   Tomorrow, Week, Month) and in the Overview's groups (Missed, Overdue,
   Needs booking, In progress) on its own, as a task, naming its project.

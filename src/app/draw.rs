@@ -251,10 +251,10 @@ impl App {
             _ => self.draw_list(frame, inner),
         }
         match details {
-            // The month's: the selected day, to book on (not focusable);
-            // the week's too while the day itself is selected, a task's
-            // details otherwise.
-            Some(area) if self.shows_day() => {
+            // The week's or the month's selected day (its heading picked
+            // in the list), to book on (not focusable); from the sidebar,
+            // the summary and the tasks day by day (core's `shown`).
+            Some(area) if self.shown() == Shown::Day => {
                 self.details_shown.set(false);
                 self.draw_day(frame, area);
             }
@@ -709,10 +709,6 @@ impl App {
         frame.render_widget(Paragraph::new(lines).wrap(Default::default()), area);
     }
 
-    fn shows_day(&self) -> bool {
-        self.cursor.shows_day()
-    }
-
     fn selected_day(&self) -> chrono::NaiveDate {
         self.cursor.selected_day(&self.planner)
     }
@@ -806,7 +802,7 @@ impl App {
                 self.task_details(task, width)
             }
             Shown::Task(_) | Shown::Day | Shown::Summary => {
-                return frame.render_widget(Paragraph::new(self.view_summary()), inner);
+                return frame.render_widget(Paragraph::new(self.view_summary(width)), inner);
             }
         };
         // The selected item highlighted while the pane is focused.
@@ -1205,7 +1201,7 @@ impl App {
 
     /// What the view lists, in a few words (see core's `Views::summary`);
     /// Today's day line after a blank one.
-    fn view_summary(&self) -> Vec<Line<'_>> {
+    fn view_summary(&self, width: usize) -> Vec<Line<'_>> {
         let rows = match self.cursor.view {
             View::Week | View::Month => self.cursor.columns.concat(),
             _ => self.cursor.rows.clone(),
@@ -1223,6 +1219,19 @@ impl App {
                 _ => tone_style(part.tone),
             };
             lines.push(Line::from(Span::styled(part.text, style)));
+        }
+        // The week's or the month's tasks, day by day, to see at once.
+        for day in self.cursor.period_days(&self.planner) {
+            let column = &self.cursor.columns[day];
+            let date = self.cursor.column_day(&self.planner, day);
+            lines.push(Line::default());
+            lines.push(Line::from(Span::styled(
+                janner_core::days::day_heading(date, self.planner.today()),
+                theme::HEADING,
+            )));
+            for i in 1..column.len() {
+                lines.push(self.day_task_line(column, i, width, false));
+            }
         }
         lines
     }
@@ -1352,10 +1361,11 @@ impl App {
         nested: bool,
     ) -> (Vec<Span<'a>>, Vec<Span<'a>>) {
         // A subtask hangs off its task; on its own (on its day, under
-        // Missed), it's listed as a task, its task named.
-        let indent = match nested {
-            true => "  └ ",
-            false => "  ",
+        // Missed), it's listed as a task, marked as a subtask still.
+        let indent = match (nested, task.parent_id.is_some()) {
+            (true, _) => "  └ ",
+            (false, true) => "└ ",
+            (false, false) => "  ",
         };
         let title_style = match task.status {
             _ if task.status.is_closed() => theme::CLOSED,
@@ -1959,7 +1969,8 @@ impl App {
                 let Some(task) = self.planner.task(id) else {
                     return Line::default();
                 };
-                let indent = if nested { " " } else { "" };
+                // A subtask's mark, in the room an indent took.
+                let indent = if task.parent_id.is_some() { "└" } else { "" };
                 let late = !nested && overdue(task, self.planner.local_now().naive_local());
                 let mark_style = match late {
                     true => Style::new().fg(theme::BAD),
@@ -1974,7 +1985,8 @@ impl App {
                     Status::Doing => theme::VALUE,
                     _ => Style::new(),
                 };
-                let room = width.saturating_sub(indent.len() + mark.content.chars().count());
+                let room =
+                    width.saturating_sub(indent.chars().count() + mark.content.chars().count());
                 Line::from(vec![
                     Span::raw(indent),
                     mark,

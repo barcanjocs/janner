@@ -690,7 +690,7 @@ impl Janner {
             .py_1()
             .rounded_md()
             .cursor_pointer()
-            .when(nested, |row| row.pl_8())
+            .when(nested, |row| row.pl_5())
             .when(selected, |row| match self.pane {
                 // The details on a project's page, not on this task.
                 Pane::Details if self.scope().is_some() => row.bg(theme.muted.opacity(0.6)),
@@ -724,6 +724,16 @@ impl Janner {
                             this.dropped_on_task(dragged.id, id, window, cx)
                         },
                     ))
+            })
+            // A subtask's mark, under its task or on its own.
+            .when(task.parent_id.is_some(), |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .mr_neg_1()
+                        .text_color(theme.muted_foreground)
+                        .child("└"),
+                )
             })
             .child(self.status_mark("done", id, task.status, cx))
             // The title keeps room for a few words; the details give way
@@ -1054,16 +1064,87 @@ impl Janner {
                 _ => self.cursor.rows.clone(),
             };
             let said = self.views().summary(self.cursor.view, &rows);
-            return panel.child(content.child(div().v_flex().gap_1().children(
-                said.into_iter().enumerate().map(|(i, said)| {
+            let summary = div()
+                .v_flex()
+                .gap_1()
+                .children(said.into_iter().enumerate().map(|(i, said)| {
                     div()
                         .when(i == 0, |line| line.text_lg().font_semibold())
                         .text_color(style::tone(said.tone, cx))
                         .child(said.text)
-                }),
-            )));
+                }));
+            return panel.child(content.child(summary).child(self.period_list(cx)));
         };
         panel.child(content.child(self.task_details(task, cx)))
+    }
+
+    /// The week's or the month's tasks in the details, day by day, to see
+    /// at once (none in another view); a click selects one in its day.
+    fn period_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let mut list = div().v_flex().pt_2();
+        for day in self.cursor.period_days(&self.planner) {
+            let column = self.cursor.columns[day].clone();
+            let date = self.cursor.column_day(&self.planner, day);
+            list = list.child(self.day_line(date, cx));
+            for (index, row) in column.iter().enumerate().skip(1) {
+                let Row::Task(id) = row else { continue };
+                let Some(task) = self.planner.task(*id) else {
+                    continue;
+                };
+                let nested = self.planner.nested(&column, index);
+                let project = self
+                    .planner
+                    .project(self.planner.top_of(task).project_id)
+                    .filter(|_| !nested)
+                    .map(|p| p.name.clone());
+                let line = div()
+                    .id(ElementId::named_usize(format!("period-{day}"), index))
+                    .h_flex()
+                    .gap_2()
+                    .px_1()
+                    .py_0p5()
+                    .rounded_sm()
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|line| line.bg(theme.list_hover))
+                    .when(nested, |line| line.pl_4())
+                    .when(task.parent_id.is_some(), |line| {
+                        line.child(div().text_color(theme.muted_foreground).child("└"))
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(theme.muted_foreground)
+                            .child(janner_core::describe::mark(task.status)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .when(task.status.is_closed(), |title| {
+                                title.line_through().text_color(theme.muted_foreground)
+                            })
+                            .child(task.title.clone()),
+                    )
+                    .when_some(project, |line, project| {
+                        line.child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(project),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.click_row(Some(day), index, cx);
+                    }));
+                list = list.child(line);
+            }
+        }
+        list
     }
 
     /// A day heading in the details: "Today", "Yesterday", "Sun 22 Nov".

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate};
 
 use crate::planner::Planner;
 use crate::task::Task;
@@ -543,6 +543,25 @@ impl Cursor {
     /// a task selected shows the task.
     pub fn shows_day(&self) -> bool {
         matches!(self.view, View::Week | View::Month) && self.selected == Some(0)
+    }
+
+    /// The week's or the month's days (by column) that hold tasks, for
+    /// the details' list of them: the week's seven, the month's own (not
+    /// the days of the months either side its grid shows).
+    pub fn period_days(&self, planner: &Planner) -> Vec<usize> {
+        let month = match self.view {
+            View::Week => None,
+            View::Month => Some(month_grid(planner.today(), self.month_offset).0.month()),
+            _ => return Vec::new(),
+        };
+        (0..self.columns.len())
+            .filter(|&i| month.is_none_or(|m| self.column_day(planner, i).month() == m))
+            .filter(|&i| {
+                self.columns[i]
+                    .iter()
+                    .any(|row| matches!(row, Row::Task(_)))
+            })
+            .collect()
     }
 
     /// The day selected in the week or the month.

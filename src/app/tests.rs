@@ -3378,3 +3378,41 @@ fn a_subtasks_task_is_its_parent_field_wrapped_and_opened_to_go_there() {
     assert!(t.app.input.is_none());
     assert_eq!(t.app.selected_task().map(|t| t.id), Some(parent));
 }
+
+#[test]
+fn the_weeks_details_list_its_tasks_day_by_day() {
+    let mut t = TestApp::new();
+    t.add("plan the garden p:home on:today");
+    let parent = t.app.planner.tasks()[0].id;
+    t.add("water the beds p:home");
+    let water = t
+        .app
+        .planner
+        .tasks()
+        .iter()
+        .find(|t| t.title == "water the beds")
+        .unwrap()
+        .id;
+    // A subtask on its own day: listed on its own, marked.
+    let today = t.app.planner.today().to_string();
+    let done = t
+        .app
+        .planner
+        .add(&format!("order seeds on:{today}"), Some(water))
+        .unwrap();
+    t.app.planner.record(done.change).unwrap();
+    t.app.cursor.rebuild(&t.app.planner, true);
+    t.app.show_view(View::Week);
+    t.app.focus = Pane::Sidebar;
+    let screen = t.screen_at(160, 40);
+    let details = |line: &str| line.rsplit('│').nth(1).unwrap_or("").to_string();
+    let lines = screen.lines().map(details).collect::<Vec<_>>();
+    let at = |text: &str| lines.iter().position(|l| l.contains(text));
+    let (heading, plan, seeds) = (at("Today"), at("plan the garden"), at("└[ ] order seeds"));
+    assert!(
+        heading.is_some() && plan.is_some() && seeds.is_some(),
+        "{screen}"
+    );
+    assert!(heading < plan && plan < seeds, "{screen}");
+    let _ = parent;
+}

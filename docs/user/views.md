@@ -158,6 +158,10 @@ accent. It opens on this week, on the selected task's day (or today's).
 - `]` and `[` go to the next and previous week.
 - `a` adds a task for the selected day.
 
+With the sidebar on the week, the details list its tasks day by day,
+each day with tasks under its heading, to see the week at once; a click
+on one selects it in its day. The month's do the same for its own days.
+
 Unlike Today, a task stays on its days in the week after they pass; past
 its due date, its mark turns red. Each day is a column: the day at the
 top with what's booked on it, its tasks under that, and the rest of the
