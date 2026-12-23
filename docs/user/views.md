@@ -179,7 +179,9 @@ Monday of its first week to the Sunday of its last, the days of the
 months around it dimmed. Each box is titled with its day (today's in the
 accent) and lists its tasks with a short mark (`○` to do, `~` in progress, `✓`
 done, `–` dropped, `●` being worked on), and `+N more` when they don't
-fit. It opens on this month, on the selected task's day (or today's).
+fit. It opens on this month with no day picked, the details listing its
+tasks day by day; `j` or `k` picks today, `h` `l` the day before or
+after it, and a click any day.
 
 - `h` `l` or `←` `→` move between days.
 - `j` `k` move through a day's tasks, and past the last or first to the

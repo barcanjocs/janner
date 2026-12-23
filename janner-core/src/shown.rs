@@ -158,6 +158,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn the_month_opens_with_no_day_picked() {
+        let dir = std::env::temp_dir().join(format!("janner-shown-month-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut planner = Planner::new(Db::open_at(&dir.join("janner.db")).unwrap()).unwrap();
+        let today = planner.today();
+        let done = planner
+            .add(&format!("water the plants on:{today}"), None)
+            .unwrap();
+        planner.record(done.change).unwrap();
+        let mut cursor = Cursor::new(&planner);
+        // Even on a task that's in the month: the month, not its day.
+        cursor.select(Row::Task(done.task.unwrap()), false);
+        cursor.show_view(&planner, View::Month);
+        assert!(cursor.unselected());
+        assert_eq!(cursor.shown(Pane::List), Shown::Summary);
+        // j picks today, its heading.
+        cursor.move_by(1);
+        assert_eq!(cursor.selected_day(&planner), today);
+        assert_eq!(cursor.shown(Pane::List), Shown::Day);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What `e` opens: what it acts on, as `d` and `z` do.
     fn edits(planner: &mut Planner, cursor: &mut Cursor, pane: Pane) -> Option<Purpose> {
         let mut settings = Settings::default();

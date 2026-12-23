@@ -1612,9 +1612,9 @@ fn the_month_is_a_box_a_day() {
     assert_eq!(start, week_start(first, 0));
     // On today's box: its tasks, and a adds there.
     assert_eq!(t.app.cursor.columns[t.app.cursor.week_day].len(), 3);
-    // It opened on the task last selected; g goes to the day itself.
-    assert_eq!(t.app.selected_task().unwrap().title, "plan");
-    t.keys("gj");
+    // It opened with no day picked; j picks today, then its first task.
+    assert!(t.app.cursor.unselected());
+    t.keys("jj");
     assert_eq!(t.app.selected_task().unwrap().title, "water plants");
     t.keys("a");
     assert_eq!(t.app.input.as_ref().unwrap().text, " on:today");
@@ -2356,9 +2356,11 @@ fn the_calendars_details_are_the_task_or_the_day() {
     t.app.cursor.select_at(0);
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("1 task"), "{screen}");
-    // The month as the week: on a task, the task; on the day, the day.
+    // The month opens with no day picked; then as the week: on a task,
+    // the task; on the day, the day.
     t.keys("6");
-    assert_ne!(t.app.cursor.selected(), Some(0));
+    assert!(t.app.cursor.unselected());
+    t.keys("jj");
     let screen = t.screen_at(160, 40);
     assert!(screen.contains("est       1h"), "{screen}");
     t.app.cursor.select_at(0);

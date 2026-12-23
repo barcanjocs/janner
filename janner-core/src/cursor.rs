@@ -51,7 +51,7 @@ pub struct Cursor {
 /// Whether `view` opens with no row selected: a project's or an area's,
 /// which has a page to show instead.
 fn opens_unselected(view: View) -> bool {
-    matches!(view, View::Project(Some(_)) | View::Area(_))
+    matches!(view, View::Project(Some(_)) | View::Area(_) | View::Month)
 }
 
 impl Cursor {
@@ -94,7 +94,7 @@ impl Cursor {
     /// the month, their summary and tasks day by day. False elsewhere
     /// (nothing done).
     pub fn deselect(&mut self) -> bool {
-        if !opens_unselected(self.view) && !matches!(self.view, View::Week | View::Month) {
+        if !opens_unselected(self.view) && self.view != View::Week {
             return false;
         }
         self.selected = None;
@@ -329,7 +329,8 @@ impl Cursor {
         self.rows = self.views(planner).build_rows(view);
         self.columns = self.build_grid(planner);
         match self.view_task {
-            // A project or an area opens on itself, its page.
+            // A project or an area opens on itself, its page; the month
+            // on its summary, no day picked.
             _ if opens_unselected(view) => self.selected = None,
             Some(id) => self.select(Row::Task(id), false),
             None => self.move_by(0),
