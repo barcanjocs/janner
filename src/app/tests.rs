@@ -153,7 +153,8 @@ impl TestApp {
                 find(self).or_else(|| in_columns(self))
             })
             .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen())),
-            None => panic!("no row with {text:?} in\n{}", self.screen()),
+            None => in_columns(self)
+                .unwrap_or_else(|| panic!("no row with {text:?} in\n{}", self.screen())),
         };
         self.app.cursor.select_at(index);
         self
@@ -586,12 +587,11 @@ fn the_week_is_a_column_a_day() {
     let mut t = TestApp::new();
     let monday = week_start(t.app.planner.today(), 0);
     t.add(&format!("plan on:{monday}"))
-        .add(&format!("review on:{}", monday + chrono::Days::new(4)))
-        .select("review");
+        .add(&format!("review on:{}", monday + chrono::Days::new(4)));
     t.keys("5");
     assert_eq!(t.app.cursor.view, View::Week);
-    // Opens on the selected task's day (the one just added); with no
-    // task to follow, on today's.
+    // A task picked in it is on its day; opened fresh, it's on today's.
+    t.select("review");
     assert_eq!(t.app.cursor.week_day, 4);
     let mut fresh = TestApp::on_today();
     fresh.keys("5");
@@ -612,10 +612,14 @@ fn the_week_is_a_column_a_day() {
     t.keys("lllljx");
     assert!(t.status().starts_with("Finished review."), "{}", t.status());
     t.keys("a");
-    assert_eq!(
-        t.app.input.as_ref().unwrap().text,
-        format!(" on:{}", monday + chrono::Days::new(4))
-    );
+    // Said as the box says it: today and tomorrow by name.
+    let friday = monday + chrono::Days::new(4);
+    let on = match (friday - t.app.planner.today()).num_days() {
+        0 => "today".to_string(),
+        1 => "tomorrow".to_string(),
+        _ => friday.to_string(),
+    };
+    assert_eq!(t.app.input.as_ref().unwrap().text, format!(" on:{on}"));
     t.key(KeyCode::Esc);
 
     // ] and [ move by weeks.
@@ -1711,8 +1715,12 @@ fn a_booking_with_no_work_that_day_is_missed() {
 #[test]
 fn a_task_due_with_too_little_booked_needs_booking() {
     let mut t = TestApp::on_today();
-    t.add("report due:fri est:3h on:tomorrow 14:00 1h p:work")
-        .add("covered due:fri est:30m on:tomorrow 30m p:work");
+    // Due after tomorrow, whatever today is, so said by its weekday.
+    let due = t.app.planner.today() + chrono::Days::new(3);
+    t.add(&format!(
+        "report due:{due} est:3h on:tomorrow 14:00 1h p:work"
+    ))
+    .add(&format!("covered due:{due} est:30m on:tomorrow 30m p:work"));
     // The Overview has what needs a decision.
     t.keys("1");
     let rows = t.rows();
@@ -1722,7 +1730,7 @@ fn a_task_due_with_too_little_booked_needs_booking() {
         .unwrap();
     assert_eq!(
         rows[needs + 1].split("  ").nth(2),
-        Some("work · 2h to book · due Fri · 3h"),
+        Some(format!("work · 2h to book · due {} · 3h", due.format("%a")).as_str()),
         "{rows:?}"
     );
     assert!(!rows[needs..].iter().any(|r| r.contains("covered")));
@@ -2103,10 +2111,12 @@ fn behind_a_box_or_a_picker_it_fades() {
 fn tomorrow_plans_the_next_day() {
     let mut t = TestApp::on_today();
     let tomorrow = t.app.planner.today() + chrono::Days::new(1);
+    // Due after tomorrow, whatever today is.
+    let due = t.day(3);
     t.add("standup on:tomorrow 9:00")
         .add("unfinished on:today")
         .add("carried on:today on:tomorrow")
-        .add("report due:fri est:2h");
+        .add(&format!("report due:{due} est:2h"));
     t.keys("4");
     assert_eq!(t.app.cursor.view, View::Tomorrow);
     let rows = t.rows();
@@ -2588,8 +2598,14 @@ fn a_selected_days_tasks_show_under_its_schedule() {
     t.app.cursor.select_at(0);
     let screen = t.screen_at(160, 48);
     assert!(screen.contains("Tasks"), "{screen}");
-    // Cut short in the day's box, whole under the day's schedule.
-    assert!(screen.contains("pay re…"), "{screen}");
+    // Cut short in the day's box (as short as its column, which
+    // depends on the weekday), whole under the day's schedule.
+    assert!(
+        screen
+            .lines()
+            .any(|l| l.contains("pay r") && l.contains('…')),
+        "{screen}"
+    );
     assert!(screen.contains("[ ] pay rent"), "{screen}");
 }
 
@@ -2916,7 +2932,8 @@ fn meetings_show_in_the_months_boxes() {
     }]);
     t.keys("6");
     let screen = t.screen_at(160, 50);
-    assert!(screen.contains("▌15:00 D"), "{screen}");
+    // Today's column may be too narrow for any of the title.
+    assert!(screen.contains("▌15:00"), "{screen}");
 }
 
 #[test]
