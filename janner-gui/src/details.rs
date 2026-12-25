@@ -549,9 +549,11 @@ impl Janner {
             _ => base,
         });
         let janner = cx.weak_entity();
+        // Selectable: a drag picks words to copy (Cmd+C), without
+        // opening the editor.
         TextView::markdown(id, text.clone())
             .style(style)
-            .selectable(false)
+            .selectable(true)
             .on_task_toggle(move |event, window, cx| {
                 let marker = event.marker_range();
                 let Some((before, after)) = text.get(..marker.start).zip(text.get(marker.end..))

@@ -360,6 +360,10 @@ paste keeps its line breaks. `Enter` saves. Some terminals send
 `Alt+Enter` starts a new line (with Option set to act as Meta). kitty,
 Ghostty, WezTerm and recent iTerm2 tell them apart.
 
+In the desktop app, a note's text (and a description's) can be selected:
+drag across it, then `Cmd+C` copies it. A double click still opens the
+note to edit.
+
 In the details, pick a note and `e` rewrites it (it keeps its date);
 saving it empty deletes it. `u` undoes either.
 
