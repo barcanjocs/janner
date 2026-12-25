@@ -85,6 +85,11 @@ impl Janner {
                                     s.replace_text_in_range(None, &fix.text, window, cx);
                                     s.set_selected_range(fix.cursor..fix.cursor, cx);
                                 });
+                                // The fix's own Change comes next: with the
+                                // text as it left it, it reads as no edit.
+                                // Else its `*` looks typed and doubles again,
+                                // forever.
+                                this.note_text = state.read(cx).value().to_string();
                             }
                             cx.notify();
                         }
