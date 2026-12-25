@@ -4,6 +4,8 @@
 //! (its text and cursor, drawn their way) and applying `After` to their
 //! panes.
 
+use chrono::NaiveDate;
+
 use crate::actions::Done;
 use crate::db::DbError;
 use crate::details::{Field, PageField};
@@ -93,6 +95,14 @@ impl Purpose {
         }
     }
 
+    /// A due date's box: a month under it picks the day by mouse too.
+    pub fn takes_day(self) -> bool {
+        matches!(
+            self,
+            Purpose::Field(_, Field::Due) | Purpose::ProjectField(_, PageField::Due)
+        )
+    }
+
     /// A note: Shift+Enter breaks the line, and a paste keeps its line
     /// breaks. Everything else is one line.
     pub fn multiline(self) -> bool {
@@ -156,7 +166,10 @@ impl Purpose {
                 "Enter saves · Esc cancels · empty clears · a day, a time, a length, commas between"
             }
             Purpose::Field(_, Field::Due) => {
-                "Enter saves · Esc cancels · empty clears · a day, and a time if it has one"
+                "Enter saves · Esc cancels · empty clears · a day (or a click on one), and a time if it has one"
+            }
+            Purpose::ProjectField(_, PageField::Due) => {
+                "Enter saves · Esc cancels · empty clears · a day, or a click on one"
             }
             Purpose::Field(..) => "Enter saves · Esc cancels · empty clears",
             Purpose::ProjectField(_, PageField::Name) => "Enter saves · Esc cancels",
@@ -166,7 +179,6 @@ impl Purpose {
             Purpose::ProjectField(_, PageField::Area) => {
                 "Enter saves · Esc cancels · empty clears · a new name makes the area"
             }
-            Purpose::ProjectField(..) => "Enter saves · Esc cancels · empty clears",
             Purpose::AddDaily
             | Purpose::RenameDaily(_)
             | Purpose::AddSection(_)
@@ -271,5 +283,57 @@ impl Planner {
                 None => After::Nothing,
             },
         }
+    }
+}
+
+/// The day a due date's line says, if its first word reads as one.
+pub fn typed_day(text: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let first = text.split_whitespace().next()?;
+    crate::quick_add::parse_date(first, today).ok()
+}
+
+/// A due date's line with `day` picked on the month: the day in place
+/// of its first word (or before a time written alone), a time kept.
+pub fn with_day(text: &str, day: NaiveDate) -> String {
+    let mut words = text.split_whitespace().peekable();
+    if words
+        .peek()
+        .is_some_and(|w| crate::quick_add::parse_time(w).is_none())
+    {
+        words.next();
+    }
+    std::iter::once(day.format("%Y-%m-%d").to_string())
+        .chain(words.map(str::to_string))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn a_due_line_says_its_day() {
+        let today = day("2026-12-25");
+        assert_eq!(
+            typed_day("2027-01-03 17:00", today),
+            Some(day("2027-01-03"))
+        );
+        assert_eq!(typed_day("tomorrow", today), Some(day("2026-12-26")));
+        assert_eq!(typed_day("", today), None);
+        assert_eq!(typed_day("soon", today), None);
+    }
+
+    #[test]
+    fn a_day_picked_keeps_the_time() {
+        let picked = day("2027-01-08");
+        assert_eq!(with_day("", picked), "2027-01-08");
+        assert_eq!(with_day("fri", picked), "2027-01-08");
+        assert_eq!(with_day("fri 17:00", picked), "2027-01-08 17:00");
+        assert_eq!(with_day("17:00", picked), "2027-01-08 17:00");
     }
 }

@@ -1,6 +1,7 @@
 //! The input box: opened for a purpose, its activity completion, and
 //! saved (core's `save_input`), or its settings lines kept.
 
+use chrono::NaiveDate;
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::*;
 use janner_core::details::{Field, Item};
@@ -24,6 +25,9 @@ pub struct LineBox {
     pub error: Option<String>,
     /// The `@` word Tab last completed, so the next Tab cycles on.
     completion: Option<Completion>,
+    /// A due date's box: months browsed from the one its day is in
+    /// (today's, with none typed); typing goes back to it.
+    pub month_shift: i64,
 }
 
 struct Completion {
@@ -107,11 +111,16 @@ impl Janner {
                     state.set_selected_range(at..at, cx);
                     state.focus(window, cx);
                 });
-                let sub = cx.subscribe_in(&state, window, |this, _, event, window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        this.submit(window, cx);
-                    }
-                });
+                let sub =
+                    cx.subscribe_in(&state, window, |this, _, event, window, cx| match event {
+                        InputEvent::PressEnter { .. } => this.submit(window, cx),
+                        InputEvent::Change => {
+                            if let Some(line) = this.line.as_mut() {
+                                line.month_shift = 0;
+                            }
+                        }
+                        _ => {}
+                    });
                 self._subscriptions.push(sub);
                 Editor::Line(state)
             }
@@ -121,7 +130,36 @@ impl Janner {
             editor,
             error: None,
             completion: None,
+            month_shift: 0,
         });
+        cx.notify();
+    }
+
+    /// A day clicked on a due date's month: the box's line says it, a
+    /// time it had kept, ready to save.
+    pub fn pick_due_day(&mut self, day: NaiveDate, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Editor::Line(state)) = self.line.as_ref().map(|l| &l.editor) else {
+            return;
+        };
+        let state = state.clone();
+        let text = janner_core::input::with_day(&state.read(cx).value(), day);
+        state.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// The due date's month a month on (`1`) or back (`-1`), the box
+    /// still taking keys.
+    pub fn shift_due_month(&mut self, by: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(line) = self.line.as_mut() else {
+            return;
+        };
+        line.month_shift += by;
+        if let Editor::Line(state) = &line.editor {
+            state.update(cx, |s, cx| s.focus(window, cx));
+        }
         cx.notify();
     }
 

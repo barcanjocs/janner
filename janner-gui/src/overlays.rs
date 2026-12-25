@@ -215,6 +215,9 @@ impl Janner {
             .gap_2()
             .child(div().font_semibold().child(line.purpose.title()))
             .child(editor)
+            .when(line.purpose.takes_day(), |col| {
+                col.child(self.due_month(&self.line_text(cx), line.month_shift, cx))
+            })
             .when_some(preview, |col, preview| col.child(preview))
             .when_some(line.error.clone(), |col, error| {
                 col.child(div().text_sm().text_color(theme.danger).child(error))
@@ -226,6 +229,86 @@ impl Janner {
                     .child(line.purpose.hint()),
             );
         self.panel(640., content, cx)
+    }
+
+    /// A due date's month, under its box: the day typed picked, today
+    /// marked, a click on a day writing it in; ‹ › browse.
+    fn due_month(&self, text: &str, shift: i64, cx: &mut Context<Self>) -> AnyElement {
+        use chrono::Datelike as _;
+        let theme = cx.theme().clone();
+        let today = self.planner.today();
+        let picked = janner_core::input::typed_day(text, today);
+        let (first, start, weeks) = janner_core::views::month_grid(picked.unwrap_or(today), shift);
+        let browse = |id: &'static str, label: &'static str, by: i64| {
+            Button::new(id).xsmall().ghost().label(label).on_click(
+                cx.listener(move |this, _, window, cx| this.shift_due_month(by, window, cx)),
+            )
+        };
+        let header = div()
+            .h_flex()
+            .justify_between()
+            .items_center()
+            .child(browse("due-month-before", "‹", -1))
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(first.format("%B %Y").to_string()),
+            )
+            .child(browse("due-month-after", "›", 1));
+        let cell = || {
+            div()
+                .w(relative(1. / 7.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+        };
+        let names = div()
+            .h_flex()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .children(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(|name| cell().child(name)));
+        let rows = (0..weeks).map(|week| {
+            div().h_flex().children((0..7).map(|weekday| {
+                let n = week * 7 + weekday;
+                let day = start + chrono::Days::new(n as u64);
+                let is_picked = picked == Some(day);
+                cell().child(
+                    div()
+                        .id(ElementId::named_usize("due-day", n))
+                        .size(px(26.))
+                        .rounded_md()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .cursor_pointer()
+                        .when(day.month() != first.month(), |d| {
+                            d.text_color(theme.muted_foreground)
+                        })
+                        .when(day == today && !is_picked, |d| {
+                            d.border_1().border_color(theme.primary).font_semibold()
+                        })
+                        .map(|d| match is_picked {
+                            true => d.bg(theme.primary).text_color(theme.primary_foreground),
+                            false => d.hover(|d| d.bg(theme.list_hover)),
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_due_day(day, window, cx)
+                        }))
+                        .child(day.day().to_string()),
+                )
+            }))
+        });
+        div()
+            .v_flex()
+            .gap_1()
+            .px_2()
+            .child(header)
+            .child(names)
+            .children(rows)
+            .into_any_element()
     }
 
     /// A note being written, drawn as it will show: under a quiet

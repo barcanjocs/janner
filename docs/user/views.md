@@ -327,6 +327,10 @@ and its notes come last.
 - `e` or `Enter` opens it on its own line, filled in. Days and estimates
   are written as in quick add (`fri`, `2026-12-01`, `1h30`); `Tab`
   completes an activity. Saving a field empty clears it.
+- In the desktop app, a due date's line (a task's or a project's) has
+  its month under it: the day typed is picked and today is marked. A
+  click on a day writes it in and keeps any time typed after it. `‹` `›`
+  go to the month before or after.
 - `Ctrl+D` and `Ctrl+U` scroll the details half a page, from any pane.
   Picking a field or note scrolls to it.
 - `Esc` goes back to the list. The task keys (`x`, `w`, `n`, `d` and the
