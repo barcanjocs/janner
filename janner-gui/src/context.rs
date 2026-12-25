@@ -313,7 +313,12 @@ impl Janner {
                 Command::TakeOff(day),
             ));
         }
-        entries.extend([run("Book a slot…", 'o'), run("Move to project…", 'p')]);
+        entries.push(run("Book a slot…", 'o'));
+        // Missed: kept open, but on no day.
+        if !self.planner.missed(task).is_empty() {
+            entries.push(run("Let go (keep it, no day)", 'v'));
+        }
+        entries.push(run("Move to project…", 'p'));
         if self.cursor.is_board() {
             entries.extend([
                 Entry::Separator,

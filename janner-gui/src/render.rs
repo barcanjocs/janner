@@ -607,9 +607,9 @@ impl Janner {
                     parts.push(("archived".to_string(), theme.muted_foreground));
                 }
             }
-            Heading::Missed => {
-                parts.extend(explain("booked, not worked on; t books today, z lets go"))
-            }
+            Heading::Missed => parts.extend(explain(
+                "booked, not worked on; t books today, v keeps it on no day",
+            )),
             Heading::LeftFromToday => {
                 parts.extend(explain("booked today, still open; t books tomorrow too"))
             }

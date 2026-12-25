@@ -832,7 +832,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("51 commands"),
+        t.screen_at(80, 24).contains("52 commands"),
         "{}",
         t.screen_at(80, 24)
     );
@@ -1695,10 +1695,13 @@ fn a_booking_with_no_work_that_day_is_missed() {
     t.select("partly");
     let wide = t.screen_at(200, 40);
     assert!(wide.contains("short: 25m of 1h"), "{wide}");
-    // t books it again (and it leaves Missed); z lets it go.
+    // t books it again (and it leaves Missed); v lets it go.
     t.select("skipped").keys("t");
     assert!(!t.rows().iter().any(|r| r.contains("missed yesterday")));
+    // z archives projects alone: on a task, it doesn't let go.
     t.select("long ago").keys("z");
+    assert!(t.rows().iter().any(|r| r.starts_with("Missed")));
+    t.select("long ago").keys("v");
     assert!(
         t.status()
             .starts_with("Let go of long ago's missed booking."),

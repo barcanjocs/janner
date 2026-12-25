@@ -97,6 +97,8 @@ pub enum Command {
     Edit,
     Delete,
     Archive,
+    /// A missed task let go of: still open, on no day (`v`).
+    LetGo,
     Undo,
     /// What undo took back, put back (`U`).
     Redo,
@@ -242,6 +244,7 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Char('e') => C::Edit,
         K::Char('d') => C::Delete,
         K::Char('z') => C::Archive,
+        K::Char('v') => C::LetGo,
         K::Char('u') => C::Undo,
         K::Char('U') => C::Redo,
         K::Char('.') => C::ToggleClosed,

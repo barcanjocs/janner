@@ -34,7 +34,8 @@ See [Tracking time](time.md).
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |
 | `d` | Delete the selected task (and its subtasks) or project (keeping its tasks) |
-| `z` | Archive or unarchive the selected project; on a missed task, let it go |
+| `z` | Archive or unarchive the selected project |
+| `v` | Let go of a missed task: it stays open, on no day (see [Bookings](tasks.md#bookings)) |
 | `J` / `K` | Move it down / up in its project (past a section's end, into the next) |
 | `S` | Add a section to the project |
 | `F` | Focus the Overview and the days on an area (the next; after the last, none) |

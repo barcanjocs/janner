@@ -188,6 +188,12 @@ pub const COMMANDS: &[PaletteCommand] = &[
         C::MoveSelected(true),
     ),
     command("archive", "archive or unarchive", 'z', C::Archive),
+    command(
+        "let-go",
+        "a missed task kept open, on no day",
+        'v',
+        C::LetGo,
+    ),
     command("undo", "undo the last change", 'u', C::Undo),
     command("redo", "put back what undo took", 'U', C::Redo),
     command("closed", "show or hide closed", '.', C::ToggleClosed),

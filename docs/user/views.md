@@ -99,7 +99,8 @@ needs one; then the groups that have something:
 - **Overdue**: open tasks whose due date (and time) has passed, the
   longest overdue first.
 - **Missed**: tasks booked on a day that passed with no work on them,
-  not booked again (`t` books today, `z` lets it go).
+  not booked again (`t` books today, `o` a slot, `x` if it's done, `v`
+  lets it go: still open, on no day).
 - **Needs booking**: tasks with a due date and less booked than they
   still need (`2h to book`; `o` books a slot).
 - **In progress**: every task you've worked on (`w`) and not finished,
@@ -217,7 +218,7 @@ first few. Giving it a project, a day or a due date files it, and it
 leaves; one with a day but no project shows on its days (Today,
 Tomorrow, Week, Month), whatever area is in focus. Once its days have
 passed with it still open, it's under *Missed* on the Overview; let go
-of there (`z`), it's back here, so it can't drop out of every list.
+of there (`v`), it's back here, so it can't drop out of every list.
 
 `c` captures a task to the Inbox from any view (the focus view too)
 without leaving it: for what comes up while you're on something else,

@@ -419,15 +419,14 @@ pub fn handle(here: Here, command: Command) -> Vec<Effect> {
             ],
             None => Vec::new(),
         },
-        C::Archive => {
-            // `z` on a task that missed its bookings: let them go.
-            if let Some(task) = cursor.selected_task(planner)
-                && cursor.on_rows(pane)
-                && !planner.missed(task).is_empty()
-            {
+        C::LetGo => match cursor.selected_task(planner) {
+            Some(task) if cursor.on_rows(pane) && !planner.missed(task).is_empty() => {
                 let id = task.id;
-                return vec![Effect::Act(planner.let_go_missed(id))];
+                vec![Effect::Act(planner.let_go_missed(id))]
             }
+            _ => error("Select a missed task to let go of (on the Overview)."),
+        },
+        C::Archive => {
             let Some(id) = cursor.selected_project(pane) else {
                 return error("Select a project to archive, in the sidebar.");
             };

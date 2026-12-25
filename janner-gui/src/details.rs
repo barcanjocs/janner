@@ -412,7 +412,7 @@ impl Janner {
         for booking in bookings.iter().rev() {
             let outcome = self.planner.booking_outcome(task.id, booking);
             // From today on, a ✕ takes it away (past ones are what
-            // happened; z lets go of a missed one).
+            // happened; v lets go of a missed one).
             let removable = booking.day >= today;
             let id = booking.id;
             lines.push(

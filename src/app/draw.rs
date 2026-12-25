@@ -1325,7 +1325,7 @@ impl App {
                     "Missed",
                     Style::new().fg(theme::WARN).add_modifier(Modifier::BOLD),
                 ),
-                "booked, not worked on; t books today, z lets go",
+                "booked, not worked on; t books today, v keeps it on no day",
             ),
             Heading::LeftFromToday => self.explained(
                 Span::styled("Left from today", theme::HEADING),

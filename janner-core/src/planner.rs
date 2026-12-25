@@ -630,7 +630,7 @@ impl Planner {
     /// no due date and no day ahead (asked for 2026-12-21: given a day,
     /// it's been dealt with, though it has no project). An open one whose
     /// days have all passed is back, unless it shows as missed: else,
-    /// its missed day let go of (`z`), it would be in no list at all. A
+    /// its missed day let go of (`v`), it would be in no list at all. A
     /// closed one stays out if it ever had a day.
     pub fn in_inbox(&self, task: &Task) -> bool {
         if task.project_id.is_some() || task.due.is_some() {

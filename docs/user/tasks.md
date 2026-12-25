@@ -154,9 +154,18 @@ A booking that's passed is:
 - **missed** when you didn't work on it at all that day.
 
 Work counts for the whole day, not only the booked time: moving your day
-around isn't missing. Missed tasks show in Today's *Missed* group until
-you book them again (`t`, or a new `on:`) or let it go (`z`). Bookings
-are history: editing a task changes only those from today on.
+around isn't missing. Missed tasks show in the Overview's *Missed* group
+until you decide what to do with them:
+
+- **Still to do:** book it again, `t` for today, `o` for a slot, or a
+  new `on:`. Any booking from today on takes it out of Missed.
+- **Done, just not tracked:** `x`.
+- **Not wanted any more:** `-` drops it, `d` deletes it.
+- **Wanted, but not on a day yet:** `v` lets go of it (*Let go* in the
+  desktop app's right-click menu). It stays open, back in its project
+  or the Inbox, and the booking stays in its history as *missed, let go*.
+
+Bookings are history: editing a task changes only those from today on.
 
 A task with a due date and less booked than it still needs (its estimate
 minus the work so far, or with no estimate, nothing booked at all) shows
