@@ -312,6 +312,9 @@ impl Planner {
             n => format!(" and its {}", plural(n, "open subtask")),
         };
         let mut summary = match status {
+            Status::Todo if task.status == Status::Doing => {
+                format!("Put {} back to to do.", task.title)
+            }
             Status::Todo => format!("Reopened {}.", task.title),
             Status::Doing => format!("Started {}.", task.title),
             Status::Done => format!("Finished {}{with}.", task.title),
@@ -1362,6 +1365,21 @@ mod tests {
         // Done, with a day once: not the Inbox's.
         tmp.act(|p| p.toggle_status(id, Status::Done));
         assert!(!tmp.planner.in_inbox(&task(&tmp.planner)));
+    }
+
+    #[test]
+    fn a_task_goes_in_progress_without_a_session() {
+        let mut tmp = Tmp::new();
+        let id = tmp.act(|p| p.add("tidy the desk", None)).task.unwrap();
+        let status = |tmp: &Tmp| tmp.planner.task(id).unwrap().status;
+        let started = tmp.act(|p| p.toggle_status(id, Status::Doing));
+        assert_eq!(started.summary, "Started tidy the desk.");
+        assert_eq!(status(&tmp), Status::Doing);
+        assert!(tmp.planner.running().is_none());
+        // Again: back to to do.
+        let back = tmp.act(|p| p.toggle_status(id, Status::Doing));
+        assert_eq!(back.summary, "Put tidy the desk back to to do.");
+        assert_eq!(status(&tmp), Status::Todo);
     }
 
     #[test]

@@ -33,6 +33,7 @@ See [Tracking time](time.md).
 | `p` | Move it to a project (or a new one, or the Inbox) |
 | `x` | Mark done, or back to to do |
 | `-` | Drop, or back to to do |
+| `~` | In progress without working on it (no session), or back to to do |
 | `d` | Delete the selected task (and its subtasks) or project (keeping its tasks) |
 | `z` | Archive or unarchive the selected project |
 | `v` | Let go of a missed task: it stays open, on no day (see [Bookings](tasks.md#bookings)) |

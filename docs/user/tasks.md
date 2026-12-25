@@ -6,7 +6,8 @@
 - a **project** (optional), shared by the tasks that belong together;
 - a **status**: to do `[ ]`, in progress `[~]` (started, not finished),
   done `[x]` or dropped `[-]`
-  (`[●]` while you're working on it);
+  (`[●]` while you're working on it). Working on it (`w`) puts it in
+  progress; `~` does too, with no session, for a small task;
 - a **due date**, the latest it must be done by, maybe with a time
   (optional);
 - **bookings**: times you've set aside to work on it (any number; see

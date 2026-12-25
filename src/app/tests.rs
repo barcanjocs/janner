@@ -355,6 +355,16 @@ fn working_marks_doing_and_dropping_toggles_back() {
 }
 
 #[test]
+fn tilde_marks_in_progress_without_working() {
+    let mut t = TestApp::new();
+    t.add("a").select("a").keys("~");
+    assert_eq!(t.rows()[0], "  [~] a");
+    assert!(t.app.planner.running().is_none());
+    t.keys("~");
+    assert_eq!(t.rows()[0], "  [ ] a");
+}
+
+#[test]
 fn finishing_a_repeating_task_says_when_the_next_is() {
     let mut t = TestApp::new();
     let tomorrow = t.app.planner.today() + chrono::Days::new(1);
@@ -832,7 +842,7 @@ fn the_palette_runs_commands_by_name() {
     let mut t = TestApp::on_today();
     t.keys(":");
     assert!(
-        t.screen_at(80, 24).contains("52 commands"),
+        t.screen_at(80, 24).contains("53 commands"),
         "{}",
         t.screen_at(80, 24)
     );

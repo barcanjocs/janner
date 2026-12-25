@@ -266,6 +266,13 @@ impl Janner {
                 },
                 '-',
             ),
+            run(
+                match task.status {
+                    Status::Doing => "Back to to do",
+                    _ => "Mark in progress",
+                },
+                '~',
+            ),
             Entry::Separator,
             run("Edit…", 'e'),
             run(

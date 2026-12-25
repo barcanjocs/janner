@@ -154,6 +154,12 @@ pub const COMMANDS: &[PaletteCommand] = &[
         '-',
         C::ToggleStatus(Status::Dropped),
     ),
+    command(
+        "in-progress",
+        "in progress without a session, or back to to do",
+        '~',
+        C::ToggleStatus(Status::Doing),
+    ),
     command("delete", "delete task or project", 'd', C::Delete),
     command(
         "section",

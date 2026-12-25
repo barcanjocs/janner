@@ -276,6 +276,8 @@ pub fn command_for(key: Key, pane: Pane, cursor: &Cursor) -> Option<Command> {
         K::Char('o') => C::Book,
         K::Char('x') => C::ToggleStatus(Status::Done),
         K::Char('-') => C::ToggleStatus(Status::Dropped),
+        // In progress without a session: the `[~]` it shows.
+        K::Char('~') => C::ToggleStatus(Status::Doing),
         _ => return None,
     })
 }
@@ -325,6 +327,10 @@ mod tests {
         assert_eq!(
             on(Key::Char('x'), Pane::List),
             Some(Command::ToggleStatus(Status::Done))
+        );
+        assert_eq!(
+            on(Key::Char('~'), Pane::List),
+            Some(Command::ToggleStatus(Status::Doing))
         );
         assert_eq!(
             on(Key::Char('K'), Pane::Sidebar),
